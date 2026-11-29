@@ -41,22 +41,18 @@ export function realTargets(days: BtDay[], companies: Company[], c: Ctx, j: numb
 
 /** 第 j 天（Ctx 索引，舊到新）選股頁評為「買入」的個股代號（和 realTargets、四因子同一份評分，ETF 不算） */
 export function buyCodesAt(days: BtDay[], companies: Company[], c: Ctx, j: number): Set<string> {
-  return new Set(buyScoresAt(days, companies, c, j).keys());
-}
-/** 同上，附分數（代號 → 分數）；轉強實單用分數排先後 */
-export function buyScoresAt(days: BtDay[], companies: Company[], c: Ctx, j: number): Map<string, number> {
   const N = c.N, i = N - 1 - j; // days 是新到舊
   const dateIdx = new Map(days.map((d, k) => [d.date, k]));
   const onOrBefore = (ymd: string) => { for (let k = 0; k < 10; k++) { const x = dateIdx.get(addDays(ymd, -k)); if (x !== undefined) return x; } return undefined; };
   const s = days[i]?.date;
-  if (!s) return new Map();
+  if (!s) return new Set();
   const m1 = onOrBefore(addDays(s, -28)), m3 = onOrBefore(addDays(s, -88));
-  if (i + 5 >= N || m1 === undefined || m3 === undefined) return new Map();
+  if (i + 5 >= N || m1 === undefined || m3 === undefined) return new Set();
   const inputs = buildTwInputs({
     latest: days[i].quotes, week: days[i + 5].quotes, month: days[m1].quotes, quarter: days[m3].quotes,
     flows: days.slice(i, i + 10).map((d) => d.flows), companies, tpexCodes: days[i].tpexCodes,
   });
-  return new Map(scoreStocks(inputs.filter((x) => !isEtf(x.code))).scored.filter((x) => x.rating === "買入").map((x) => [x.code, x.score]));
+  return new Set(scoreStocks(inputs.filter((x) => !isEtf(x.code))).scored.filter((x) => x.rating === "買入").map((x) => x.code));
 }
 
 /** 規則參數（改這裡就等於換一套規則，結果要重新看） */
@@ -540,21 +536,7 @@ export type Picker = (j: number) => Map<string, number>;
  */
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
-/**
- * 轉強實單（11/29 使用者：把「剛轉強」和「我的實單」的條件合併成新觀察組）：
- * 進場要同時符合 ① 剛轉強訊號（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、不低於 60 日線 2% 以上、外資＋投信近 5 日買超）
- * ② 當天選股頁評為「買入」（實單規則的候選來源）；依分數高的先買，每個產業最多 3 檔，每天最多新增 2 檔，
- * 每檔 12%、最多 8 檔（實單規則的檔數），其餘現金。出場：跌破買進價 8%，或持有滿 20 個交易日後收盤跌破 20 日線（剛轉強 T1-混合）。
- */
-export const TURNREAL = { weight: 0.12, maxN: 8 } as const;
-/** 轉強實單的選股器：每天的「買入」名單只在有剛轉強候選時才算（評分較慢），並快取 */
-export function turnRealPicker(days: BtDay[], companies: Company[], c: Ctx): Picker {
-  const cache = new Map<number, Map<string, number>>();
-  const buy = (j: number) => { let m = cache.get(j); if (!m) { m = buyScoresAt(days, companies, c, j); cache.set(j, m); } return m; };
-  return turnPicker(c, { strict: false, regime: false, exit: "hybrid", allow: (j) => new Set(buy(j).keys()), score: buy, weight: TURNREAL.weight, maxN: TURNREAL.maxN });
-}
-export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid"; hold?: number; allow?: (j: number) => ReadonlySet<string>; score?: (j: number) => ReadonlyMap<string, number>; weight?: number; maxN?: number }): Picker {
-  const W = o.weight ?? TURN2.weight, MAXN = o.maxN ?? TURN2.maxN;
+export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid"; hold?: number }): Picker {
   const ind = new Map<string, Indicators>();
   const get = (code: string) => { let x = ind.get(code); if (!x) { const s = c.series.get(code); if (!s) return undefined; x = indicators(s.adj); ind.set(code, x); } return x; };
   const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean }>();
@@ -578,9 +560,8 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
     }
     // 2. 進場
     const regimeOk = !o.regime || !(px(bench, j) < ma(bench, j, 60));
-    if (regimeOk && held.size < MAXN) {
+    if (regimeOk && held.size < TURN2.maxN) {
       const cands: { code: string; value: number; sector: string }[] = [];
-      let allow: ReadonlySet<string> | undefined, sc: ReadonlyMap<string, number> | undefined; // 轉強實單：有剛轉強候選時才算當天的「買入」名單（評分較慢）
       for (const [code, row] of c.rows[j]) {
         if (held.has(code) || isEtf(code) || !isCommonStock(code)) continue;
         const value = row[4];
@@ -606,15 +587,14 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
           let f5 = 0; for (let q = 0; q < 5; q++) { const r = f(j - q); f5 += (r?.[1] ?? 0) + (r?.[2] ?? 0); }
           if (!(f5 > 0)) continue;
         }
-        if (o.allow) { allow ??= o.allow(j); sc ??= o.score?.(j); if (!allow.has(code)) continue; }
-        cands.push({ code, value: sc?.get(code) ?? value, sector: c.sector.get(code) ?? "其他" });
+        cands.push({ code, value, sector: c.sector.get(code) ?? "其他" });
       }
-      cands.sort((a, b) => b.value - a.value); // 成交金額大的優先（轉強實單：分數高的優先）
+      cands.sort((a, b) => b.value - a.value); // 成交金額大的優先
       const per = new Map<string, number>();
       for (const code of held.keys()) { const sec = c.sector.get(code) ?? "其他"; per.set(sec, (per.get(sec) ?? 0) + 1); }
       let added = 0;
       for (const x of cands) {
-        if (held.size >= MAXN || added >= TURN2.newPerDay) break;
+        if (held.size >= TURN2.maxN || added >= TURN2.newPerDay) break;
         if ((per.get(x.sector) ?? 0) >= TURN2.perSector) continue;
         const s = c.series.get(x.code)!;
         const nx = px(s, j + 1);
@@ -622,7 +602,7 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
         per.set(x.sector, (per.get(x.sector) ?? 0) + 1); added++;
       }
     }
-    return new Map([...held].map(([code, h]) => [code, h.half ? W / 2 : W]));
+    return new Map([...held].map(([code, h]) => [code, h.half ? TURN2.weight / 2 : TURN2.weight]));
   };
 }
  // 目標權重（合計 ≤ 1，其餘現金）
@@ -1022,7 +1002,6 @@ export function runSteady(days: BtDay[], companies: Company[], opts: { now?: num
   add("M4_momMa20", "M4 強勢股，另外收盤跌破 20 日線也出場", momPicker(c, { ma20Exit: true }), mOpt);
   add("M5_momStock", "M5 強勢股只做個股（不含 ETF）", momPicker(c, { etf: false }), mOpt);
   add("M7_momRegime40", "M7 強勢股＋大盤濾網改 40 日線（0050 跌破 40 日線不開新倉；觀察組現行規則）", momPicker(c, { regime: true, regimeMa: MOM.regimeMa }), mOpt);
-  add("TR1_turnReal", "TR1 轉強實單（剛轉強訊號且選股頁「買入」，分數高先買，每檔 12% 最多 8 檔；跌 8% 或滿 20 天跌破 20 日線出場）", turnRealPicker(days, companies, c), { every: 1, band: TURN2.band });
   add("F1_fii20", "F1 外資近 20 日買超最多前 10 檔等權，每 5 日換（外資買超組）", (j) => fiiTargets(c, j), { every: FII.every });
   add("B1_big50", "B1 成交金額前 50 大等權，每 5 日換，0050 跌破 60 日線放現金（大型股組）", (j) => bigTargets(c, j), { every: BIG.every });
   add("M6_momLong", "M6 第一版強勢股（近 60 日漲 15%、60 日新高附近、多頭排列；移動停損 8%）", momPicker(c, { style: "long" }), mOpt);

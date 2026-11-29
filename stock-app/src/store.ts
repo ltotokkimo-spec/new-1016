@@ -54,7 +54,6 @@ export const DUAL_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/do
 export const CONS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/consensus.json"; // 共識股觀察組合（11/27）
 export const ACTIVE_TRACK_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/active-track.json"; // 主動式 ETF 主動加碼追蹤（11/27）
 export const FII_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/fii.json"; // 外資買超組（11/28）
-export const TURNREAL_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnreal.json"; // 轉強實單組（11/29）
 export const BIG_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/big.json"; // 大型股組（11/28）
 export const MOM_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/mom.json"; // 強勢股觀察組合（11/27）
 export const TURN_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turn.json"; // 剛轉強觀察組合
@@ -136,7 +135,6 @@ export interface State {
   fii?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 外資買超組（11/28）
   weekly?: { text: string; fetchedAt: number; error?: string }; // 週報（11/28）
   big?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 大型股組（11/28）
-  turnreal?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 轉強實單組（11/29）
   activeTrack?: { data: ActiveTrack; fetchedAt: number }; // 主動式 ETF 主動加碼追蹤（11/27）
   dual?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 雙引擎觀察組合（成長組＋低波動組）
   dualPlus?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 雙引擎＋（加外資條件與 Claude 新聞否決）
@@ -260,8 +258,6 @@ async function initInner() {
   if (wk0) set({ weekly: wk0 });
   const big0 = await kv.get<State["big"]>("big");
   if (big0) set({ big: big0 });
-  const tr0 = await kv.get<State["turnreal"]>("turnreal");
-  if (tr0) set({ turnreal: tr0 });
   const quad0 = await kv.get<State["quad"]>("quad");
   if (quad0) set({ quad: quad0 });
   const dr0 = await kv.get<AiEtf>("dualReal");
@@ -888,8 +884,7 @@ export async function refreshWeekly() {
 
 export async function refreshFii() { await refreshGroup("fii", FII_URL); }
 export async function refreshBig() { await refreshGroup("big", BIG_URL); }
-export async function refreshTurnReal() { await refreshGroup("turnreal", TURNREAL_URL); }
-async function refreshGroup(key: "fii" | "big" | "turnreal", url: string) {
+async function refreshGroup(key: "fii" | "big", url: string) {
   try {
     const data = (await fetchData(url)) as VirtualEtf;
     if (data?.version !== 1 || !Array.isArray(data.trades)) throw new Error("格式不對");

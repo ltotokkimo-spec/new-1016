@@ -23,7 +23,7 @@ import { appendPicks, applyFinal, assertAppendOnly, assertFinalAppendOnly, BOOK_
 import { UsLoader } from "../src/data/usLoader";
 import type { KV } from "../src/lib/kv";
 
-const [cacheDir = ".bt-cache", outFile = "backtest.json", factorsFile = "factors.json", compareFile = "scorecompare.json", steadyFile = "steady.json", watchFile = "n5.json", wideFile = "wide.json", regimeFile = "regime.json", leadFile = "lead.json", aiFile = "ai.json", realFile = "real.json", turnFile = "turn.json", dualFile = "dual.json", quadFile = "quad.json", dualPlusFile = "dualplus.json", consFile = "consensus.json", momFile = "mom.json", activeHistFile = "active-etf-hist.json", activeTrackFile = "active-track.json", fiiFile = "fii.json", bigFile = "big.json"] = process.argv.slice(2);
+const [cacheDir = ".bt-cache", outFile = "backtest.json", factorsFile = "factors.json", compareFile = "scorecompare.json", steadyFile = "steady.json", watchFile = "n5.json", wideFile = "wide.json", regimeFile = "regime.json", leadFile = "lead.json", aiFile = "ai.json", realFile = "real.json", turnFile = "turn.json", dualFile = "dual.json", quadFile = "quad.json", dualPlusFile = "dualplus.json", consFile = "consensus.json", momFile = "mom.json", activeHistFile = "active-etf-hist.json", activeTrackFile = "active-track.json", fiiFile = "fii.json", bigFile = "big.json", turnRealFile = "turnreal.json"] = process.argv.slice(2);
 fs.mkdirSync(cacheDir, { recursive: true });
 
 const fileKV = (dir: string): KV => {
@@ -357,7 +357,7 @@ try {
   log("強勢股最後說明：", w.notes.at(-1)?.text);
 } catch (e) { log("強勢股觀察組合失敗（不影響回測）：", e); }
 // 外資買超組、大型股組（使用者 11/28 看完 685 種規則回測後加；和其他組一樣 10/23 起算，11/28 以前是回填）
-for (const [mode, file, label] of [["fii", fiiFile, "外資買超組"], ["big", bigFile, "大型股組"]] as const) {
+for (const [mode, file, label] of [["fii", fiiFile, "外資買超組"], ["big", bigFile, "大型股組"], ["turnreal", turnRealFile, "轉強實單組"]] as const) {
   try {
     const w = runWatch(days, companies, { mode });
     fs.writeFileSync(file, JSON.stringify(w));

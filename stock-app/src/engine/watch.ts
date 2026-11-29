@@ -3,7 +3,7 @@
 // 成交規則和 2 年回測一致：第 j 天收盤後決定，第 j+1 天收盤價成交，已計手續費與證交稅。
 import { cashFlow, positions, recordNav, valuate, type EtfTrade } from "./aiEtf";
 import type { BtDay } from "./backtest";
-import { DUALPLUS, buyCodesAt, aiTargets, aPicks, buildCtx, DUAL, GROWTH, growthPicks, type GrowthPick, LEAD, leadTargets, MOM, momPicker, FII, fiiTargets, BIG, bigTargets, REAL, realTargets, regimeStep, STEADY, TURN2, turnPicker, wideTargets } from "./steady";
+import { DUALPLUS, buyCodesAt, aiTargets, aPicks, buildCtx, DUAL, GROWTH, growthPicks, type GrowthPick, LEAD, leadTargets, MOM, momPicker, FII, fiiTargets, BIG, bigTargets, TURNREAL, turnRealPicker, REAL, realTargets, regimeStep, STEADY, TURN2, turnPicker, wideTargets } from "./steady";
 import type { RevTable } from "./revHist";
 import type { DualVeto } from "./virtualEtf";
 import { addNote, newVirtual, type PendingOrder, type VirtualEtf } from "./virtualEtf";
@@ -32,8 +32,8 @@ const pc = (x: number, d = 1) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`;
  * mode "dual"：雙引擎（使用者 11/14 同意上線）：成長組五成（每 20 個交易日重選，需要 opts.rev 歷史月營收）＋方案 A 五成（每 5 個交易日重選）。
  *   雙引擎＋（11/18 使用者要求乾淨重新開始）起始日是 DUALPLUS.rankFrom（11/17）：新規則從 11/17 收盤的判斷起算，歷史不含舊規則；原版雙引擎起始日是 DUAL.start（規則定案前最後一個資料日 11/13），不是其他組的 10/23：規則是看過 11/13 以前的資料才訂的，從定案日起算才是真正的事後觀察。
  */
-export function runWatch(days: BtDay[], companies: Company[], opts: { start?: string; budget?: number; now?: number; mode?: "n5" | "wide" | "regime" | "lead" | "ai" | "real" | "turn" | "dual" | "dualplus" | "consensus" | "mom" | "fii" | "big"; rev?: RevTable; vetoes?: DualVeto[]; rankFrom?: string; buyAt?: (j: number) => ReadonlySet<string>; votes?: (date: string) => ReadonlyMap<string, string[]>; activeAt?: (date: string) => ReadonlyMap<string, number> } = {}): VirtualEtf {
-  const wide = opts.mode === "wide", regime = opts.mode === "regime", lead = opts.mode === "lead", ai = opts.mode === "ai", real = opts.mode === "real", turn = opts.mode === "turn", cons = opts.mode === "consensus", mom = opts.mode === "mom", fii = opts.mode === "fii", big = opts.mode === "big", plus = opts.mode === "dualplus", dual = opts.mode === "dual" || plus;
+export function runWatch(days: BtDay[], companies: Company[], opts: { start?: string; budget?: number; now?: number; mode?: "n5" | "wide" | "regime" | "lead" | "ai" | "real" | "turn" | "dual" | "dualplus" | "consensus" | "mom" | "fii" | "big" | "turnreal"; rev?: RevTable; vetoes?: DualVeto[]; rankFrom?: string; buyAt?: (j: number) => ReadonlySet<string>; votes?: (date: string) => ReadonlyMap<string, string[]>; activeAt?: (date: string) => ReadonlyMap<string, number> } = {}): VirtualEtf {
+  const wide = opts.mode === "wide", regime = opts.mode === "regime", lead = opts.mode === "lead", ai = opts.mode === "ai", real = opts.mode === "real", turn = opts.mode === "turn", cons = opts.mode === "consensus", mom = opts.mode === "mom", fii = opts.mode === "fii", big = opts.mode === "big", turnreal = opts.mode === "turnreal", plus = opts.mode === "dualplus", dual = opts.mode === "dual" || plus;
   // 雙引擎＋：當天有效的新聞否決（代號 → 否決）
   const vetoAt = (d: string) => new Map((plus ? opts.vetoes ?? [] : []).filter((x) => x.from <= d && (!x.until || d <= x.until)).map((x) => [x.code, x]));
   let lastA: Map<string, number> | undefined;
@@ -60,7 +60,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
   const hold = new Map<string, number>(); // 代號 → 股數
   let cash = budget;
   // 剛轉強（使用者 11/04 選 T1-混合）：每天收盤判斷；選股器自己記住持股的買進日與買進價，所以要從起始日每天依序呼叫
-  const turnPick = turn ? turnPicker(c, { strict: false, regime: false, exit: "hybrid" }) : undefined;
+  const turnPick = turn ? turnPicker(c, { strict: false, regime: false, exit: "hybrid" }) : turnreal ? turnRealPicker(days, companies, c) : undefined;
   const momPick = mom ? momPicker(c, { regime: true, regimeMa: MOM.regimeMa, ...(opts.activeAt ? { bonus: (j: number) => opts.activeAt!(c.dates[j]) } : {}) }) : undefined; // 11/27 使用者看完回測選 M3：加大盤濾網 // 強勢股：選股器記住買進後最高價（移動停損），所以也要從起始日每天依序呼叫
   const stops: Record<string, number> = {};
   for (let j = j0; j < c.N; j++) {
@@ -72,7 +72,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
       const px = (code: string) => close(code, j) ?? last[code]?.close ?? 0;
       let total = cash;
       for (const [code, sh] of hold) total += sh * px(code);
-      const minAmt = total * (wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade);
+      const minAmt = total * (wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn || turnreal ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade);
       const book = (code: string, side: "buy" | "sell", shares: number) => {
         const price = r2(px(code));
         const t: EtfTrade = { id: `${date}-${code}-${side}`, date, code, name: name(code, j), side, shares, price, benchPrice: bench };
@@ -106,7 +106,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
     // 還沒有任何成交（例如強勢股被大盤濾網擋住、整段空手）也要記每天淨值＝起始資金，App 的走勢圖與總評比才畫得出線（11/27）
     if (!val.missing.length) v = trades.length ? { ...v, ...recordNav(v, date, val) } : { ...v, nav: [...v.nav.filter((x) => x.date !== date), { date, nav: budget, bench: budget }] };
     // 3. 收盤後重新選股：全個股、N5、權值強化每天；攻守輪動每 5 個交易日；AI 供應鏈每 20 個交易日
-    const scheduled = wide || lead || turn || cons || mom || !(regime || ai || real || dual || fii || big) || (j - (jRank >= 0 && j >= jRank ? jRank : j0)) % (ai ? WATCH.aiEvery : real ? REAL.every : dual ? DUAL.every : fii ? FII.every : big ? BIG.every : WATCH.every) === 0;
+    const scheduled = wide || lead || turn || turnreal || cons || mom || !(regime || ai || real || dual || fii || big) || (j - (jRank >= 0 && j >= jRank ? jRank : j0)) % (ai ? WATCH.aiEvery : real ? REAL.every : dual ? DUAL.every : fii ? FII.every : big ? BIG.every : WATCH.every) === 0;
     const vetoNow = vetoAt(date);
     // 雙引擎＋：持股當天被否決，就算不是判斷日也要在收盤後排賣出
     const decide = scheduled || (plus && [...hold.keys()].some((k) => vetoNow.has(k)));
@@ -137,6 +137,12 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
       setTarget(t);
       const list = pickd.map(([code, g]) => `・${name(code, j)} ${code}　${(w * 100).toFixed(1)}%　${g.length} 組：${g.join("、")}`).join("\n");
       text += `\n本日判斷：各規則組今天收盤的持股，被 ${CONS.minVotes} 組以上同時持有的個股（不含 ETF），票數多的優先、最多 ${CONS.maxN} 檔，每檔 ${(w * 100).toFixed(0)}%${pickd.length < CONS.minDiv ? "，其餘放現金" : ""}；共 ${pickd.length} 檔：\n${list || "目前沒有共識股，先放現金"}\n下一個交易日收盤價調整。`;
+    } else if (turnreal && turnPick) {
+      const t = turnPick(j);
+      setTarget(t);
+      const adds = [...t.keys()].filter((code) => !hold.has(code)), drops = [...hold.keys()].filter((code) => !t.has(code));
+      const nm = (list: string[]) => (list.length ? list.map((code) => `${name(code, j)}${code}`).join("、") : "無");
+      text += `\n本日判斷：同時符合「剛轉強」訊號（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超）與選股頁「買入」的個股，分數高的先買，每天最多新增 2 檔、每檔 ${Math.round(TURNREAL.weight * 100)}%、最多 ${TURNREAL.maxN} 檔；持有 ${t.size} 檔。下一個交易日收盤價調整，新增：${nm(adds)}；賣出：${nm(drops)}（跌破買進價 8%，或滿 20 個交易日後跌破 20 日線）。`;
     } else if (turn && turnPick) {
       const t = turnPick(j);
       setTarget(t);
@@ -237,7 +243,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
     const px = (code: string) => v.last[code]?.close ?? close(code, c.N - 1) ?? 0;
     let total = cash;
     for (const [code, sh] of hold) total += sh * px(code);
-    const minAmt = total * (wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade);
+    const minAmt = total * (wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn || turnreal ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade);
     const nm = (code: string) => name(code, c.N - 1);
     for (const [code, sh] of hold) { // 先賣
       if (mom && lastDayTarget.has(code)) continue; // 強勢股：持有中的不減碼
@@ -254,11 +260,11 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
       if (n > 0) pending.push({ code, name: nm(code), side: "buy", shares: n, reason: have > 0 ? `加碼：目標 ${(w * 100).toFixed(1)}%，目前 ${((have / total) * 100).toFixed(1)}%` : `新增：目標 ${(w * 100).toFixed(1)}%`, placed: v.asOf });
     }
   }
-  const every = wide || lead || turn || cons || mom || !(regime || ai || real || dual || fii || big) ? 1 : ai ? WATCH.aiEvery : real ? REAL.every : dual ? DUAL.every : fii ? FII.every : big ? BIG.every : WATCH.every;
+  const every = wide || lead || turn || turnreal || cons || mom || !(regime || ai || real || dual || fii || big) ? 1 : ai ? WATCH.aiEvery : real ? REAL.every : dual ? DUAL.every : fii ? FII.every : big ? BIG.every : WATCH.every;
   const nextStock = lastDayTarget ? [...lastDayTarget.values()].reduce((a, b) => a + b, 0) : undefined; // 明天調整完的股票目標比重（其餘是現金）
   const lastVetoes = plus && v.asOf ? [...vetoAt(v.asOf).values()].map((x) => ({ ...x, name: x.name ?? name(x.code, c.N - 1) })) : undefined;
   if (mom) v = { ...v, stops: { ...stops } };
-  return { ...v, pending, ...(lastVetoes ? { vetoes: lastVetoes } : {}), ...(curGroups ? { groups: curGroups } : {}), ...(curTarget ? { targets: Object.fromEntries([...curTarget].map(([k, w]) => [k, Math.round(w * 1e6) / 1e6])), targetsDate: curTargetDate } : {}), plan: { every, lastDecision, nextStock, ...(dual ? { growthEvery: GROWTH.every, lastGrowth } : {}), band: wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade } };
+  return { ...v, pending, ...(lastVetoes ? { vetoes: lastVetoes } : {}), ...(curGroups ? { groups: curGroups } : {}), ...(curTarget ? { targets: Object.fromEntries([...curTarget].map(([k, w]) => [k, Math.round(w * 1e6) / 1e6])), targetsDate: curTargetDate } : {}), plan: { every, lastDecision, nextStock, ...(dual ? { growthEvery: GROWTH.every, lastGrowth } : {}), band: wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn || turnreal ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade } };
 }
 
 /** 共識股用：某組在某天收盤後的持股（該天以前所有成交累計，股數 > 0） */

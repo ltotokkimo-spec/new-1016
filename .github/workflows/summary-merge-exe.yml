@@ -1,6 +1,6 @@
 name: Summary Merge EXE
 
-# 把 summary-merge/ 打包成 Windows 單一執行檔 TestDataTool.exe（測試結果 CSV + Summary 統計），
+# 把 summary-merge/ 打包成 Windows 單一執行檔 TestDataTool.exe（USS測試資料工具），
 # 在 Actions 該次執行頁面的 Artifacts 區下載。
 on:
   push:
@@ -33,8 +33,7 @@ jobs:
           pyinstaller --noconfirm --onefile --windowed --name TestDataTool
           --hidden-import tab_csv --hidden-import tab_summary --hidden-import csv_core --hidden-import viewer_base --hidden-import grid_table
           --collect-submodules tkinter --hidden-import statistics --hidden-import sqlite3 --hidden-import zipfile
-          --add-data "*.py;."
-          launcher.py
+          summary_merge_app.py
 
       - name: Smoke test (CLI mode)
         shell: python
@@ -57,7 +56,6 @@ jobs:
           assert wb.sheetnames == ["Statistics", "Summary_SN", "TestRecord", "SourceFiles"], wb.sheetnames
           assert wb["Summary_SN"].max_row == 3
           assert load_workbook(out)["Statistics"]["A1"].value.startswith("Summary")
-          # 內建的 .py 要跟著打包，線上更新才判斷得出版本差異
           print("smoke test OK")
 
       - uses: actions/upload-artifact@v4

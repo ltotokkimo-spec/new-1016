@@ -21,15 +21,11 @@
 
 **Summary 統計**：可切換 TestRecord（每次測試）/ Summary_SN。「統計…」可看每日良率、Detail / Spec_class / Contrast_class 分類。「匯出 Excel」會輸出目前篩選後的資料 + 統計頁（含圖表）；「合併全部存到來源目錄」輸出 `Merged_Summary_<起日>-<迄日>.xlsx`。
 
-## 程式內更新
-說明 → **檢查更新**：從更新來源下載最新程式碼，確認後自動重開，不用重新下載 exe。
-- 判斷依據是「檔案內容」，來源的程式只要有改就會偵測到
-- 預設來源是本 repo 分支的 GitHub raw 網址（設定檔 `update_source` 可改成共用資料夾）
-- 下載的程式有語法錯誤不會安裝；載入失敗會自動退回 exe 內建版本；「回復 exe 內建版本」可手動還原
-- 開發測試：在 exe 旁邊建 `app\` 資料夾放 .py，會優先使用
+## 更新方式
+下載新版 exe，直接取代舊的 `TestDataTool.exe`（設定會保留）。舊版線上更新留下的 `%APPDATA%\SummaryMerge\app` 會在新版啟動時自動刪除。
 
 ## 下載 / 執行
 - **EXE**：GitHub → Actions → 「Summary Merge EXE」最新一次執行 → Artifacts 下載 `TestDataTool`（zip 內是 `TestDataTool.exe`）
-- 原始碼：`pip install openpyxl` 後 `python launcher.py`
+- 原始碼：`pip install openpyxl` 後 `python summary_merge_app.py`
 - 命令列（只合併 Summary，不開視窗）：`TestDataTool.exe <來源目錄> [-o 輸出.xlsx]`
 - 設定檔：`%APPDATA%\SummaryMerge\settings.json`

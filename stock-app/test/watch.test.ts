@@ -89,6 +89,13 @@ describe("N5 觀察組合", () => {
     expect(runWatch(days, companies, { start: startAt, now: 0, mode: "ai" }).plan?.every).toBe(20);
   });
 
+  it("實單規則＋續抱（11/30）：和實單規則一樣每 5 日判斷，可以算出結果、重算一樣", () => {
+    const k = runWatch(days, companies, { start: startAt, now: 0, mode: "realkeep" });
+    expect(k.plan?.every).toBe(5);
+    expect(k.asOf).toBe(v.asOf);
+    expect(runWatch(days, companies, { start: startAt, now: 0, mode: "realkeep" }).trades).toEqual(k.trades);
+  });
+
   it("結果是穩定的：用同樣資料重算，結果一樣（不需要保存狀態）", () => {
     const again = runWatch(days, companies, { start: startAt, now: 0 });
     expect(again.trades).toEqual(v.trades);

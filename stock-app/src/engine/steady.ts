@@ -17,6 +17,8 @@ import { revFactors, type RevTable } from "./revHist";
  * 這裡用固定規則代替：取分數最高的 8 檔平均分配（留 4% 現金）、跌破成本 10% 停損、每 5 個交易日重新選。
  */
 export const REAL = { pick: 8, candidates: 12, perSector: 3, cashKeep: 0.04, maxWeight: 0.25, stop: 0.1, every: 5 } as const;
+/** 實單規則＋續抱（使用者 11/30 看完回測新增）：每週換股時，原本要換掉的持股若「現價高於成本、收盤在 60 日線之上」就留著；之後收盤跌破 60 日線才賣（跌破成本 10% 照樣停損） */
+export const REAL_KEEP = { ma: 60 } as const;
 
 /** 第 j 天（Ctx 索引，舊到新）收盤後，照實單規則算出的目標權重 */
 export function realTargets(days: BtDay[], companies: Company[], c: Ctx, j: number): Map<string, number> {

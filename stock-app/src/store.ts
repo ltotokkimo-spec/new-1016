@@ -53,6 +53,7 @@ export const DUALPLUS_URL = "https://github.com/ltotokkimo-spec/new-1016/release
 export const DUAL_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/dual.json"; // 雙引擎觀察組合（11/14）
 export const CONS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/consensus.json"; // 共識股觀察組合（11/27）
 export const ACTIVE_TRACK_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/active-track.json"; // 主動式 ETF 主動加碼追蹤（11/27）
+export const REALKEEP_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/realkeep.json"; // 實單規則＋續抱（11/30）
 export const FII_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/fii.json"; // 外資買超組（11/28）
 export const BIG_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/big.json"; // 大型股組（11/28）
 export const MOM_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/mom.json"; // 強勢股觀察組合（11/27）
@@ -132,6 +133,7 @@ export interface State {
   turn?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 剛轉強觀察組合
   cons?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 共識股觀察組合（11/27）
   mom?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 強勢股觀察組合（11/27）
+  realKeep?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 實單規則＋續抱（11/30）
   fii?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 外資買超組（11/28）
   weekly?: { text: string; fetchedAt: number; error?: string }; // 週報（11/28）
   big?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 大型股組（11/28）
@@ -252,6 +254,8 @@ async function initInner() {
   if (cons0) set({ cons: cons0 });
   const mom0 = await kv.get<State["mom"]>("mom");
   if (mom0) set({ mom: mom0 });
+  const rk0 = await kv.get<State["realKeep"]>("realKeep");
+  if (rk0) set({ realKeep: rk0 });
   const fii0 = await kv.get<State["fii"]>("fii");
   if (fii0) set({ fii: fii0 });
   const wk0 = await kv.get<State["weekly"]>("weekly");
@@ -883,8 +887,9 @@ export async function refreshWeekly() {
 }
 
 export async function refreshFii() { await refreshGroup("fii", FII_URL); }
+export async function refreshRealKeep() { await refreshGroup("realKeep", REALKEEP_URL); }
 export async function refreshBig() { await refreshGroup("big", BIG_URL); }
-async function refreshGroup(key: "fii" | "big", url: string) {
+async function refreshGroup(key: "fii" | "big" | "realKeep", url: string) {
   try {
     const data = (await fetchData(url)) as VirtualEtf;
     if (data?.version !== 1 || !Array.isArray(data.trades)) throw new Error("格式不對");

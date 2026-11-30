@@ -1796,6 +1796,60 @@ function DailyCompare({ v, liveNav, liveBench }: { v: VirtualEtf; liveNav?: numb
   );
 }
 
+/** 剛轉強三組條件比較（11/30 使用者：把條件表放進剛轉強分頁）：共同的買進訊號、三組不同的地方、回測與 10/23 起實際報酬（數字從各組資料檔與雲端回測讀，不寫死） */
+function TurnRules({ current }: { current: string }) {
+  const turnG = useStore((s) => s.turn), plusG = useStore((s) => s.turnPlus), v2G = useStore((s) => s.turnV2), steady = useStore((s) => s.steady);
+  useEffect(() => { if (!turnG) void refreshTurn(); if (!plusG) void refreshTurnPlus(); if (!v2G) void refreshTurnV2(); if (!steady) void refreshSteady(); }, []);
+  const ret = (v?: VirtualEtf) => { const n = v?.nav.at(-1); return n && v ? { r: n.nav / v.budget - 1, b: n.bench / v.budget - 1, trades: v.trades.length } : undefined; };
+  const bt = (key: string) => steady?.data.strategies.find((x) => x.key === key);
+  const cols = [
+    { key: "turn", name: "剛轉強", live: ret(turnG?.data), bt: bt("T1_hybrid") },
+    { key: "turnplus", name: "剛轉強＋", live: ret(plusG?.data), bt: undefined },
+    { key: "turnv2", name: "剛轉強 v2", live: ret(v2G?.data), bt: bt("T4_turnV2") },
+  ];
+  const td = { padding: "6px 4px", borderTop: "1px solid var(--line)", verticalAlign: "top", lineHeight: 1.5 } as const;
+  const th = { ...td, fontWeight: 700, textAlign: "left" } as const;
+  const hd = (k: string) => ({ ...td, fontWeight: 700, textAlign: "center", background: k === current ? "var(--hold-bg)" : undefined } as const);
+  const cell = (k: string) => ({ ...td, background: k === current ? "var(--hold-bg)" : undefined } as const);
+  const diff: [string, string, string, string][] = [
+    ["每天最多新增", "2 檔", "2 檔", "4 檔"],
+    ["大盤濾網", "無", "無", "0050 跌破 40 日線不買新的"],
+    ["Claude 新聞否決", "無", "有：每天 16:40 查明天要買的，有明確重大利空就跳過、改買下一檔", "無"],
+    ["停損", "買進價 −8%", "買進價 −8%", "買進價 −8%"],
+    ["其他出場", "滿 20 個交易日後收盤跌破 20 日線", "同剛轉強", "移動停損：從買進後最高收盤跌 12%"],
+    ["誰判斷", "規則自動", "規則＋Claude 只擋新買進", "規則自動"],
+    ["加入日期", "11/04", "11/30", "11/30"],
+  ];
+  return (
+    <details class="card" style={{ marginTop: "12px" }} data-testid="turn-rules">
+      <summary style={{ cursor: "pointer", fontWeight: 700, listStyle: "revert" }}>剛轉強三組條件比較</summary>
+      <div class="stack" style={{ gap: "10px", marginTop: "8px", fontSize: "12.5px" }}>
+        <div>
+          <b>共同的買進訊號（三組都一樣）</b>
+          <div style={{ lineHeight: 1.7, marginTop: "4px" }}>
+            ・收盤站上 20 日線、離 20 日線 0～5%（剛站上、還沒漲遠）<br />・MACD 柱狀體 5 天內由負轉正<br />・RSI 低於 70（不過熱）<br />・收盤不低於 60 日線的 98%<br />・外資＋投信近 5 日合計買超<br />・當天成交金額 ≥ 5 千萬，只買普通股（不含 ETF）<br />・成交金額大的優先；每檔 9%、最多 10 檔、每個產業最多 3 檔，其餘現金<br />・收盤後判斷，下一個交易日收盤價成交
+          </div>
+        </div>
+        <div style={{ overflowX: "hidden" }}>
+          <b>三組不同的地方</b>
+          <table style={{ width: "100%", borderCollapse: "collapse", marginTop: "4px", tableLayout: "fixed" }} data-testid="turn-rules-table">
+            <colgroup><col style={{ width: "22%" }} /><col /><col /><col /></colgroup>
+            <thead><tr><th style={th}></th>{cols.map((c) => <th style={hd(c.key)}>{c.name}</th>)}</tr></thead>
+            <tbody>
+              {diff.map(([k, ...vs]) => <tr><td style={th}>{k}</td>{vs.map((x, i) => <td style={cell(cols[i].key)}>{x}</td>)}</tr>)}
+              <tr><td style={th}>回測（2 年）</td>{cols.map((c) => <td style={cell(c.key)} class="num">{c.bt ? <>年化 <span class={cls(c.bt.cagr)}>{fmtPct(c.bt.cagr, 0)}</span><br />回檔 <span class={cls(c.bt.maxDd)}>{fmtPct(c.bt.maxDd, 0)}</span></> : c.key === "turnplus" ? <span class="muted">無法回測（模擬不出當時 Claude 怎麼判斷）</span> : <span class="muted">下載中…</span>}</td>)}</tr>
+              <tr><td style={th}>10/23 起實際</td>{cols.map((c) => <td style={cell(c.key)} class="num">{c.live ? <><span class={cls(c.live.r)}>{fmtPct(c.live.r, 2)}</span><br /><span class="muted">0050 {fmtPct(c.live.b, 2)}・{c.live.trades} 筆</span></> : <span class="muted">下載中…</span>}</td>)}</tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="muted" style={{ lineHeight: 1.6 }}>
+          看什麼：原版是對照組；剛轉強＋和原版的差距就是「Claude 查新聞擋股票」的貢獻（可能是正的，也可能是負的）；v2 看「大盤濾網＋移動停損」實際是不是像回測那樣比較好，0050 在 40 日線下時它不買新的，所以可能有一段時間都是現金。回測是看過資料才挑的條件，實際多半會比回測差。
+        </div>
+      </div>
+    </details>
+  );
+}
+
 /** 規則組合的資金水位：目前股票與現金比重、明天調整後的目標，以及這個規則怎麼留現金 */
 function CashReserve({ v, nav, marketValue, kind, price }: { v: VirtualEtf; nav: number; marketValue: number; kind: string; price: (code: string) => number | undefined }) {
   const pct = (x: number) => `${Math.round(x * 100)}%`;
@@ -1927,6 +1981,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
       </div>
 
       {!isWatch && <CashGauge fx={{ etf: v as unknown as AiEtf, price: px, tid: "virtual" }} plan={v.cashPlan} nav={val.nav} marketValue={val.marketValue} pendingNet={v.pending.reduce((t, o) => t + (o.side === "buy" ? 1 : -1) * o.shares * (o.limit ?? px(o.code) ?? 0), 0)} />}
+      {(isTurn || isTurnPlus || isTurnV2) && <TurnRules current={kind} />}
       {isWatch && <CashReserve v={v} nav={val.nav} marketValue={val.marketValue} kind={kind} price={px} />}
       <DailyCompare v={v} liveNav={intraday ? val.nav : undefined} liveBench={intraday ? val.bench : undefined} />
 

@@ -972,6 +972,13 @@ function check(ok, name, detail = "") {
   const turnTxt = await page.waitForFunction(() => { const t = document.querySelector('[data-testid="virtual-view"]')?.innerText || ""; return /剛轉強觀察組合/.test(t) && /虛擬資金 50\.0 萬/.test(t) ? t.replace(/\s+/g, " ") : null; }, null, { timeout: 60000 }).then((h) => h.jsonValue()).catch(async () => (await page.$eval('[data-testid="aietf"], body', (e) => e.innerText.replace(/\s+/g, " "))).slice(0, 300));
   log("剛轉強觀察組合", String(turnTxt).slice(0, 260));
   check(/剛轉強觀察組合/.test(turnTxt) && /虛擬資金 50\.0 萬/.test(turnTxt) && /滿 20 個交易日後/.test(turnTxt), "剛轉強觀察組合顯示（虛擬 50 萬、出場規則說明）", String(turnTxt).slice(0, 200));
+  { // 11/30 使用者：剛轉強分頁放三組條件比較表（點標題展開），欄位不能超出畫面寬度
+    await page.evaluate(() => { const d = document.querySelector('[data-testid="turn-rules"]'); if (d) d.open = true; });
+    await sleep(400);
+    const tr = await page.evaluate(() => { const t = document.querySelector('[data-testid="turn-rules-table"]'); const d = document.querySelector('[data-testid="turn-rules"]'); return t ? { heads: [...t.querySelectorAll("thead th")].map((e) => e.innerText.trim()), rows: t.querySelectorAll("tbody tr").length, fit: t.scrollWidth <= d.clientWidth + 1, txt: d.innerText.replace(/\s+/g, " ").slice(0, 200) } : null; });
+    check(tr && ["剛轉強", "剛轉強＋", "剛轉強 v2"].every((h) => tr.heads.includes(h)) && tr.rows >= 8 && tr.fit && /共同的買進訊號/.test(tr.txt), "剛轉強分頁有三組條件比較表（共同訊號、不同處、回測與實際），不超出畫面", JSON.stringify(tr));
+    await page.evaluate(() => { const d = document.querySelector('[data-testid="turn-rules"]'); if (d) d.open = false; });
+  }
   await shot("05d4-剛轉強觀察組合");
   // 雙引擎觀察組合（11/14 新增）：成長組＋低波動組各半；dual.json 由同一次推送的回測產生，還沒上傳完就等一下
   await page.click('[data-testid="mode-dual"]');

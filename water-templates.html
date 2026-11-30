@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>資金水位範本</title>
+<style>
+:root{--bg:#f4f2ee;--surface:#fff;--s2:#f0ede7;--line:#e0dbd2;--fg:#1d2326;--muted:#6b7479;--acc:#b77a07;--up:#d7263d;--dn:#0a8f4a;--cost:#2f4b6e;--cash:#c9d8ea}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1215;--surface:#171c20;--s2:#1f262b;--line:#2a3238;--fg:#e8ecee;--muted:#93a0a7;--cash:#5a7089}}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,"Noto Sans TC",sans-serif;font-size:15px}
+.wrap{max-width:460px;margin:0 auto;padding:16px}
+h1{font-size:19px;margin:4px 0 4px}.lead{color:var(--muted);font-size:13px;line-height:1.6;margin:0 0 14px}
+.tag{display:inline-block;background:var(--acc);color:#fff;font-weight:700;border-radius:8px;padding:2px 10px;font-size:14px;margin:18px 0 6px}
+.desc{font-size:13px;color:var(--muted);margin:0 0 8px;line-height:1.6}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px}
+.row{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.num{font-variant-numeric:tabular-nums}.muted{color:var(--muted)}.up{color:var(--up)}.dn{color:var(--dn)}
+.bar{position:relative;height:26px;border-radius:13px;background:var(--cash);overflow:hidden}
+.bar i{position:absolute;top:0;bottom:0}
+.cost{left:0;width:85.9%;background:linear-gradient(90deg,#2f4b6e,#2f4b6e 60%,#4f79a8 75%,#2f4b6e)}
+.gain{left:85.9%;width:3.1%;background:#d7263d;box-shadow:0 0 12px #d7263d}
+.tgt{left:90%;width:0;border-left:2px dashed var(--acc)}
+.grid4{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.m{background:var(--s2);border-radius:12px;padding:8px 10px}.m .k{font-size:12px;color:var(--muted)}.m .v{font-size:18px;font-weight:700}
+.m .d{font-size:12px}
+.eq{font-size:14px;line-height:1.9}.eq b{font-size:15px}
+.tbl{width:100%;border-collapse:collapse;font-size:14px}.tbl td{padding:6px 0;border-bottom:1px solid var(--line)}.tbl td:last-child{text-align:right}
+.tbl tr:last-child td{border:0;font-weight:700;font-size:15px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.big{font-size:22px;font-weight:800}
+.note{font-size:12px;color:var(--muted);line-height:1.6;margin-top:16px}
+</style></head><body><div class="wrap">
+<h1>資金水位：四個金額怎麼擺</h1>
+<p class="lead">數字都是示意，大約照你截圖的比例（股票 89%、現金 5.6 萬）。挑一個，我就套到所有觀察組的資金水位卡片。</p>
+
+<div class="tag">A　四格數字</div>
+<p class="desc">橫條下面放四格：總值、成本、損益、現金，一眼就能看到四個數。</p>
+<div class="card">
+  <div class="row"><b>資金水位</b><span class="num">股票 <b>89%</b>・現金 <b>11%</b></span></div>
+  <div class="bar"><i class="cost"></i><i class="gain"></i><i class="tgt"></i></div>
+  <div class="grid4">
+    <div class="m"><div class="k">目前總值</div><div class="v num">51.2 萬</div><div class="d muted">股票市值＋現金</div></div>
+    <div class="m"><div class="k">股票成本</div><div class="v num">44.0 萬</div><div class="d muted">市值 45.6 萬</div></div>
+    <div class="m"><div class="k">股票損益</div><div class="v num up">+1.6 萬</div><div class="d up">+3.6%</div></div>
+    <div class="m"><div class="k">現金</div><div class="v num">5.6 萬</div><div class="d muted">11%</div></div>
+  </div>
+  <div style="font-size:14px">明天調整後的規則目標：股票約 <b>90%</b>・現金約 <b>10%</b>（金色虛線）</div>
+</div>
+
+<div class="tag">B　加法算式</div>
+<p class="desc">用一行算式寫出總值怎麼來，和橫條的顏色一段一段對上。</p>
+<div class="card">
+  <div class="row"><b>資金水位</b><span class="num">總值 <b class="big">51.2 萬</b></span></div>
+  <div class="bar"><i class="cost"></i><i class="gain"></i><i class="tgt"></i></div>
+  <div class="eq num">
+    <span class="dot" style="background:#2f4b6e"></span>成本 <b>44.0 萬</b>　＋　<span class="dot" style="background:#d7263d"></span>損益 <b class="up">+1.6 萬</b>　＋　<span class="dot" style="background:var(--cash)"></span>現金 <b>5.6 萬</b><br>
+    ＝ 目前總值 <b>51.2 萬</b>（股票 89%・現金 11%）
+  </div>
+  <div style="font-size:14px">明天調整後的規則目標：股票約 <b>90%</b>・現金約 <b>10%</b>（金色虛線）</div>
+</div>
+
+<div class="tag">C　明細表</div>
+<p class="desc">像對帳單一樣一行一項，最後一行是合計，數字靠右對齊。</p>
+<div class="card">
+  <div class="row"><b>資金水位</b><span class="num">股票 <b>89%</b>・現金 <b>11%</b></span></div>
+  <div class="bar"><i class="cost"></i><i class="gain"></i><i class="tgt"></i></div>
+  <table class="tbl num">
+    <tr><td><span class="dot" style="background:#2f4b6e"></span>股票成本</td><td>440,120</td></tr>
+    <tr><td><span class="dot" style="background:#d7263d"></span>股票損益</td><td class="up">+15,880（+3.6%）</td></tr>
+    <tr><td><span class="dot" style="background:var(--cash)"></span>現金</td><td>56,000</td></tr>
+    <tr><td>目前總值</td><td>512,000</td></tr>
+  </table>
+  <div style="font-size:14px">明天調整後的規則目標：股票約 <b>90%</b>・現金約 <b>10%</b>（金色虛線）</div>
+</div>
+
+<p class="note">我建議用 <b>C 明細表</b>：四個數字由上往下加起來就是總值，最好對帳；金額寫到元，不會因為四捨五入成「萬」而對不起來。A 比較好掃一眼，B 最省空間。</p>
+</div></body></html>

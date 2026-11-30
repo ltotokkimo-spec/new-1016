@@ -47,6 +47,25 @@ describe("美股收盤後 Nasdaq 日K 晚更新（使用者回報：收盤後美
     expect(last).toEqual({ date: "20261020", open: 10.6, high: 11.2, low: 10.4, close: 10.8, volume: 2e6 });
   });
 
+  it("12/1：Nasdaq 少了前一個交易日（11/27 半天交易），用 CNBC 昨收補回，今日漲跌才不會拿 11/25 比", async () => {
+    const q = (date: string, last: string, change: string, status = "POST_MKT") => ({ FormattedQuoteResult: { FormattedQuote: [{ symbol: "AXTI", code: 0, name: "AXTI", last, last_time: `${date}T16:00:00.000-0500`, change, open: "38", high: "40.41", low: "37.705", previous_day_closing: "36.37", curmktstatus: status, volume: "11,875,581" }] } });
+    const base = () => ({ AXTI: [{ date: "20261124", open: 36.15, high: 36.6, low: 31.25, close: 31.58, volume: 1e7 }, { date: "20261125", open: 29, high: 33.27, low: 27.61, close: 31.98, volume: 1.2e7 }] });
+    // 收盤後（紐約 11/30 17:20）：補 11/27＝36.37 和 11/30＝37.96
+    const after = new UsLoader(async () => q("2026-11-30", "37.96", "+1.59"), memoryKV(), () => Date.parse("2026-11-30T22:20:00Z"));
+    const b1: any = base(); await after.patchLatest(b1);
+    expect(b1.AXTI.map((x: any) => x.date)).toEqual(["20261124", "20261125", "20261127", "20261130"]);
+    expect(b1.AXTI[2].close).toBeCloseTo(36.37, 2);
+    expect(b1.AXTI[3].close / b1.AXTI[2].close - 1).toBeCloseTo(0.0437, 3);
+    // 盤中（紐約 11/30 10:45，最新收盤日是 11/27）：補 11/27，不補 11/30
+    const mid = new UsLoader(async () => q("2026-11-30", "37.50", "+1.13", "REG_MKT"), memoryKV(), () => Date.parse("2026-11-30T15:45:00Z"));
+    const b2: any = base(); await mid.patchLatest(b2);
+    expect(b2.AXTI.map((x: any) => x.date)).toEqual(["20261124", "20261125", "20261127"]);
+    // 前一天其實是休市（昨收和最後一根一樣）就不補
+    const hol = new UsLoader(async () => q("2026-11-30", "33.00", "+1.02"), memoryKV(), () => Date.parse("2026-11-30T22:20:00Z"));
+    const b3: any = base(); await hol.patchLatest(b3);
+    expect(b3.AXTI.map((x: any) => x.date)).toEqual(["20261124", "20261125", "20261130"]);
+  });
+
   it("盤中（還沒收盤）不補", async () => {
     const l = new UsLoader(async () => cnbc("SPY", "10.80", "2026-10-20", "REG_MKT"), memoryKV(), () => NOW);
     const bars: any = { SPY: [{ date: "20261019", open: 10, high: 11, low: 9, close: 10.5, volume: 1e6 }] };

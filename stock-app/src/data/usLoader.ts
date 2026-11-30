@@ -1,7 +1,7 @@
 // 美股：大型股＋產業 ETF 的 6~9 個月日K（Nasdaq），每天快取一次。
 import type { Fetcher } from "../lib/net";
 import type { KV } from "../lib/kv";
-import { addDays, dash, taipeiToday, usLatestSession, usSessionDay } from "../lib/dates";
+import { addDays, dash, isWeekday, taipeiToday, usLatestSession, usSessionDay } from "../lib/dates";
 import { parseUsLive, usLiveUrl } from "./usLive";
 import {
   nasdaqInfoUrl, nasdaqSummaryUrl, nasdaqUrl, parseNasdaqHistory, parseNasdaqName, parseNasdaqSector, retN, sma,
@@ -62,19 +62,36 @@ export class UsLoader {
   /**
    * 收盤後 Nasdaq 日K 有時還沒補上當天：用 CNBC 的正式收盤（開高低收）補一根，
    * 讓評分、資料日與今日漲跌都對到最新收盤。盤中（還沒收盤）不補。
+   * 12/1 使用者回報 AXTI 11/30「+18.70%」：Nasdaq 日K 少了 11/27（感恩節後半天交易），補上 11/30 後變成拿 11/25 比。
+   * 所以也用 CNBC 的昨收（現價 − 漲跌）補回「報價日的前一個交易日」那一根（只有收盤價，開高低＝收盤）；
+   * 昨收和手上最後一根一樣（例如前一天其實是休市）就不補。盤中（報價是今天、最新收盤日是前一個交易日）也一樣補。
    */
   async patchLatest(bars: Record<string, Bar[]>) {
     const want = usLatestSession(this.now());
-    const need = Object.keys(bars).filter((s) => bars[s].length && bars[s][bars[s].length - 1].date < want);
+    const prevWd = (d: string) => { let x = addDays(d, -1); while (!isWeekday(x)) x = addDays(x, -1); return x; };
+    const need = Object.keys(bars).filter((s) => { const b = bars[s], n = b.length; return n > 0 && (b[n - 1].date < want || (n > 1 && b[n - 1].date === want && b[n - 2].date < prevWd(want))); });
     if (!need.length) return;
     for (let i = 0; i < need.length; i += 20) {
       let q: ReturnType<typeof parseUsLive> = {};
       try { q = parseUsLive(await this.fetch(usLiveUrl(need.slice(i, i + 20)))); } catch { continue; }
       for (const sym of need.slice(i, i + 20)) {
-        const x = q[sym], b = bars[sym];
-        if (!x || !x.final || x.date !== want || x.date <= b[b.length - 1].date) continue;
-        const open = Number.isFinite(x.open) ? x.open : x.price, high = Number.isFinite(x.high) ? x.high : x.price, low = Number.isFinite(x.low) ? x.low : x.price;
-        bars[sym] = [...b, { date: x.date, open, high, low, close: x.price, volume: x.volume ?? b[b.length - 1].volume }];
+        const x = q[sym];
+        let b = bars[sym];
+        if (!x || !b.length) continue;
+        if (x.final && x.date === want && x.date > b[b.length - 1].date) {
+          const open = Number.isFinite(x.open) ? x.open : x.price, high = Number.isFinite(x.high) ? x.high : x.price, low = Number.isFinite(x.low) ? x.low : x.price;
+          b = [...b, { date: x.date, open, high, low, close: x.price, volume: x.volume ?? b[b.length - 1].volume }];
+        }
+        // 報價日的前一個交易日：報價就是最新收盤日 → 再前一個平日；盤中（報價日比最新收盤日新）→ 最新收盤日本身
+        const pd = x.date === want ? prevWd(want) : x.date > want ? want : undefined;
+        if (pd && Number.isFinite(x.prevClose) && x.prevClose > 0 && !b.some((z) => z.date === pd)) {
+          const k = b.findIndex((z) => z.date > pd), before = k < 0 ? b[b.length - 1] : b[k - 1];
+          if (before && before.date < pd && Math.abs(x.prevClose / before.close - 1) > 0.0005) {
+            const fill: Bar = { date: pd, open: x.prevClose, high: x.prevClose, low: x.prevClose, close: x.prevClose, volume: before.volume };
+            b = k < 0 ? [...b, fill] : [...b.slice(0, k), fill, ...b.slice(k)];
+          }
+        }
+        bars[sym] = b;
       }
     }
   }

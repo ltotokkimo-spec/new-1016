@@ -40,3 +40,14 @@ describe("aiEtfPrompt 精簡版", () => {
     expect(aiEtfPrompt(base)).not.toContain("成交金額 ≥");
   });
 });
+
+describe("aiEtfPrompt 賺錢續抱", () => {
+  it("有持股時加上賺錢且在 60 日線上就續抱的規則；建倉時不加", () => {
+    const h = { code: "2330", name: "台積電", shares: 10, avgCost: 2000, price: 2200, stop: 1900 };
+    const review = aiEtfPrompt({ today: "2026/11/30", budget: 5e5, cash: 1e5, nav: 5e5, holdings: [h], candidates: [] });
+    expect(review).toContain("賺錢續抱");
+    expect(review).toContain("60 日線");
+    const fresh = aiEtfPrompt({ today: "2026/11/30", budget: 5e5, cash: 5e5, nav: 5e5, holdings: [], candidates: [] });
+    expect(fresh).not.toContain("賺錢續抱");
+  });
+});

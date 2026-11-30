@@ -934,13 +934,14 @@ function check(ok, name, detail = "") {
     log("更新時間（Claude 虛擬）", JSON.stringify(us));
     check(us.length > 0 && us.every((t) => /資料日 \d+\/\d+（.）\s?收盤/.test(t) && /更新於 (今天|\d+\/\d+（.）) \d\d:\d\d/.test(t) && /(下次更新：約 (今天|\d+\/\d+（.）) 17:00～17:30|比平常晚)/.test(t)), "Claude 虛擬頁面顯示資料日、更新時間與下次更新時間", JSON.stringify(us));
   }
-  // N5 觀察組合（0050 五成＋方案 A 五成）：由 Release 的 n5.json 顯示
-  await page.click('[data-testid="mode-watch"]');
+  // 攻守輪動（Claude 自訂規則）：由 Release 的 regime.json 顯示（11/30 使用者把 N5 併進攻守輪動，規則組合的共用區塊改在這裡檢查）
+  await page.click('[data-testid="mode-regime"]');
   await page.waitForSelector('[data-testid="virtual-summary"]', { timeout: 30000 });
   const watchTxt = await page.$eval('[data-testid="virtual-view"]', (e) => e.innerText.replace(/\s+/g, " "));
-  log("N5 觀察組合", watchTxt.slice(0, 220));
-  check(/N5 觀察組合/.test(watchTxt) && /虛擬資金 50\.0 萬/.test(watchTxt) && /同樣的錢買 0050/.test(watchTxt) && /方案 A/.test(watchTxt), "N5 觀察組合顯示（虛擬 50 萬、0050 對照、規則說明）", watchTxt.slice(0, 120));
-  check(!/Claude 每日操作說明/.test(watchTxt), "N5 觀察組合不顯示 Claude 專用的區塊（每日操作說明）");
+  log("攻守輪動觀察組合", watchTxt.slice(0, 220));
+  check(/攻守輪動觀察組合/.test(watchTxt) && /虛擬資金 50\.0 萬/.test(watchTxt) && /同樣的錢買 0050/.test(watchTxt) && /進攻/.test(watchTxt) && /防守/.test(watchTxt), "攻守輪動觀察組合顯示（虛擬 50 萬、0050 對照、進攻／防守規則說明）", watchTxt.slice(0, 120));
+  check(!/Claude 每日操作說明/.test(watchTxt), "觀察組合不顯示 Claude 專用的區塊（每日操作說明）");
+  check(!(await page.$('[data-testid="mode-watch"]')) && !(await page.$('[data-testid="mode-wide"]')) && !(await page.$('[data-testid="mode-lead"]')) && !(await page.$('[data-testid="mode-cons"]')), "11/30 拿掉的 N5、全個股、權值強化、共識股分頁不再出現");
   // 規則組合：資金水位（目前比重＋明天調整後目標）、每日損益 vs 0050、明天要調整的股票（含日期註記）
   const watchBlocks = await page.evaluate(() => ({
     reserve: document.querySelector('[data-testid="cash-reserve"]')?.innerText.replace(/\s+/g, " ") || "",
@@ -953,37 +954,12 @@ function check(ok, name, detail = "") {
   const eqFit = await page.evaluate(() => { const el = document.querySelector('[data-testid="cash-reserve"] [data-testid$="-eq"]'); if (!el) return null; return [...el.children].map((d) => ({ sw: d.scrollWidth, cw: el.clientWidth, h: Math.round(d.getBoundingClientRect().height) })); });
   check(Array.isArray(eqFit) && eqFit.length === 2 && eqFit.every((x) => x.sw <= x.cw + 1), "資金水位算式分成兩行、每行都沒有超出卡片寬度", JSON.stringify(eqFit));
   check(fxW, "規則組合的資金水位改用有特效的橫條", String(fxW));
-  check(/資金水位 總值 [\d.,]+ 萬/.test(watchBlocks.reserve) && /成本 [\d.,]+ 萬 ＋ 損益 [+-]?[\d.,]+( 萬| 元) ＋ 現金 -?[\d.,]+( 萬| 元) ＝ 目前總值 [\d.,]+ 萬（股票 \d+%・現金 \d+%）/.test(watchBlocks.reserve) && (/明天調整後的規則目標：股票約 \d+%・現金約 \d+%/.test(watchBlocks.reserve) || /沒有新的判斷/.test(watchBlocks.reserve)), "N5 顯示資金水位（11/30 B 方案：總值、股票成本＋損益＋現金＝目前總值、股票／現金比重、明天調整後目標）", watchBlocks.reserve.slice(0, 160));
-  check(/組合 [+-]?[\d,]+ 元（[+-]?\d+\.\d\d%）・0050 [+-]?[\d,]+ 元（[+-]?\d+\.\d\d%）/.test(watchBlocks.daily), "N5 顯示每日損益 vs 0050（金額、%、當天贏輸）", watchBlocks.daily.slice(0, 160));
-  check(/\d+\/\d+（.）\s*(要調整的股票|沒有要調整的股票)/.test(watchBlocks.pending) && (/收盤價成交（遇國定假日順延）/.test(watchBlocks.pending) || /沒有要調整/.test(watchBlocks.pending)), "N5 標明明天要調整的股票與日期註記（或說明為何不調整）", watchBlocks.pending.slice(0, 200));
-  // 調整時程：頻率、最近一次與下次判斷日、原則。regime／n5 的 JSON 由同一次推送的回測流程重算，剛推送時可能還是沒有 plan 的舊檔，所以也接受「等下一次更新」
-  const schedOk = (t) => /調整頻率：每個交易日收盤後重新判斷一次/.test(t) && /最近一次判斷：\d+\/\d+（.）/.test(t) && /下次判斷：約 \d+\/\d+（.）/.test(t) && /原則/.test(t);
-  const schedW = await page.$eval('[data-testid="virtual-schedule"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
-  check(schedOk(schedW) || /調整時程要等下一次更新/.test(schedW), "N5 觀察組合標明調整時程（每天判斷、最近與下次判斷日、原則）", schedW.slice(0, 200));
-  await shot("05b-N5觀察組合");
-  // 全個股觀察組合（不放 0050、不限檔數）：由 Release 的 wide.json 顯示
-  await page.click('[data-testid="mode-wide"]');
-  await page.waitForSelector('[data-testid="virtual-summary"]', { timeout: 30000 });
-  const wideTxt = await page.$eval('[data-testid="virtual-view"]', (e) => e.innerText.replace(/\s+/g, " "));
-  log("全個股觀察組合", wideTxt.slice(0, 220));
-  check(/全個股觀察組合/.test(wideTxt) && /虛擬資金 50\.0 萬/.test(wideTxt) && /不限檔數/.test(wideTxt), "全個股觀察組合顯示（虛擬 50 萬、不限檔數規則說明）", wideTxt.slice(0, 120));
-  await shot("05c-全個股觀察組合");
-  // 攻守輪動（Claude 自訂規則）：由 Release 的 regime.json 顯示
-  await page.click('[data-testid="mode-regime"]');
-  await page.waitForSelector('[data-testid="virtual-summary"]', { timeout: 30000 });
-  const regTxt = await page.$eval('[data-testid="virtual-view"]', (e) => e.innerText.replace(/\s+/g, " "));
-  log("攻守輪動觀察組合", regTxt.slice(0, 220));
-  check(/攻守輪動觀察組合/.test(regTxt) && /虛擬資金 50\.0 萬/.test(regTxt) && /進攻/.test(regTxt) && /防守/.test(regTxt), "攻守輪動觀察組合顯示（虛擬 50 萬、進攻／防守規則說明）", regTxt.slice(0, 120));
+  check(/資金水位 總值 [\d.,]+ 萬/.test(watchBlocks.reserve) && /成本 [\d.,]+ 萬 ＋ 損益 [+-]?[\d.,]+( 萬| 元) ＋ 現金 -?[\d.,]+( 萬| 元) ＝ 目前總值 [\d.,]+ 萬（股票 \d+%・現金 \d+%）/.test(watchBlocks.reserve) && (/明天調整後的規則目標：股票約 \d+%・現金約 \d+%/.test(watchBlocks.reserve) || /沒有新的判斷/.test(watchBlocks.reserve)), "觀察組合顯示資金水位（11/30 B 方案：總值、股票成本＋損益＋現金＝目前總值、股票／現金比重、明天調整後目標）", watchBlocks.reserve.slice(0, 160));
+  check(/組合 [+-]?[\d,]+ 元（[+-]?\d+\.\d\d%）・0050 [+-]?[\d,]+ 元（[+-]?\d+\.\d\d%）/.test(watchBlocks.daily), "觀察組合顯示每日損益 vs 0050（金額、%、當天贏輸）", watchBlocks.daily.slice(0, 160));
+  check(/\d+\/\d+（.）\s*(要調整的股票|沒有要調整的股票)/.test(watchBlocks.pending) && (/收盤價成交（遇國定假日順延）/.test(watchBlocks.pending) || /沒有要調整/.test(watchBlocks.pending)), "觀察組合標明明天要調整的股票與日期註記（或說明為何不調整）", watchBlocks.pending.slice(0, 200));
   const schedR = await page.$eval('[data-testid="virtual-schedule"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(/調整頻率：每 5 個交易日（約每週）收盤後重新判斷一次/.test(schedR) && /下次判斷：約 \d+\/\d+（.）/.test(schedR) || /調整時程要等下一次更新/.test(schedR), "攻守輪動標明調整時程（每 5 個交易日、下次判斷日）", schedR.slice(0, 200));
-  await shot("05d-攻守輪動觀察組合");
-  // 權值強化（Claude 設計，不放 0050）：由 Release 的 lead.json 顯示
-  await page.click('[data-testid="mode-lead"]');
-  await page.waitForSelector('[data-testid="virtual-summary"]', { timeout: 30000 });
-  const leadTxt = await page.$eval('[data-testid="virtual-view"]', (e) => e.innerText.replace(/\s+/g, " "));
-  log("權值強化觀察組合", leadTxt.slice(0, 220));
-  check(/權值強化觀察組合/.test(leadTxt) && /虛擬資金 50\.0 萬/.test(leadTxt) && /市值/.test(leadTxt) && /外資/.test(leadTxt), "權值強化觀察組合顯示（虛擬 50 萬、市值＋外資等規則說明）", leadTxt.slice(0, 120));
-  await shot("05d2-權值強化觀察組合");
+  await shot("05b-攻守輪動觀察組合");
   // AI 供應鏈（Claude 設計，不放 0050）：由 Release 的 ai.json 顯示
   await page.click('[data-testid="mode-ai"]');
   await page.waitForSelector('[data-testid="virtual-summary"]', { timeout: 30000 });
@@ -1139,13 +1115,13 @@ function check(ok, name, detail = "") {
   await page.waitForFunction(() => /Claude 虛擬/.test(document.querySelector('[data-testid="compare-all"]')?.innerText || "") && /%/.test(document.querySelector('[data-testid="compare-all"]')?.innerText || ""), null, { timeout: 30000 });
   const cmpTxt = await page.$eval('[data-testid="compare-view"]', (e) => e.innerText.replace(/\s+/g, " "));
   log("總評比", cmpTxt.slice(0, 400));
-  check(["Claude 虛擬", "N5 觀察", "全個股", "攻守輪動", "權值強化", "AI 供應鏈"].every((n) => cmpTxt.includes(n)) && /各組從自己的起始日算起/.test(cmpTxt), "總評比列出六組", cmpTxt.slice(0, 160));
+  check(["Claude 虛擬", "攻守輪動", "AI 供應鏈", "實單規則", "剛轉強"].every((n) => cmpTxt.includes(n)) && !["N5 觀察", "全個股", "權值強化", "共識股"].some((n) => cmpTxt.includes(n)) && /各組從自己的起始日算起/.test(cmpTxt), "總評比列出各組（11/30 拿掉 N5、全個股、權值強化、共識股）", cmpTxt.slice(0, 160));
   if (drRecorded) check(/雙引擎實單/.test(cmpTxt), "總評比列出「雙引擎實單」（有成交紀錄後）", cmpTxt.slice(0, 300));
   const allRow = await page.$eval('[data-testid="compare-all"] tbody tr', (e) => e.innerText.replace(/\s+/g, " "));
   check(/Claude 虛擬.*[+-]?\d+\.\d+%/.test(allRow), "總評比第一組（Claude 虛擬）顯示實際報酬", allRow);
   await page.waitForFunction(() => /年化/.test(document.querySelector('[data-testid="compare-bt"]')?.innerText || "") && /\d+\.\d+%/.test(document.querySelector('[data-testid="compare-bt"]')?.innerText || ""), null, { timeout: 30000 });
   const btTxt = await page.$eval('[data-testid="compare-bt"]', (e) => e.innerText.replace(/\s+/g, " "));
-  check(/只抱 0050/.test(btTxt) && /N5 觀察/.test(btTxt) && (btTxt.match(/[+-]\d+\.\d%/g) || []).length >= 6, "總評比附上規則的 2 年回測（年化、最大回檔、夏普）", btTxt.slice(0, 200));
+  check(/只抱 0050/.test(btTxt) && /攻守輪動/.test(btTxt) && (btTxt.match(/[+-]\d+\.\d%/g) || []).length >= 6, "總評比附上規則的 2 年回測（年化、最大回檔、夏普）", btTxt.slice(0, 200));
   // 總評比的每天走勢圖：六組＋0050 都有一條線、圖例標最新累積報酬；點圖例可隱藏那條線
   // 11/28 範本 B＋C：排行橫條（每組一列，由贏多到輸多）與每組小走勢；原本疊在一起的大圖收進摺疊
   const crk = await page.evaluate(() => ({ rows: [...document.querySelectorAll('[data-testid="compare-rank-row"]')].map((e) => e.innerText.replace(/\s+/g, " ")), minis: document.querySelectorAll('[data-testid="compare-mini"]').length, tableRows: document.querySelectorAll('[data-testid="compare-all"] tbody tr').length }));
@@ -1171,7 +1147,7 @@ function check(ok, name, detail = "") {
   const sel = await page.evaluate(() => ({ ref: document.querySelector('[data-testid="compare-legend"][data-ref]')?.innerText, bench: [...document.querySelectorAll('[data-testid="compare-legend"]')].at(-1)?.innerText, row: [...document.querySelectorAll('[data-testid="compare-all"] tbody tr')][1]?.innerText }));
   log("點組名換 0050 對照", JSON.stringify(sel));
   const rowNums = (sel.row || "").match(/[+-]?\d+\.\d\d%/g) || [];
-  check(/N5/.test(sel.ref || "") && (await dashEnd()) !== d0 && rowNums.length >= 2 && (sel.bench || "").includes(rowNums[1]), "點組名後虛線換成那一組自己的 0050 對照（數字和表格一致）", JSON.stringify(sel).slice(0, 300));
+  check(/攻守輪動/.test(sel.ref || "") && (await dashEnd()) !== d0 && rowNums.length >= 2 && (sel.bench || "").includes(rowNums[1]), "點組名後虛線換成那一組自己的 0050 對照（數字和表格一致）", JSON.stringify(sel).slice(0, 300));
   // 全買抱著：虛線換成「起始日全買 0050」，圖例的 0050 數字要等於表格「全買0050」欄（同一列第 4 個百分比）
   await page.click('[data-testid="bench-hold"]');
   await sleep(300);

@@ -1374,8 +1374,8 @@ function openPos(code: string, codes: string[], e?: any) {
 
 export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => void } = {}) {
   openStock = open;
-  type Mode = "compare" | "virtual" | "watch" | "wide" | "regime" | "lead" | "ai" | "rule" | "realkeep" | "turn" | "dual" | "dualplus" | "cons" | "mom" | "fii" | "big" | "weekly" | "dualReal" | "real";
-  const [mode, setMode] = useState<Mode>(() => { try { const m = localStorage.getItem("aietfMode"); return m === "real" || m === "dualReal" || m === "rule" || m === "realkeep" || m === "turn" || m === "dual" || m === "dualplus" || m === "cons" || m === "mom" || m === "fii" || m === "big" || m === "weekly" || m === "watch" || m === "wide" || m === "regime" || m === "lead" || m === "ai" || m === "compare" ? m : "virtual"; } catch { return "virtual"; } });
+  type Mode = "compare" | "virtual" | "regime" | "ai" | "rule" | "realkeep" | "turn" | "dual" | "dualplus" | "mom" | "fii" | "big" | "weekly" | "dualReal" | "real";
+  const [mode, setMode] = useState<Mode>(() => { try { const m = localStorage.getItem("aietfMode"); return m === "real" || m === "dualReal" || m === "rule" || m === "realkeep" || m === "turn" || m === "dual" || m === "dualplus" || m === "mom" || m === "fii" || m === "big" || m === "weekly" || m === "regime" || m === "ai" || m === "compare" ? m : "virtual"; } catch { return "virtual"; } });
   const pick = (m: Mode) => { setMode(m); try { localStorage.setItem("aietfMode", m); } catch { /* 不重要 */ } };
   // 11/18 使用者：底部「自組ETF」的紅點看不出在指哪裡。紅點是「我的實單」有持股跌破停損／被評離場，所以在子分頁「我的實單」按鈕上也標紅點與檔數
   useStore((s) => ({ e: s.aiEtf, p: s.prices, l: s.live, a: s.tw.asOf }));
@@ -1386,17 +1386,13 @@ export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => v
         <button aria-pressed={mode === "compare"} onClick={() => pick("compare")} data-testid="mode-compare">總評比</button>
         <button aria-pressed={mode === "weekly"} onClick={() => pick("weekly")} data-testid="mode-weekly">週報</button>
         <button aria-pressed={mode === "virtual"} onClick={() => pick("virtual")} data-testid="mode-virtual">Claude 虛擬</button>
-        <button aria-pressed={mode === "watch"} onClick={() => pick("watch")} data-testid="mode-watch">N5 觀察</button>
-        <button aria-pressed={mode === "wide"} onClick={() => pick("wide")} data-testid="mode-wide">全個股</button>
         <button aria-pressed={mode === "regime"} onClick={() => pick("regime")} data-testid="mode-regime">攻守輪動</button>
-        <button aria-pressed={mode === "lead"} onClick={() => pick("lead")} data-testid="mode-lead">權值強化</button>
         <button aria-pressed={mode === "ai"} onClick={() => pick("ai")} data-testid="mode-ai">AI 供應鏈</button>
         <button aria-pressed={mode === "rule"} onClick={() => pick("rule")} data-testid="mode-rule">實單規則</button>
         <button aria-pressed={mode === "realkeep"} onClick={() => pick("realkeep")} data-testid="mode-realkeep">實單＋續抱</button>
         <button aria-pressed={mode === "turn"} onClick={() => pick("turn")} data-testid="mode-turn">剛轉強</button>
         <button aria-pressed={mode === "dual"} onClick={() => pick("dual")} data-testid="mode-dual">雙引擎</button>
         <button aria-pressed={mode === "dualplus"} onClick={() => pick("dualplus")} data-testid="mode-dualplus">雙引擎＋</button>
-        <button aria-pressed={mode === "cons"} onClick={() => pick("cons")} data-testid="mode-cons">共識股</button>
         <button aria-pressed={mode === "mom"} onClick={() => pick("mom")} data-testid="mode-mom">強勢股</button>
         <button aria-pressed={mode === "fii"} onClick={() => pick("fii")} data-testid="mode-fii">外資買超</button>
         <button aria-pressed={mode === "big"} onClick={() => pick("big")} data-testid="mode-big">大型股</button>
@@ -1613,29 +1609,25 @@ function UpdateStamp({ asOf, updatedAt, fetchedAt, lagging }: { asOf?: string; u
 
 /** 總評比：Claude 虛擬操作（第一組）和三個規則自動計算的觀察組合放在一起看，也和 0050 比 */
 function CompareView() {
-  const ruleG = useStore((s) => s.rule), keepG = useStore((s) => s.realKeep), turnG = useStore((s) => s.turn), consG = useStore((s) => s.cons), momG = useStore((s) => s.mom), fiiG = useStore((s) => s.fii), bigG = useStore((s) => s.big), dualG = useStore((s) => s.dual), dualPlusG = useStore((s) => s.dualPlus);
+  const ruleG = useStore((s) => s.rule), keepG = useStore((s) => s.realKeep), turnG = useStore((s) => s.turn), momG = useStore((s) => s.mom), fiiG = useStore((s) => s.fii), bigG = useStore((s) => s.big), dualG = useStore((s) => s.dual), dualPlusG = useStore((s) => s.dualPlus);
   const myEtf = useStore((s) => s.aiEtf);
   const dualRealEtf = useStore((s) => s.dualReal); // 雙引擎實單（11/15 使用者要加進總評比）
   const myPrices = useStore((s) => s.prices);
   const realG = useMemo(() => { const v = valuate(myEtf, etfPrice); return realAsGroup(myEtf, { date: taipeiToday(), nav: Math.round(v.nav), bench: Math.round(v.bench) }); }, [myEtf, myPrices]);
   const dualRealG = useMemo(() => { if (!dualRealEtf) return undefined; const v = valuate(dualRealEtf, etfPrice); return realAsGroup(dualRealEtf, { date: taipeiToday(), nav: Math.round(v.nav), bench: Math.round(v.bench) }); }, [dualRealEtf, myPrices]);
-  const virtual = useStore((s) => s.virtual), watch = useStore((s) => s.watch), wide = useStore((s) => s.wide), regime = useStore((s) => s.regime), leadG = useStore((s) => s.lead), aiG = useStore((s) => s.ai), steady = useStore((s) => s.steady);
+  const virtual = useStore((s) => s.virtual), regime = useStore((s) => s.regime), aiG = useStore((s) => s.ai), steady = useStore((s) => s.steady);
   const [busy, setBusy] = useState(false);
-  const reload = async () => { setBusy(true); await Promise.all([refreshVirtual(), refreshWatch(), refreshWide(), refreshRegime(), refreshLead(), refreshAi(), refreshRule(), refreshRealKeep(), refreshTurn(), refreshCons(), refreshMom(), refreshFii(), refreshBig(), refreshDual(), refreshDualPlus(), refreshSteady()]); setBusy(false); };
-  useEffect(() => { const old = (x?: { fetchedAt: number }) => !x || Date.now() - x.fetchedAt > 10 * 60_000; if (old(virtual) || old(watch) || old(wide) || old(regime) || old(leadG) || old(aiG) || old(ruleG) || old(keepG) || old(turnG) || old(consG) || old(momG) || old(fiiG) || old(bigG) || old(dualG) || old(dualPlusG) || !steady) reload(); }, []);
+  const reload = async () => { setBusy(true); await Promise.all([refreshVirtual(), refreshRegime(), refreshAi(), refreshRule(), refreshRealKeep(), refreshTurn(), refreshMom(), refreshFii(), refreshBig(), refreshDual(), refreshDualPlus(), refreshSteady()]); setBusy(false); };
+  useEffect(() => { const old = (x?: { fetchedAt: number }) => !x || Date.now() - x.fetchedAt > 10 * 60_000; if (old(virtual) || old(regime) || old(aiG) || old(ruleG) || old(keepG) || old(turnG) || old(momG) || old(fiiG) || old(bigG) || old(dualG) || old(dualPlusG) || !steady) reload(); }, []);
   const groups = [
     { key: "virtual", label: "Claude 虛擬操作（第一組，Claude 每天判斷）", short: "Claude 虛擬", v: virtual?.data, bt: undefined as string | undefined },
-    { key: "watch", label: "N5（0050 五成＋方案 A 五成）", short: "N5 觀察", v: watch?.data, bt: "N5_half0050_A" },
-    { key: "wide", label: "全個股（不限檔數、每天修正）", short: "全個股", v: wide?.data, bt: "W1_wideDaily" },
     { key: "regime", label: "攻守輪動（Claude 自訂規則）", short: "攻守輪動", v: regime?.data, bt: "R1_regime" },
-    { key: "lead", label: "權值強化（Claude 設計，不放 0050）", short: "權值強化", v: leadG?.data, bt: "Q5_lead" },
     { key: "ai", label: "AI 供應鏈（Claude 設計，不放 0050）", short: "AI 供應鏈", v: aiG?.data, bt: "AI5_min1" },
     { key: "rule", label: "實單規則（我的實單的選股規則）", short: "實單規則", v: ruleG?.data, bt: "U1_real" },
     { key: "realkeep", label: "實單規則＋續抱（換股時賺錢且在 60 日線上的留著，11/30 新增）", short: "實單＋續抱", v: keepG?.data, bt: undefined as string | undefined },
     { key: "turn", label: "剛轉強（跌 8% 停損、滿 20 天後在 20 日線上續抱）", short: "剛轉強", v: turnG?.data, bt: "T1_hybrid" },
     { key: "dual", label: "雙引擎（成長組五成＋低波動組五成，11/13 起算）", short: "雙引擎", v: dualG?.data, bt: "D1_dual" },
     { key: "dualplus", label: "雙引擎＋（外資條件＋Claude 新聞否決＋候選限定選股頁買入，11/17 起算）", short: "雙引擎＋", v: dualPlusG?.data, bt: "D4_dualPlus" },
-    { key: "cons", label: "共識股（各規則組 2 組以上同時持有的個股，等權最多 10 檔）", short: "共識股", v: consG?.data, bt: undefined as string | undefined },
     { key: "mom", label: "強勢股（20 日漲 20%＋創新高＋量增，移動停損 8%，大盤濾網）", short: "強勢股", v: momG?.data, bt: "M7_momRegime40" },
     { key: "fii", label: "外資買超組（近 20 日外資買超最多前 10 檔，每 5 日換）", short: "外資買超", v: fiiG?.data, bt: "F1_fii20" },
     { key: "big", label: "大型股組（成交金額前 50 大等權，每 5 日換，0050 跌破 60 日線放現金）", short: "大型股", v: bigG?.data, bt: "B1_big50" },
@@ -1670,7 +1662,7 @@ function CompareView() {
     <div data-testid="compare-view">
       <div class="card stack" data-testid="compare-summary">
         <b>虛擬 ETF 總評比</b>
-        <UpdateStamp asOf={asOf} updatedAt={Math.max(0, ...groups.filter((g) => !g.real).map((g) => g.v?.updatedAt ?? 0)) || undefined} fetchedAt={Math.max(0, ...[virtual, watch, wide, regime, leadG, aiG, ruleG].map((x) => x?.fetchedAt ?? 0)) || undefined} lagging={groups.filter((g) => !g.real && g.v?.asOf && asOf && g.v.asOf < asOf).map((g) => `${g.short}（${prettyW(g.v!.asOf)}）`)} />
+        <UpdateStamp asOf={asOf} updatedAt={Math.max(0, ...groups.filter((g) => !g.real).map((g) => g.v?.updatedAt ?? 0)) || undefined} fetchedAt={Math.max(0, ...[virtual, regime, aiG, ruleG].map((x) => x?.fetchedAt ?? 0)) || undefined} lagging={groups.filter((g) => !g.real && g.v?.asOf && asOf && g.v.asOf < asOf).map((g) => `${g.short}（${prettyW(g.v!.asOf)}）`)} />
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
           十組虛擬組合各用虛擬 50 萬，每組也和「同樣的錢買 0050」比。{realG ? <>「我的實單」是你實際的買賣，從第一筆成交 {prettyW(realG.start)} 起算（中途存提款用時間加權報酬扣掉，淨值是你打開 App 時記下的，沒打開的日子會跳過）。</> : <>「我的實單」有成交紀錄後會一起列進來。</>}{dualRealG ? <>「雙引擎實單」是你照雙引擎＋實際的買賣，從第一筆成交 {prettyW(dualRealG.start)} 起算，可以和「雙引擎＋」（同樣規則的模擬）直接比，差距就是零股、成交價與手續費的影響。</> : <>「雙引擎實單」有成交紀錄後也會一起列進來。</>}{asOf ? <>資料日 {prettyW(asOf)} 收盤。</> : null}
           {lead && readyAll.length > 1 ? <> 目前比 0050 領先最多的是 <b>{lead.label}</b>（{fmtPct(lead.all!.diff, 2)}）。</> : null}
@@ -1726,7 +1718,7 @@ function CompareView() {
                 <td style={{ ...td, textAlign: "left", whiteSpace: "normal", fontWeight: 600 }}>{g.short}</td>
                 {g.bt ? (b ? <>
                   <td class={`num ${cls(b.cagr)}`} style={td}>{fmtPct(b.cagr, 1)}</td><td class={`num ${cls(b.maxDd)}`} style={td}>{fmtPct(b.maxDd, 1)}</td><td class="num" style={td}>{b.sharpe.toFixed(2)}</td>
-                </> : <td colSpan={3} class="muted" style={{ ...td, textAlign: "left" }}>下載中…</td>) : <td colSpan={3} class="muted" style={{ ...td, textAlign: "left" }}>沒有回測：由 Claude 每天判斷，不是固定規則</td>}
+                </> : <td colSpan={3} class="muted" style={{ ...td, textAlign: "left" }}>下載中…</td>) : <td colSpan={3} class="muted" style={{ ...td, textAlign: "left" }}>{g.key === "virtual" ? "沒有回測：由 Claude 每天判斷，不是固定規則" : "還沒有雲端回測，回測結果寫在該分頁的說明裡"}</td>}
               </tr>
             ); })}
             {(() => { const b = bt("0050"); return b && (

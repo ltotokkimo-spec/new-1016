@@ -950,7 +950,7 @@ function check(ok, name, detail = "") {
   log("N5 水位／每日損益／明日調整", JSON.stringify(watchBlocks).slice(0, 400));
   const fxW = await page.evaluate(() => !!document.querySelector('[data-testid="cash-reserve"] .wb .wb-cash'));
   check(fxW, "規則組合的資金水位改用有特效的橫條", String(fxW));
-  check(/資金水位 股票 \d+%・現金 \d+%/.test(watchBlocks.reserve) && (/明天調整後的規則目標：股票約 \d+%・現金約 \d+%/.test(watchBlocks.reserve) || /沒有新的判斷/.test(watchBlocks.reserve)), "N5 顯示資金水位（目前股票／現金比重、明天調整後目標）", watchBlocks.reserve.slice(0, 160));
+  check(/資金水位 總值 [\d.,]+ 萬/.test(watchBlocks.reserve) && /股票成本 [\d.,]+ 萬 ＋ 損益 [+-]?[\d.,]+( 萬| 元) ＋ 現金 -?[\d.,]+( 萬| 元) ＝ 目前總值 [\d.,]+ 萬（股票 \d+%・現金 \d+%）/.test(watchBlocks.reserve) && (/明天調整後的規則目標：股票約 \d+%・現金約 \d+%/.test(watchBlocks.reserve) || /沒有新的判斷/.test(watchBlocks.reserve)), "N5 顯示資金水位（11/30 B 方案：總值、股票成本＋損益＋現金＝目前總值、股票／現金比重、明天調整後目標）", watchBlocks.reserve.slice(0, 160));
   check(/組合 [+-]?[\d,]+ 元（[+-]?\d+\.\d\d%）・0050 [+-]?[\d,]+ 元（[+-]?\d+\.\d\d%）/.test(watchBlocks.daily), "N5 顯示每日損益 vs 0050（金額、%、當天贏輸）", watchBlocks.daily.slice(0, 160));
   check(/\d+\/\d+（.）\s*(要調整的股票|沒有要調整的股票)/.test(watchBlocks.pending) && (/收盤價成交（遇國定假日順延）/.test(watchBlocks.pending) || /沒有要調整/.test(watchBlocks.pending)), "N5 標明明天要調整的股票與日期註記（或說明為何不調整）", watchBlocks.pending.slice(0, 200));
   // 調整時程：頻率、最近一次與下次判斷日、原則。regime／n5 的 JSON 由同一次推送的回測流程重算，剛推送時可能還是沒有 plan 的舊檔，所以也接受「等下一次更新」
@@ -1319,7 +1319,7 @@ function check(ok, name, detail = "") {
   await page.waitForFunction(() => !document.querySelector('[data-testid="flow-row"]'), null, { timeout: 5000 });
   await device.shell("input keyevent 111"); // 測試工具已經替我們按了「確定」，但手機上的確認視窗還留著，會蓋住後面所有截圖：按 ESC 關掉
   const rw = await page.$eval('[data-testid="real-water"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
-  check(/資金水位/.test(rw) && /投入/.test(rw) && /股票成本/.test(rw) && /現金/.test(rw) && /改現金/.test(rw) && /保留/.test(rw), "我的實單有資金水位橫條（投入、股票成本與市值、現金、改現金／再投入／保留現金）", rw.slice(0, 200));
+  check(/資金水位/.test(rw) && /投入/.test(rw) && /股票成本 .+ ＋ 損益 .+ ＋ 現金 .+ ＝ 目前總值/.test(rw) && /現金/.test(rw) && /改現金/.test(rw) && /保留/.test(rw), "我的實單有資金水位橫條（投入、股票成本與市值、現金、改現金／再投入／保留現金）", rw.slice(0, 200));
   const al = await page.evaluate(async () => { try { return await window.__srAlertStatus?.(); } catch (e) { return { err: String(e) }; } });
   log("持股警示推播", JSON.stringify(al));
   check(!!al && al.count >= 1 && al.scheduled === true, "持股警示推播：我的實單的持股已交給手機背景檢查（每 15 分鐘，達標離場／跌破停損會跳通知）", JSON.stringify(al));

@@ -204,6 +204,7 @@ function NavChart({ points, budget, mine = "我的自組 ETF", flows }: { points
 /** 資金水位：一條 0~100% 的橫條，看股票佔多少、目標在哪、還能不能加碼；下面一張小表列出規劃，目前所在的那一段標出來 */
 export function CashGauge({ plan, nav, marketValue, pendingNet = 0, note, pendingLabel = "已排定委託", embedded = false, fx }: { plan?: CashPlan; nav: number; marketValue: number; pendingNet?: number; note?: string; pendingLabel?: string; embedded?: boolean; fx?: { etf: { trades: AiEtf["trades"]; budget: number } & Partial<AiEtf>; price: (code: string) => number | undefined; tid: string } }) {
   const lv = cashLevel(plan, nav, marketValue);
+  const fxW = fx ? waterLevel(fx.etf as AiEtf, fx.price) : undefined;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const after = nav > 0 ? (marketValue + pendingNet) / nav : 0; // 已排定的委託成交後
   const left = lv.room - pendingNet;
@@ -241,9 +242,9 @@ export function CashGauge({ plan, nav, marketValue, pendingNet = 0, note, pendin
     <div class="card stack" style={{ marginTop: "12px" }} data-testid="cash-gauge">
       <div class="row" style={{ justifyContent: "space-between" }}>
         <b>資金水位</b>
-        <span class="num" style={{ fontSize: "14px" }}>股票 <b>{pct(lv.stock)}</b>・現金 <b>{pct(lv.cash)}</b></span>
+        {fxW ? <span class="num" style={{ fontSize: "14px" }}><span class="muted">總值 </span><b style={{ fontSize: "17px" }}>{fmtMoney(nav)}</b></span> : <span class="num" style={{ fontSize: "14px" }}>股票 <b>{pct(lv.stock)}</b>・現金 <b>{pct(lv.cash)}</b></span>}
       </div>
-      {fx ? <><FxWaterBar w={waterLevel(fx.etf as AiEtf, fx.price)} tid={fx.tid} target={lv.target} /><WaterLegend target /></> : <>
+      {fx && fxW ? <><FxWaterBar w={fxW} tid={fx.tid} target={lv.target} /><WaterEq w={fxW} tid={fx.tid} /></> : <>
       <div style={{ position: "relative", height: "22px", borderRadius: "6px", background: "var(--surface-2, var(--line))", overflow: "hidden" }}>
         {/* 跌深加碼區（7~9 成）與保留現金區（9 成以上，斜線） */}
         <div style={{ position: "absolute", left: pct(CASH_BASE), width: pct(CASH_MAX - CASH_BASE), top: 0, bottom: 0, background: "var(--hold-bg)" }} />
@@ -259,7 +260,7 @@ export function CashGauge({ plan, nav, marketValue, pendingNet = 0, note, pendin
       </div>
       </>}
       <div style={{ fontSize: "14px", lineHeight: 1.6 }} data-testid="cash-status">
-        目標股票 <b class="num">{pct(lv.target)}</b>（{lv.label}）・<b>{status}</b>
+        目標股票 <b class="num">{pct(lv.target)}</b>（{lv.label}{fxW ? "，金色虛線" : ""}）・<b>{status}</b>
         {pendingNet !== 0 && <div class="muted" style={{ fontSize: "12px" }}>{pendingLabel} {pendingNet > 0 ? "淨買進" : "淨賣出"}約 {fmtMoney(Math.abs(pendingNet))}，成交後股票約 {pct(after)}（虛線）</div>}
         {plan && <div class="muted" style={{ fontSize: "12px" }}>{prettyW(plan.date)} 判斷：加權指數距近 20 日最高收盤 <span class={cls(plan.drawdown)}>{fmtPct(plan.drawdown, 1)}</span>。{plan.reason}</div>}
       </div>
@@ -742,16 +743,6 @@ function Roll({ value, fmt }: { value: number; fmt: (x: number) => string }) {
   return <>{fmt(v)}</>;
 }
 const WATER = { cost: "#2f4b6e", cash: "#c9d8ea", tick: "#12263a", gain: "#d7263d", loss: "#00e676" };
-/** 水位橫條的圖例 */
-function WaterLegend({ target }: { target?: boolean }) {
-  const sw = (background: string) => <i style={{ width: "11px", height: "11px", borderRadius: "3px", display: "inline-block", background }} />;
-  const lg = { display: "inline-flex", alignItems: "center", gap: "4px", marginRight: "10px" } as const;
-  return (
-    <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6 }}>
-      <span style={lg}>{sw(WATER.cost)}股票成本</span><span style={lg}>{sw(WATER.gain)}賺</span><span style={lg}>{sw(WATER.loss)}賠</span><span style={lg}>{sw("#c9d8ea")}現金</span>{target && <span style={lg}><i style={{ width: "0", height: "11px", borderLeft: "2px dashed #b77a07", display: "inline-block" }} />目標</span>}
-    </div>
-  );
-}
 
 /** 有特效的資金水位橫條（11/15 雙引擎實單起用；11/24 使用者：全部的水位表都換成這一種）：
  *  深藍流光＝股票成本、紅光暈＝賺、綠光暈＝賠、淺藍白光＝現金；黑細線＝成本線；金色虛線＝目標股票比重（有給才畫） */
@@ -775,6 +766,23 @@ function FxWaterBar({ w, tid, coin = 0, target }: { w: WaterLevel; tid: string; 
   );
 }
 
+/** 資金水位的加法算式（11/30 使用者選 B 方案，全部水位表套用）：股票成本＋損益＋現金＝目前總值，色塊對應橫條顏色 */
+function WaterEq({ w, tid }: { w: WaterLevel; tid: string }) {
+  const sw = (background: string) => <i style={{ width: "10px", height: "10px", borderRadius: "3px", display: "inline-block", background, marginRight: "4px", verticalAlign: "-1px" }} />;
+  const signedU = (x: number) => (x > 0 ? `+${moneyU(x)}` : moneyU(x));
+  const nav = w.marketValue + w.cash, stock = nav > 0 ? w.marketValue / nav : 0;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const item = { whiteSpace: "nowrap" } as const;
+  return (
+    <div class="num" style={{ fontSize: "14px", lineHeight: 1.9 }} data-testid={`${tid}-eq`}>
+      <span style={item}>{sw(WATER.cost)}股票成本 <b><Roll value={w.cost} fmt={moneyU} /></b></span>{"　＋　"}
+      <span style={item}>{sw(w.unrealized < 0 ? WATER.loss : WATER.gain)}損益 <b class={cls(w.unrealized)}><Roll value={w.unrealized} fmt={signedU} /></b></span>{"　＋　"}
+      <span style={item}>{sw(WATER.cash)}現金 <b data-testid={`${tid}-cash`} data-v={Math.round(w.cash)}><Roll value={w.cash} fmt={moneyU} /></b></span>
+      <br />＝ 目前總值 <b data-testid={`${tid}-nav`}><Roll value={nav} fmt={moneyU} /></b><span class="muted">（股票 {pct(stock)}・現金 {pct(1 - stock)}）</span>
+    </div>
+  );
+}
+
 function DualWater({ etf, v, price, tid = "dualreal", onFlow = addDualFlow, onReserve = setDualReserve, showMetrics = true, children }: { etf: AiEtf; v: Valuation; price: (code: string) => number | undefined; tid?: string; onFlow?: (delta: number) => Promise<void>; onReserve?: (n: number) => Promise<void>; showMetrics?: boolean; children?: any }) {
   const w = waterLevel(etf, price);
   const [edit, setEdit] = useState<"" | "add" | "cash" | "keep">("");
@@ -795,16 +803,13 @@ function DualWater({ etf, v, price, tid = "dualreal", onFlow = addDualFlow, onRe
     <div class="card stack" style={{ marginTop: "12px" }} data-testid={`${tid}-water`}>
       <div class="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
         <b>資金水位</b>
-        <span style={{ fontSize: "13px" }}><span class="muted">投入 </span><b class="num" data-testid={`${tid}-invested`} data-v={Math.round(w.invested)}><Roll value={w.invested} fmt={moneyU} /></b></span>
+        <span style={{ fontSize: "13px" }}><span class="muted">總值 </span><b class="num" style={{ fontSize: "17px" }}><Roll value={w.marketValue + w.cash} fmt={moneyU} /></b><span class="muted">・投入 </span><b class="num" data-testid={`${tid}-invested`} data-v={Math.round(w.invested)}><Roll value={w.invested} fmt={moneyU} /></b></span>
       </div>
       <FxWaterBar w={w} tid={tid} coin={coin} />
+      <WaterEq w={w} tid={tid} />
       <div style={{ fontSize: "13px", lineHeight: 1.7 }}>
         <div class="row" style={{ justifyContent: "space-between", gap: "8px" }}>
-          <span>股票成本 <b class="num"><Roll value={w.cost} fmt={moneyU} /></b>・市值 <b class="num"><Roll value={w.marketValue} fmt={moneyU} /></b></span>
-          {w.cost > 0 && <span class={cls(w.unrealized)} style={{ whiteSpace: "nowrap" }}>未實現 <b class="num"><Roll value={w.unrealized} fmt={signedMoney} /></b></span>}
-        </div>
-        <div class="row" style={{ justifyContent: "space-between", gap: "8px" }}>
-          <span>現金 <b class="num" data-testid={`${tid}-cash`} data-v={Math.round(w.cash)}><Roll value={w.cash} fmt={moneyU} /></b>{w.reserve > 0 && <span class="muted" data-testid={`${tid}-keep-note`}>（保留 {moneyU(w.reserve)}）</span>}　<button style={{ ...link, ...(edit === "cash" ? { textDecoration: "underline" } : {}) }} onClick={() => open("cash")} data-testid={`${tid}-cash-edit`}>✎ 改現金</button>　<button style={{ ...link, ...(edit === "add" ? { textDecoration: "underline" } : {}) }} onClick={() => open("add")} data-testid={`${tid}-add`}>＋再投入</button>　<button style={{ ...link, ...(edit === "keep" ? { textDecoration: "underline" } : {}) }} onClick={() => open("keep")} data-testid={`${tid}-keep`}>🛡 保留現金</button></span>
+          <span>{w.reserve > 0 && <span class="muted" data-testid={`${tid}-keep-note`}>保留現金 {moneyU(w.reserve)}　</span>}<button style={{ ...link, ...(edit === "cash" ? { textDecoration: "underline" } : {}) }} onClick={() => open("cash")} data-testid={`${tid}-cash-edit`}>✎ 改現金</button>　<button style={{ ...link, ...(edit === "add" ? { textDecoration: "underline" } : {}) }} onClick={() => open("add")} data-testid={`${tid}-add`}>＋再投入</button>　<button style={{ ...link, ...(edit === "keep" ? { textDecoration: "underline" } : {}) }} onClick={() => open("keep")} data-testid={`${tid}-keep`}>🛡 保留現金</button></span>
           {w.realized !== 0 && <span class="muted" style={{ whiteSpace: "nowrap" }}>已實現 <span class={`num ${cls(w.realized)}`}>{signedMoney(w.realized)}</span></span>}
         </div>
       </div>
@@ -1795,8 +1800,9 @@ function DailyCompare({ v, liveNav, liveBench }: { v: VirtualEtf; liveNav?: numb
 
 /** 規則組合的資金水位：目前股票與現金比重、明天調整後的目標，以及這個規則怎麼留現金 */
 function CashReserve({ v, nav, marketValue, kind, price }: { v: VirtualEtf; nav: number; marketValue: number; kind: string; price: (code: string) => number | undefined }) {
-  const stock = nav > 0 ? marketValue / nav : 0, pct = (x: number) => `${Math.round(x * 100)}%`;
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
   const nextStock = v.plan?.nextStock;
+  const wl = waterLevel(v as unknown as AiEtf, price);
   const policy: Record<string, string> = {
     watch: "0050 固定五成；另一半是方案 A，沒有符合條件的檔數時那部分先放現金。",
     wide: "不限檔數、全部是個股：凡是符合條件的才持有，條件不符的不買，沒買的部分就是現金；不會為了補水位硬買。",
@@ -1810,10 +1816,10 @@ function CashReserve({ v, nav, marketValue, kind, price }: { v: VirtualEtf; nav:
     <div class="card stack" style={{ marginTop: "12px" }} data-testid="cash-reserve">
       <div class="row" style={{ justifyContent: "space-between" }}>
         <b>資金水位</b>
-        <span class="num" style={{ fontSize: "14px" }}>股票 <b>{pct(stock)}</b>・現金 <b>{pct(1 - stock)}</b>（{fmtMoney(nav - marketValue)}）</span>
+        <span class="num" style={{ fontSize: "14px" }}><span class="muted">總值 </span><b style={{ fontSize: "17px" }}>{fmtMoney(nav)}</b></span>
       </div>
-      <FxWaterBar w={waterLevel(v as unknown as AiEtf, price)} tid={`rule-${kind}`} target={nextStock} />
-      <WaterLegend target={nextStock !== undefined} />
+      <FxWaterBar w={wl} tid={`rule-${kind}`} target={nextStock} />
+      <WaterEq w={wl} tid={`rule-${kind}`} />
       <div style={{ fontSize: "14px", lineHeight: 1.6 }} data-testid="cash-reserve-next">
         {nextStock !== undefined ? <>明天調整後的規則目標：股票約 <b>{pct(nextStock)}</b>・現金約 <b>{pct(1 - nextStock)}</b>（金色虛線）</> : <span class="muted">這個資料日沒有新的判斷，目標沿用上一次調整後的持股</span>}
       </div>

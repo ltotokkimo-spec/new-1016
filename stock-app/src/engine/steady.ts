@@ -536,12 +536,14 @@ export type Picker = (j: number) => Map<string, number>;
  *   regime=true：0050 跌破 60 日線時不開新倉（T2），false 不看大盤（T3）。
  * 每檔 9%、最多 10 檔、每產業最多 3 檔、每天最多新增 2 檔，其餘現金。
  */
+/** 剛轉強 v2（使用者 11/30 看完條件搜尋後新增）：剛轉強＋0050 跌破 40 日線不買新的＋移動停損（買進後最高收盤跌 12% 才賣，取代「滿 20 天跌破 20 日線」；買進價 −8% 照樣停損）＋每天最多新增 4 檔 */
+export const TURNV2 = { regimeMa: 40, trail: 0.12, perDay: 4 } as const;
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
-export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid"; hold?: number; block?: (j: number) => ReadonlySet<string> }): Picker {
+export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail"; hold?: number; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): Picker {
   const ind = new Map<string, Indicators>();
   const get = (code: string) => { let x = ind.get(code); if (!x) { const s = c.series.get(code); if (!s) return undefined; x = indicators(s.adj); ind.set(code, x); } return x; };
-  const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean }>();
+  const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>();
   const bench = c.series.get(BENCH);
   return (j) => {
     // 1. 出場
@@ -556,12 +558,13 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
         if (h.hot && !h.half && cl < ma5) h.half = true;
       } else {
         const hold = o.hold ?? 20, age = j - h.j, below = cl < x.ma20[p];
-        const out = o.exit === "trend" ? below : o.exit === "hybrid" ? age >= hold && below : age >= hold;
+        h.peak = Math.max(h.peak, cl);
+        const out = o.exit === "trail" ? cl < h.peak * (1 - (o.trail ?? 0.12)) : o.exit === "trend" ? below : o.exit === "hybrid" ? age >= hold && below : age >= hold;
         if (cl < h.entry * 0.92 || out) held.delete(code);
       }
     }
     // 2. 進場
-    const regimeOk = !o.regime || !(px(bench, j) < ma(bench, j, 60));
+    const regimeOk = !o.regime || !(px(bench, j) < ma(bench, j, o.regimeMa ?? 60));
     if (regimeOk && held.size < TURN2.maxN) {
       const cands: { code: string; value: number; sector: string }[] = [];
       const blocked = o.block?.(j); // 剛轉強＋：Claude 否決的不買新的（已持有的照原規則出場）
@@ -597,11 +600,12 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
       for (const code of held.keys()) { const sec = c.sector.get(code) ?? "其他"; per.set(sec, (per.get(sec) ?? 0) + 1); }
       let added = 0;
       for (const x of cands) {
-        if (held.size >= TURN2.maxN || added >= TURN2.newPerDay) break;
+        if (held.size >= TURN2.maxN || added >= (o.perDay ?? TURN2.newPerDay)) break;
         if ((per.get(x.sector) ?? 0) >= TURN2.perSector) continue;
         const s = c.series.get(x.code)!;
         const nx = px(s, j + 1);
-        held.set(x.code, { j, entry: nx > 0 ? nx : px(s, j), half: false, hot: false });
+        const e = nx > 0 ? nx : px(s, j);
+        held.set(x.code, { j, entry: e, half: false, hot: false, peak: e });
         per.set(x.sector, (per.get(x.sector) ?? 0) + 1); added++;
       }
     }
@@ -983,6 +987,7 @@ export function runSteady(days: BtDay[], companies: Company[], opts: { now?: num
   add("T1_hold40", "T1-40 原版剛轉強，持有 40 天或跌 8% 出場", turnPicker(c, { strict: false, regime: false, hold: 40 }), { every: 1, band: TURN2.band });
   add("T1_trend", "T1-趨勢 原版剛轉強，不限天數，收盤跌破 20 日線或跌 8% 才出場", turnPicker(c, { strict: false, regime: false, exit: "trend" }), { every: 1, band: TURN2.band });
   add("T1_hybrid", "T1-混合 原版剛轉強，滿 20 天後還在 20 日線上就續抱，跌破或跌 8% 才出場", turnPicker(c, { strict: false, regime: false, exit: "hybrid" }), { every: 1, band: TURN2.band });
+  add("T4_turnV2", "T4 剛轉強 v2：0050 跌破 40 日線不買新的、移動停損 12%（買進價 −8% 照樣停損）、每天最多新增 4 檔", turnPicker(c, { strict: false, regime: true, regimeMa: TURNV2.regimeMa, exit: "trail", trail: TURNV2.trail, perDay: TURNV2.perDay }), { every: 1, band: TURN2.band });
   add("T2_turnPlus", "T2 轉強精選（上升趨勢＋成交金額 ≥5 億＋外資連買＋不過熱；-7% 停損、跌破 20 日線、停利、時間停損；0050 跌破 60 日線不開新倉）", turnPicker(c, { strict: true, regime: true }), { every: 1, band: TURN2.band });
   add("T3_turnPlusNoRegime", "T3 轉強精選但不看大盤", turnPicker(c, { strict: true, regime: false }), { every: 1, band: TURN2.band });
   add("U2_realDaily", "U2 實單規則改成每天微調（差距 <0.5% 不動，其餘同 U1）", (j) => realTargets(days, companies, c, j), { every: 1, band: STEADY.wideBand, costStop: REAL.stop });

@@ -55,3 +55,37 @@ curl -sL https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-dat
 和虛擬 ETF 的狀態檔一起提交：`git add stock-app/virtual/v-2wy3g7efad1c.json stock-app/virtual/dual-veto.json`，然後才觸發 Stock Backtest Daily（雲端回測讀這個檔案算雙引擎＋）。
 
 回覆與推播多寫一句：「雙引擎＋否決：新增 N 檔（名稱）、解除 M 檔、有效 K 檔」，沒有變動就寫「雙引擎＋否決：無變動」。
+
+---
+
+# 剛轉強＋ Claude 否決（使用者 2026/11/30 同意）
+
+和上面的雙引擎＋否決同一個時段、同一套判斷標準（第 3 節），只是名單與檔案不同。目的：看「Claude 看新聞」對剛轉強有沒有幫助；原版「剛轉強」不受影響，是對照組，所以一樣**寧可少否決，不要亂否決**。
+
+## 1. 要檢查哪些股票
+
+```bash
+curl -sL https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnplus.json -o /tmp/turnplus.json
+```
+
+- `pending` 裡 `side` 是 `buy` 的代號（剛轉強＋明天要買的新股票，通常 0～2 檔）。
+- `virtual/turn-veto.json` 裡還有效（沒有 `until` 或 `until` ≥ 今天）的代號（看利空是否已解決，可以解除）。
+- **已持有的不用查**：剛轉強＋的否決只擋新買進，持股照原規則（跌破買進價 8%、滿 20 天後跌破 20 日線）出場，Claude 不能叫它提早賣或延後停損。
+
+## 2. 每一檔查什麼、什麼情況要否決
+
+和上面第 2、3 節一樣（重大訊息、法人、處置股、近 7 天新聞；要寫得出日期與來源才否決）。
+
+## 3. 寫進 `stock-app/virtual/turn-veto.json`
+
+格式和 `dual-veto.json` 一樣（`version`、`note`、`updated`、`vetoes[]`，每筆 `code`、`name`、`from`、`reason`、`source`，解除時加 `until`）。新否決的 `from` 寫今天；`updated` 改成今天；JSON 要能解析：
+
+```bash
+node -e 'JSON.parse(require("fs").readFileSync("virtual/turn-veto.json","utf8"))'
+```
+
+## 4. 提交
+
+和虛擬 ETF 狀態檔、`dual-veto.json` 一起提交（三個檔案）：`git add stock-app/virtual/v-2wy3g7efad1c.json stock-app/virtual/dual-veto.json stock-app/virtual/turn-veto.json`，然後才觸發 Stock Backtest Daily（雲端回測讀這個檔案算剛轉強＋）。
+
+回覆與推播再多寫一句：「剛轉強＋否決：新增 N 檔（名稱）、解除 M 檔、有效 K 檔」，沒有變動就寫「剛轉強＋否決：無變動」。

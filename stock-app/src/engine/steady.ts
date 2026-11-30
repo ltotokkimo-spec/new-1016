@@ -538,7 +538,7 @@ export type Picker = (j: number) => Map<string, number>;
  */
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
-export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid"; hold?: number }): Picker {
+export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid"; hold?: number; block?: (j: number) => ReadonlySet<string> }): Picker {
   const ind = new Map<string, Indicators>();
   const get = (code: string) => { let x = ind.get(code); if (!x) { const s = c.series.get(code); if (!s) return undefined; x = indicators(s.adj); ind.set(code, x); } return x; };
   const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean }>();
@@ -564,8 +564,9 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
     const regimeOk = !o.regime || !(px(bench, j) < ma(bench, j, 60));
     if (regimeOk && held.size < TURN2.maxN) {
       const cands: { code: string; value: number; sector: string }[] = [];
+      const blocked = o.block?.(j); // 剛轉強＋：Claude 否決的不買新的（已持有的照原規則出場）
       for (const [code, row] of c.rows[j]) {
-        if (held.has(code) || isEtf(code) || !isCommonStock(code)) continue;
+        if (held.has(code) || isEtf(code) || !isCommonStock(code) || blocked?.has(code)) continue;
         const value = row[4];
         if (!(value >= (o.strict ? TURN2.minValue : 5e7))) continue;
         const s = c.series.get(code); if (!s) continue;

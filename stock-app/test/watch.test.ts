@@ -89,6 +89,18 @@ describe("N5 觀察組合", () => {
     expect(runWatch(days, companies, { start: startAt, now: 0, mode: "ai" }).plan?.every).toBe(20);
   });
 
+  it("剛轉強＋Claude 否決（11/30）：沒有否決時和剛轉強一樣；否決剛轉強買過的股票後就不會買它", () => {
+    const t = runWatch(days, companies, { start: startAt, now: 0, mode: "turn" });
+    const p0 = runWatch(days, companies, { start: startAt, now: 0, mode: "turnplus", vetoes: [] });
+    expect(p0.trades).toEqual(t.trades);
+    const bought = t.trades.find((x) => x.side === "buy");
+    if (bought) {
+      const p1 = runWatch(days, companies, { start: startAt, now: 0, mode: "turnplus", vetoes: [{ code: bought.code, from: startAt, reason: "測試" }] });
+      expect(p1.trades.some((x) => x.code === bought.code && x.side === "buy")).toBe(false);
+      expect(p1.vetoes?.map((x) => x.code)).toContain(bought.code);
+    }
+  });
+
   it("實單規則＋續抱（11/30）：和實單規則一樣每 5 日判斷，可以算出結果、重算一樣", () => {
     const k = runWatch(days, companies, { start: startAt, now: 0, mode: "realkeep" });
     expect(k.plan?.every).toBe(5);

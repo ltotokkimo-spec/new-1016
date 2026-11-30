@@ -768,17 +768,17 @@ function FxWaterBar({ w, tid, coin = 0, target }: { w: WaterLevel; tid: string; 
 
 /** 資金水位的加法算式（11/30 使用者選 B 方案，全部水位表套用）：股票成本＋損益＋現金＝目前總值，色塊對應橫條顏色 */
 function WaterEq({ w, tid }: { w: WaterLevel; tid: string }) {
-  const sw = (background: string) => <i style={{ width: "10px", height: "10px", borderRadius: "3px", display: "inline-block", background, marginRight: "4px", verticalAlign: "-1px" }} />;
+  const sw = (background: string) => <i style={{ width: "9px", height: "9px", borderRadius: "2px", display: "inline-block", background, marginRight: "3px", verticalAlign: "0" }} />;
   const signedU = (x: number) => (x > 0 ? `+${moneyU(x)}` : moneyU(x));
   const nav = w.marketValue + w.cash, stock = nav > 0 ? w.marketValue / nav : 0;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
-  const item = { whiteSpace: "nowrap" } as const;
+  // 11/30 使用者：最多兩行（原本手機上折成三行）。第一行三項不折行，字級隨螢幕寬度縮；標籤縮成「成本」
+  const ln = { whiteSpace: "nowrap", fontSize: "min(14px, 3.1vw)" } as const;
+  const plus = <span class="muted">{" ＋ "}</span>;
   return (
-    <div class="num" style={{ fontSize: "14px", lineHeight: 1.9 }} data-testid={`${tid}-eq`}>
-      <span style={item}>{sw(WATER.cost)}股票成本 <b><Roll value={w.cost} fmt={moneyU} /></b></span>{"　＋　"}
-      <span style={item}>{sw(w.unrealized < 0 ? WATER.loss : WATER.gain)}損益 <b class={cls(w.unrealized)}><Roll value={w.unrealized} fmt={signedU} /></b></span>{"　＋　"}
-      <span style={item}>{sw(WATER.cash)}現金 <b data-testid={`${tid}-cash`} data-v={Math.round(w.cash)}><Roll value={w.cash} fmt={moneyU} /></b></span>
-      <br />＝ 目前總值 <b data-testid={`${tid}-nav`}><Roll value={nav} fmt={moneyU} /></b><span class="muted">（股票 {pct(stock)}・現金 {pct(1 - stock)}）</span>
+    <div style={{ lineHeight: 1.8 }} data-testid={`${tid}-eq`}>
+      <div style={ln}>{sw(WATER.cost)}成本 <b class="num"><Roll value={w.cost} fmt={moneyU} /></b>{plus}{sw(w.unrealized < 0 ? WATER.loss : WATER.gain)}損益 <b class={`num ${cls(w.unrealized)}`}><Roll value={w.unrealized} fmt={signedU} /></b>{plus}{sw(WATER.cash)}現金 <b class="num" data-testid={`${tid}-cash`} data-v={Math.round(w.cash)}><Roll value={w.cash} fmt={moneyU} /></b></div>
+      <div style={ln}>＝ 目前總值 <b class="num" data-testid={`${tid}-nav`}><Roll value={nav} fmt={moneyU} /></b><span class="muted">（股票 {pct(stock)}・現金 {pct(1 - stock)}）</span></div>
     </div>
   );
 }

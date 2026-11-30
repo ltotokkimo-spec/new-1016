@@ -854,12 +854,15 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const [ocrSeen, setOcrSeen] = useState<string[] | null>(null); // 辨識不到持股時，列出手機讀到的文字（使用者截圖給我們查原因）
 
   const total = (m: "TW" | "US") => {
-    const vs = views.filter((v) => (m === "US") === (v.market === "US") && Number.isFinite(v.price));
+    // 11/30 使用者：買進成本每次看都不一樣。原因是還沒抓到價格的持股被整檔排除，成本跟著少一塊。
+    // 買進成本一律算全部持股；市值和損益只能算有價格的，損益％用有價格那幾檔的成本當分母。
+    const all = views.filter((v) => (m === "US") === (v.market === "US"));
+    const vs = all.filter((v) => Number.isFinite(v.price));
     // 今日損益：有今日漲跌的持股，現價 − 昨收
     const dv = vs.filter((v) => Number.isFinite(v.chg));
     const day = dv.reduce((a, v) => a + v.shares * (v.price - v.price / (1 + v.chg)), 0);
     const dayBase = dv.reduce((a, v) => a + v.shares * v.price / (1 + v.chg), 0);
-    return { value: vs.reduce((a, v) => a + v.price * v.shares, 0), pnl: vs.reduce((a, v) => a + v.pnl, 0), cost: vs.reduce((a, v) => a + v.cost * v.shares, 0), day, dayPct: dayBase ? day / dayBase : NaN, hasDay: dv.length > 0 };
+    return { value: vs.reduce((a, v) => a + v.price * v.shares, 0), pnl: vs.reduce((a, v) => a + v.pnl, 0), cost: all.reduce((a, v) => a + v.cost * v.shares, 0), pcost: vs.reduce((a, v) => a + v.cost * v.shares, 0), missing: all.length - vs.length, day, dayPct: dayBase ? day / dayBase : NaN, hasDay: dv.length > 0 };
   };
   const tw = total("TW"), us = total("US");
 
@@ -934,8 +937,8 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
       </div>
       {tab === "stats" && <BrokerStats byBroker={byBroker} merged={views} fx={fx} />}
       <div class="summary">
-        <div class="card"><div class="muted" style={{ fontSize: "12px" }}>{tab === "stats" ? "合計" : brokerLabel}台股市值</div>{tw.cost ? <><div class="big num">{fmtMoney(tw.value)}</div><div class="muted num" style={{ fontSize: "12px" }} data-testid="tw-cost">買進成本 {fmtMoney(tw.cost)}</div><div class={`num ${cls(tw.pnl)}`} style={{ fontSize: "13px" }} data-testid="tw-pnl">累計損益 {fmtMoney(tw.pnl)}（{fmtPct(tw.pnl / tw.cost)}）</div>{tw.hasDay && <div class={`num ${cls(tw.day)}`} style={{ fontSize: "12px" }} data-testid="tw-day">今日損益 {fmtMoney(tw.day)}（{fmtPct(tw.dayPct)}）</div>}</> : <div class="big muted">—</div>}</div>
-        <div class="card"><div class="muted" style={{ fontSize: "12px" }}>{tab === "stats" ? "合計" : brokerLabel}美股市值</div>{us.cost ? <><div class="big num">{fx ? ntd(us.value, fx) : fmtMoney(us.value, "US")}</div><div class="muted num" style={{ fontSize: "12px" }} data-testid="us-cost">買進成本 {fx ? ntd(us.cost, fx) : fmtMoney(us.cost, "US")}</div><div class={`num ${cls(us.pnl)}`} style={{ fontSize: "13px" }} data-testid="us-pnl">累計損益 {fx ? fmtNtd(us.pnl, fx) : fmtMoney(us.pnl, "US")}（{fmtPct(us.pnl / us.cost)}）</div>{us.hasDay && <div class={`num ${cls(us.day)}`} style={{ fontSize: "12px" }} data-testid="us-day">今日損益 {fx ? fmtNtd(us.day, fx) : fmtMoney(us.day, "US")}（{fmtPct(us.dayPct)}）</div>}</> : <div class="big muted">—</div>}</div>
+        <div class="card"><div class="muted" style={{ fontSize: "12px" }}>{tab === "stats" ? "合計" : brokerLabel}台股市值</div>{tw.cost ? <><div class="big num">{fmtMoney(tw.value)}</div><div class="muted num" style={{ fontSize: "12px" }} data-testid="tw-cost">買進成本 {fmtMoney(tw.cost)}</div><div class={`num ${cls(tw.pnl)}`} style={{ fontSize: "13px" }} data-testid="tw-pnl">累計損益 {fmtMoney(tw.pnl)}（{fmtPct(tw.pnl / tw.pcost)}）</div>{tw.missing > 0 && <div class="muted" style={{ fontSize: "11.5px" }} data-testid="tw-missing">{tw.missing} 檔還沒抓到價格，市值和損益暫時不含</div>}{tw.hasDay && <div class={`num ${cls(tw.day)}`} style={{ fontSize: "12px" }} data-testid="tw-day">今日損益 {fmtMoney(tw.day)}（{fmtPct(tw.dayPct)}）</div>}</> : <div class="big muted">—</div>}</div>
+        <div class="card"><div class="muted" style={{ fontSize: "12px" }}>{tab === "stats" ? "合計" : brokerLabel}美股市值</div>{us.cost ? <><div class="big num">{fx ? ntd(us.value, fx) : fmtMoney(us.value, "US")}</div><div class="muted num" style={{ fontSize: "12px" }} data-testid="us-cost">買進成本 {fx ? ntd(us.cost, fx) : fmtMoney(us.cost, "US")}</div><div class={`num ${cls(us.pnl)}`} style={{ fontSize: "13px" }} data-testid="us-pnl">累計損益 {fx ? fmtNtd(us.pnl, fx) : fmtMoney(us.pnl, "US")}（{fmtPct(us.pnl / us.pcost)}）</div>{us.missing > 0 && <div class="muted" style={{ fontSize: "11.5px" }} data-testid="us-missing">{us.missing} 檔還沒抓到價格，市值和損益暫時不含</div>}{us.hasDay && <div class={`num ${cls(us.day)}`} style={{ fontSize: "12px" }} data-testid="us-day">今日損益 {fx ? fmtNtd(us.day, fx) : fmtMoney(us.day, "US")}（{fmtPct(us.dayPct)}）</div>}</> : <div class="big muted">—</div>}</div>
       </div>
       {tab !== "stats" && <><div class="row" style={{ marginTop: "12px" }}>
         <label class="btn" style={{ flex: 1 }} aria-disabled={busy} data-testid="ocr-import">

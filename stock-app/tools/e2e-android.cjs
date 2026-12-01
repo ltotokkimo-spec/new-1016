@@ -1151,12 +1151,19 @@ function check(ok, name, detail = "") {
   // 雙引擎（11/14 新增）：還沒有淨值紀錄時圖例也要列出（寫「收盤後開始畫線」），有紀錄後是一條線；兩種情況圖表區都要看得到「雙引擎」
   const dualChart = await page.$eval('[data-testid="compare-chart"]', (e) => e.innerText.replace(/\s+/g, " "));
   check(/雙引擎/.test(dualChart), "總評比的走勢圖區看得到雙引擎（有資料畫線、還沒有資料寫開始畫線的日期）", dualChart.slice(-200));
-  // 11/30：組數變多後模擬器重畫比較慢，點完等線真的少一條（最多 5 秒）再檢查
+  // 12/1：各組資料陸續下載完，線的數量會在點擊前後變多（11→13），不能拿稍早的數字比。改成同一時間比：
+  // 點了之後，第一組的 👁 變成「顯示…」，而且畫出來的線數＝圖例裡還在「隱藏…」（顯示中）的組數
   await page.$eval('[data-testid="compare-hide"]', (e) => e.scrollIntoView({ block: "center" }));
   await page.click('[data-testid="compare-hide"]');
-  await page.waitForFunction((n) => document.querySelectorAll('[data-testid="compare-chart"] svg path[stroke-width="2"]').length === n, cc.svg - 1, { timeout: 5000 }).catch(() => {});
-  const hid = await page.evaluate(() => ({ n: document.querySelectorAll('[data-testid="compare-chart"] svg path[stroke-width="2"]').length, label: document.querySelector('[data-testid="compare-hide"]')?.getAttribute("aria-label") }));
-  check(hid.n === cc.svg - 1, "點 👁 可隱藏那一組的線", JSON.stringify({ before: cc.svg, ...hid }));
+  const hideState = () => page.evaluate(() => {
+    const lines = document.querySelectorAll('[data-testid="compare-chart"] svg path[stroke-width="2"]').length;
+    const shown = [...document.querySelectorAll('[data-testid="compare-legend"]')].filter((l) => !/^┅/.test(l.innerText.trim()) && (l.querySelector('[data-testid="compare-hide"]')?.getAttribute("aria-label") || "").startsWith("隱藏")).length;
+    return { lines, shown, label: document.querySelector('[data-testid="compare-hide"]')?.getAttribute("aria-label") };
+  });
+  await page.waitForFunction(() => /^顯示/.test(document.querySelector('[data-testid="compare-hide"]')?.getAttribute("aria-label") || ""), null, { timeout: 5000 }).catch(() => {});
+  await sleep(500);
+  const hid = await hideState();
+  check(/^顯示/.test(hid.label || "") && hid.lines === hid.shown, "點 👁 可隱藏那一組的線", JSON.stringify(hid));
   await page.click('[data-testid="compare-hide"]');
   // 點組名：0050 虛線換成那一組自己的對照，圖例的 0050 數字要跟表格「同操作0050」一致
   const dashEnd = async () => page.$eval('[data-testid="compare-chart"] svg path[stroke-dasharray="5 3"]', (e) => e.getAttribute("d"));

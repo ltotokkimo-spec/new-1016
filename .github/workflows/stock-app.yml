@@ -15,26 +15,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  android:
+  # 12/1 使用者選 B＋C：打包一次，再用兩台模擬手機各測一半（C），參考項目沒過只記警告、照樣發布（B）
+  build:
     runs-on: ubuntu-latest
-    timeout-minutes: 110 # 12/1：實測遇到網路問題會等 10 分鐘重跑（最多 3 次）
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: stock-app
     steps:
       - uses: actions/checkout@v4
-
-      # 先確認測試主機連得到證交所：連不到時 App 第一次開啟會卡在下載，跑完整個打包＋模擬器（約 12 分鐘）才失敗。
-      # 這裡最多等約 15 分鐘（證交所常是暫時擋；12/1 使用者選「網路失敗自動重試」，從 4 分鐘拉長），還是連不到就直接停，省下打包與模擬器的時間。
-      - name: 檢查證交所連線
-        run: |
-          for i in $(seq 1 15); do
-            body=$(curl -s -m 20 -A "Mozilla/5.0" "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261016&selectType=ALLBUT0999&response=json" | head -c 200)
-            case "$body" in *'"stat"'*) echo "證交所可連線（第 $i 次）"; exit 0;; esac
-            echo "第 $i 次連不到證交所，60 秒後重試"; sleep 60
-          done
-          echo "::error::測試主機連不到證交所（www.twse.com.tw），台股資料無法下載，先停止測試；稍後重跑即可"
-          exit 1
 
       - uses: actions/setup-node@v4
         with:
@@ -116,6 +105,49 @@ jobs:
             stock-app/android/app/build/outputs/apk/debug/app-debug.apk
             stock-app/android/app/build/outputs/apk/release/app-release.apk
 
+
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2] # 1＝前半（選股、個股、ETF、族群、數據…）；2＝後半（自組ETF、持股、設定、更新…）
+    name: 模擬手機實測（第 ${{ matrix.part }} 台）
+    defaults:
+      run:
+        working-directory: stock-app
+    steps:
+      - uses: actions/checkout@v4
+
+      # 先確認測試主機連得到證交所：連不到時 App 第一次開啟會卡在下載，跑完整個打包＋模擬器（約 12 分鐘）才失敗。
+      # 這裡最多等約 15 分鐘（證交所常是暫時擋；12/1 使用者選「網路失敗自動重試」，從 4 分鐘拉長），還是連不到就直接停，省下打包與模擬器的時間。
+      - name: 檢查證交所連線
+        run: |
+          for i in $(seq 1 15); do
+            body=$(curl -s -m 20 -A "Mozilla/5.0" "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261016&selectType=ALLBUT0999&response=json" | head -c 200)
+            case "$body" in *'"stat"'*) echo "證交所可連線（第 $i 次）"; exit 0;; esac
+            echo "第 $i 次連不到證交所，60 秒後重試"; sleep 60
+          done
+          echo "::error::測試主機連不到證交所（www.twse.com.tw），台股資料無法下載，先停止測試；稍後重跑即可"
+          exit 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: stock-app/package-lock.json
+
+      - name: 安裝套件
+        run: npm ci
+
+      - name: 下載打包好的 APK
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-radar-apk
+          path: stock-app/android/app/build/outputs/apk
+
       - name: 啟用 KVM（模擬器加速）
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -134,9 +166,10 @@ jobs:
           test -d "$ANDROID_HOME/system-images/android-34/google_apis/x86_64"
 
       - name: Android 模擬器實測（真實網路資料）
-        timeout-minutes: 80 # 實測約 15～20 分鐘；網路問題最多重跑 3 次、每次間隔 10 分鐘
+        timeout-minutes: 70 # 每台實測約 8～12 分鐘；網路問題最多重跑 3 次、每次間隔 10 分鐘
         uses: reactivecircus/android-emulator-runner@v2
         env:
+          E2E_PART: ${{ matrix.part }}
           # Claude AI 實測會花 API 額度（約 US$1.5/次），只有手動執行時才測；平常推送不花錢
           ANTHROPIC_API_KEY: ${{ github.event_name == 'workflow_dispatch' && secrets.ANTHROPIC_API_KEY || '' }}
         with:
@@ -156,12 +189,49 @@ jobs:
           working-directory: stock-app
           script: bash tools/e2e-retry.sh android/app/build/outputs/apk/debug/app-debug.apk
 
+      - name: 上傳警告清單
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-warnings-${{ matrix.part }}
+          path: stock-app/e2e-warnings.txt
+          if-no-files-found: ignore
+
+  publish:
+    needs: [build, e2e]
+    if: success() && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stock-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下載打包好的 APK
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-radar-apk
+          path: stock-app/android/app/build/outputs/apk
+
+      - name: 下載警告清單
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-warnings-*
+          path: stock-app/warnings
+        continue-on-error: true
+
       - name: 發布 APK（手機直接下載）
-        if: success() && github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk stock-radar.apk
+          # 參考項目沒過的清單（使用者 12/1 選 B：不擋發布，但要列出來）
+          WARN=""
+          W=$(cat warnings/*/*.txt 2>/dev/null | sort -u | head -30)
+          if [ -n "$W" ]; then
+            WARN=$(printf '\n\n參考項目沒過（不擋發布）：\n%s' "$W")
+            echo "::warning::有參考項目沒過：$(echo "$W" | tr '\n' '；')"
+          fi
           # App 內更新會讀這個檔案比對版本號
           node -e 'const fs=require("fs");fs.writeFileSync("version.json",JSON.stringify({versionCode:Number(process.env.GITHUB_RUN_NUMBER),versionName:"1.0."+process.env.GITHUB_RUN_NUMBER,minVersionCode:Number((fs.existsSync("MIN_VERSION")?fs.readFileSync("MIN_VERSION","utf8"):"0").trim())||0,notes:fs.readFileSync("RELEASE_NOTES.txt","utf8").trim()}))'
           cat version.json
@@ -170,4 +240,4 @@ jobs:
           gh release delete radar-app-d43m21s655 --yes --cleanup-tag || true
           gh release create radar-app-d43m21s655 stock-radar.apk version.json \
             --title "金雷達（最新版）" --prerelease --target "${{ github.sha }}" \
-            --notes "用 Android 手機開這個頁面，點 stock-radar.apk 下載安裝。版本 1.0.${{ github.run_number }}，已在 Android 模擬器上以真實資料測試通過。"
+            --notes "用 Android 手機開這個頁面，點 stock-radar.apk 下載安裝。版本 1.0.${{ github.run_number }}，已在兩台 Android 模擬器上以真實資料測試，必過項目全部通過。${WARN}"

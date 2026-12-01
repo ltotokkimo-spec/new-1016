@@ -1,23 +1,44 @@
 #!/bin/bash
-# 模擬器實測，自動重試（使用者 12/1 選「網路失敗自動重試」）：
+# 模擬器實測，自動重試（使用者 12/1 選「網路失敗自動重試」，之後又選 B＋C）：
 # - 結束碼 75：連不到證交所或第一次下載逾時 → 清掉 App 資料、等 10 分鐘再從頭跑
-# - 結束碼 76：模擬器的 WebView 被系統關掉（記憶體不足）→ 不清資料、等 20 秒馬上重跑
-# 最多跑 3 次；其他失敗（程式錯誤、檢查沒過）照常直接失敗，不重試。
+# - 結束碼 76：模擬手機的畫面被關掉／整台當掉 → 模擬手機不在了就重新開機；當在「雙引擎實單」就帶 E2E_SKIP_DUALREAL=1 略過那段再跑
+# 最多跑 3 次。3 次都是 76（模擬手機一直當）→ 記警告、不擋發布（使用者選 B：模擬器偶發不擋）。
+# 其他失敗（必過項目沒過、程式錯誤）照常失敗。
 apk="$1"
 PKG=tw.ltotokkimo.stockradar
+EMU_OPTS="-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei"
+reboot_emulator() {
+  echo "::warning::模擬手機已經不在了，重新開機"
+  pkill -f "qemu-system" 2>/dev/null; sleep 3
+  nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test $EMU_OPTS > /tmp/emulator2.log 2>&1 &
+  timeout 120 adb wait-for-device || return 1
+  for i in $(seq 1 150); do
+    [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2
+  done
+  adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0
+  adb shell input keyevent 82 > /dev/null 2>&1 || true
+  sleep 10
+}
+rm -f e2e-crash-section.txt
 for i in 1 2 3; do
+  rm -f e2e-warnings.txt # 只留最後一次的警告
   node tools/e2e-android.cjs "$apk"
   rc=$?
   echo "主機記憶體："; free -m || true
-  if ! adb get-state > /dev/null 2>&1; then echo "::error::模擬器已經不在了（adb 找不到裝置），可能是主機記憶體不足"; dmesg 2>/dev/null | tail -20 || true; exit 1; fi
   if [ "$rc" -ne 75 ] && [ "$rc" -ne 76 ]; then exit "$rc"; fi
-  if [ "$i" -eq 3 ]; then echo "::error::連續 3 次實測中斷（結束碼 $rc），先停止；稍後重跑即可"; exit 1; fi
+  if [ "$i" -eq 3 ]; then
+    if [ "$rc" -eq 76 ]; then echo "::warning::模擬手機連續 3 次當掉，這一台後面的項目沒測到；依使用者 12/1 選的 B 不擋發布"; echo "第${E2E_PART}台：模擬手機連續當掉，部分項目沒測到" >> e2e-warnings.txt; exit 0; fi
+    echo "::error::連續 3 次連不到證交所（每次間隔 10 分鐘），先停止；稍後重跑即可"; exit 1
+  fi
   if [ "$rc" -eq 75 ]; then
     echo "::warning::第 $i 次實測遇到網路問題（連不到證交所或下載逾時），10 分鐘後清掉 App 資料重跑"
     adb shell pm clear "$PKG" > /dev/null 2>&1 || true
     sleep 600
   else
-    echo "::warning::第 $i 次實測時模擬器的 WebView 被關掉，20 秒後重跑（不清資料）"
+    if [ "$(cat e2e-crash-section.txt 2>/dev/null)" = "dualreal" ]; then export E2E_SKIP_DUALREAL=1; echo "::warning::當在「雙引擎實單」，下次略過這段"; fi
+    rm -f e2e-crash-section.txt
+    if ! adb get-state > /dev/null 2>&1; then reboot_emulator || { echo "::error::模擬手機重新開機失敗"; exit 1; }; fi
+    echo "::warning::第 $i 次實測時模擬手機畫面被關掉，20 秒後重跑（不清資料）"
     adb shell am force-stop "$PKG" > /dev/null 2>&1 || true
     sleep 20
   fi

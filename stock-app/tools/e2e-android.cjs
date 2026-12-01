@@ -19,9 +19,20 @@ const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => se
 let dumpAndExit = null;
 setTimeout(() => { log("整體測試超過 23 分鐘，停止並輸出目前結果"); process.exitCode = 1; dumpAndExit?.(); }, 23 * 60_000).unref();
 
+// 12/1 使用者選 B＋C：
+// C：測試拆成兩台模擬手機（E2E_PART=1 測前半：選股、個股、ETF、族群、數據…；E2E_PART=2 測後半：自組ETF 以後），每台只開一半的時間。
+// B：檢查分「必過」與「參考」：會受證交所連線、模擬手機漏點擊或時間差影響的項目（名稱符合 SOFT）沒過只記警告、照樣發布；
+//    其他（App 打得開、畫面與計算、沒有程式錯誤…）沒過就不發布。
+const PART = process.env.E2E_PART || "all";
+const SOFT = /點開|點擊|點 👁|點圖|點組名|切換|返回|下一檔|上一檔|剪貼簿|自動載入|貼上|即時|盤中|當沖|走勢|下載|更新|營收|法人|新聞|重新整理|膠囊|K ?線|預載|隱藏|當掉|安裝畫面|設定頁/;
+const HARD = /沒有 JavaScript 程式錯誤|免責聲明|找到模擬器|顯示台股資料日期/;
+const warns = [];
+let section = "";
 function check(ok, name, detail = "") {
-  results.push({ ok, name, detail });
-  log(ok ? "通過" : "失敗", name, detail);
+  const soft = !ok && SOFT.test(name) && !HARD.test(name);
+  results.push({ ok, name, detail, soft });
+  log(ok ? "通過" : soft ? "警告（參考項目，不擋發布）" : "失敗", name, detail);
+  if (soft) { warns.push(name); return; }
   if (!ok) throw new Error(`${name}：${detail}`);
 }
 
@@ -105,6 +116,8 @@ function check(ok, name, detail = "") {
     throw e;
   } finally { clearInterval(watch); }
   log("台股資料載入完成", JSON.stringify(await page.evaluate(() => window.__srTimings)));
+  if (PART === "2") log("第二台模擬手機：略過前半，直接測自組ETF 以後");
+  if (PART !== "2") { // ===== 前半開始（第二台略過）=====
   await sleep(800);
   const tw = await page.evaluate(() => ({
     asof: document.querySelector(".asof")?.textContent,
@@ -895,6 +908,7 @@ function check(ok, name, detail = "") {
 
   // 12/1 使用者選「測試拆成兩半」：前半（選股、族群、持股、ETF 排行…）測完，把 App 整個關掉重開再測後半（自組ETF 以後），
   // 釋放模擬器記憶體（11/30～12/1 後半段打開個股頁時 WebView 常被系統關掉）。資料存在手機裡，重開後不用重新下載
+  } // ===== 前半結束 =====
   // 12/1 第二次實測：後半跑到「雙引擎實單」（約第 570 秒）WebView 又被系統關掉 → 重開寫成共用的 restartApp，後半中間再重開一次
   const restartApp = async (why) => {
     log(`${why}：關掉 App 重開（釋放記憶體）`);
@@ -910,7 +924,13 @@ function check(ok, name, detail = "") {
     await page.waitForSelector("nav.tabs", { timeout: 60000 });
     log("重開完成，繼續測");
   };
-  await restartApp("前半測完");
+  if (PART === "1") {
+    const jsErr1 = errors.filter((e) => !/Failed to load resource|favicon|code: \w*Exception/.test(e));
+    check(jsErr1.length === 0, "沒有 JavaScript 程式錯誤", jsErr1.join(" | "));
+    log("第一台模擬手機：前半測完");
+    return;
+  }
+  if (PART !== "2") await restartApp("前半測完");
   // 自組 ETF：手動記一筆台積電成交，檢查淨值與 0050 對照
   await page.click("nav.tabs button:nth-child(4)");
   // 預設是 Claude 虛擬操作：從 GitHub 下載 Claude 每天更新的虛擬組合
@@ -1077,6 +1097,11 @@ function check(ok, name, detail = "") {
   const pendN = await page.$$eval('[data-testid="virtual-pending"] .up, [data-testid="virtual-pending"] .down', (x) => x.length).catch(() => 0);
   log("雙引擎＋分類標籤", JSON.stringify({ tags: tags.slice(0, 12), pendN }));
   if (tags.length) check(tags.length === pendN && tags.every((t) => /^(成長型|低波動型|成長＋低波動|已不在名單)$/.test(t)) && tags.some((t) => t === "成長型") && tags.some((t) => t === "低波動型"), "雙引擎＋委託清單每一檔標成長型／低波動型", JSON.stringify(tags.slice(0, 12)));
+  // 12/1：最近 3 次都在打開「雙引擎實單」約 1 分鐘後整台模擬手機當掉（使用者手機沒有這個問題）。
+  // 當掉時外層會重開模擬手機、帶 E2E_SKIP_DUALREAL=1 重跑，這一段改記警告、其他照測
+  let drRecorded = false;
+  if (process.env.E2E_SKIP_DUALREAL) check(false, "雙引擎實單（上次測到這裡模擬手機當掉，這次略過）", "");
+  else { section = "dualreal";
   // 雙引擎實單（11/15）：本金 50 萬、和我的實單分開記帳；有目標配置就列出要下的單（或今天不用下單），雲端還沒算出目標時說明原因
   // 12/1：這裡之前 WebView 被系統關掉過，先重開 App 釋放記憶體再測
   await restartApp("自組ETF 前段測完");
@@ -1119,7 +1144,7 @@ function check(ok, name, detail = "") {
   await page.waitForFunction(() => document.querySelector('[data-testid="dualreal-invested"]')?.getAttribute("data-v") === "500000", null, { timeout: 10000 }).catch(() => {});
   await shot("05d7-資金水位");
   // 有下單清單時記錄第一筆（只留第一筆勾選），之後檢查總評比出現「雙引擎實單」（11/15）
-  let drRecorded = false;
+  drRecorded = false;
   if (drOrders > 0) {
     const alive = async (tag) => { const t0 = Date.now(); const ok = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 4000))]).catch(() => false); log("心跳", tag, ok ? "正常" : "沒回應", `${Date.now() - t0}ms`); };
     await alive("勾選前");
@@ -1137,6 +1162,7 @@ function check(ok, name, detail = "") {
     log("持股價格膠囊", JSON.stringify(pills.slice(0, 5)));
     if (drRecorded) check(pills.length > 0 && pills.every((x) => /^(收盤|盤中|試搓(?:舊價)?) [\d,.]+ (▲|▼|－)/.test(x)), "雙引擎實單持股顯示價格膠囊（收盤／盤中／試搓、價格、漲跌）", JSON.stringify(pills.slice(0, 5)));
   }
+  section = ""; } // ===== 雙引擎實單結束 =====
   // 模式按鈕排成三列（每列 4 個），文字不能被擠成直排
   const segRows = await page.$$eval('[data-testid^="mode-"]', (bs) => ({ tops: [...new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top)))].length, maxH: Math.max(...bs.map((b) => b.getBoundingClientRect().height)) }));
   const segN = await page.$$eval('button[data-testid^="mode-"]', (bs) => bs.length);
@@ -2127,6 +2153,7 @@ function check(ok, name, detail = "") {
     // 12/1：模擬器的 WebView 被系統關掉（頁面中斷）→ 結束碼 76，外層不清資料、馬上重跑一次
     const crash = !net && /Target page, context or browser has been closed|Target closed|WebView 一直中斷|App 畫面一直中斷|disconnected/i.test(String(e.message));
     if (crash) log("判斷為模擬器 WebView 被關掉，交給外層馬上重跑");
+    if (crash && section) { try { fs.writeFileSync("e2e-crash-section.txt", section); } catch {} }
     process.exitCode = net ? 75 : crash ? 76 : 1;
   })
   .finally(() => dumpAndExit());
@@ -2142,6 +2169,9 @@ dumpAndExit = () => {
     }
     // 截圖很大，紀錄只抓得到最後一段：中斷原因與最後幾行紀錄在截圖後面再印一次
     if (fatal) console.log("FATAL " + fatal);
+    // 參考項目沒過：印成 GitHub 警告、寫進 e2e-warnings.txt（發布時列在說明裡），不影響結束碼
+    for (const w of warns) console.log(`::warning::參考項目沒過（不擋發布）：${w}`);
+    try { fs.appendFileSync("e2e-warnings.txt", warns.map((w) => `第${PART === "all" ? "" : PART}台：${w}\n`).join("")); } catch {}
     console.log("TAIL " + JSON.stringify(tailLog.slice(-40)));
     console.log("RESULTS " + JSON.stringify(results));
     fs.writeFileSync("e2e-results.json", JSON.stringify(results, null, 2));

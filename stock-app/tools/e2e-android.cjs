@@ -1017,6 +1017,8 @@ function check(ok, name, detail = "") {
   log("剛轉強觀察組合", String(turnTxt).slice(0, 260));
   check(/剛轉強觀察組合/.test(turnTxt) && /虛擬資金 50\.0 萬/.test(turnTxt) && /滿 20 個交易日後/.test(turnTxt), "剛轉強觀察組合顯示（虛擬 50 萬、出場規則說明）", String(turnTxt).slice(0, 200));
   { // 12/1 使用者：剛轉強分頁「照剛轉強下單試算」：輸入金額按確定，算出要買的股票、股數與金額（加總不超過投入金額）
+    // 12/1 晚：f36283a 第 2 台連 3 次打開剛轉強後就卡死（輸入金額前畫面已沒回應）→ 先記下畫面有沒有回應、花多久，方便查原因
+    { const t0 = Date.now(); const r = await withTimeout(page.evaluate(() => ({ n: document.querySelectorAll("*").length, anim: document.getAnimations?.().length ?? -1, input: !!document.querySelector('[data-testid="turnreal-input"]') })), 20_000, "剛轉強畫面探活").catch((e) => ({ err: String(e?.message ?? e).slice(0, 80) })); log("剛轉強畫面探活", Date.now() - t0, "ms", JSON.stringify(r)); }
     await page.fill('[data-testid="turnreal-input"]', "200000");
     // 12/1：模擬手機上 30 秒點不到「確定」（畫面一直隨即時價重畫）→ 10 秒點不到就直接觸發按鈕的點擊，並記下按鈕狀態
     await page.click('[data-testid="turnreal-ok"]', { timeout: 10000 }).catch(async (e) => {

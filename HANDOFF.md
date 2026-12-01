@@ -2,6 +2,8 @@
 
 > **2026-12-01 晚：對話「金雷達-1125」（`session_01JrEEmaPZT7sMSm276njmzN`）上下文將滿，使用者換新對話。新對話第一件事：照 `stock-app/virtual/ROUTINES.md` §D 轉移 3 個綁對話的排程（每日 `trig_01RJT1FieteRvuw8i22jQHQC`、每週 `trig_015gHFMUth4MzpFVHA92rzuk`、股市資訊 `trig_01B1qjmMCvx6qjBC6Qrr7Gm1`），提示詞用 `get_trigger` 讀舊排程的現行原文複製（12/1 有改過，§E 的副本可能較舊）。然後看本檔 §9e（11/26～12/1 做的事與待辦）。**
 
+> **2026-12-01 晚（接續）：已由對話「金雷達 1201」`session_01JrEEmbJTeeqVnxkyndPxAp` 接手，排程已轉移**：每日 `trig_01Bv77hzkvvV5zhpUBiGgV5q`、每週 `trig_0129JaJsqZgMovqR8QUpy2Wy`、股市資訊 `trig_01LX4wHm8WrNnssq5iMaMGvs`（舊三個已停用）。CI 改成「一台實測過就先發布、沒過的那台之後用 rerun-failed-jobs 單獨重跑」（使用者 12/1 晚要求，publish 看 `e2e-ok-N` artifact；模擬手機連當 3 次改算這台沒過）。1.0.550 已發布（f36283a），但第 2 台在剛轉強分頁打開後連 3 次卡死（同一版 App 20:23 那次 3 秒就過，判斷是模擬器負荷），自組ETF 後半沒測到；已加「剛轉強畫面探活」記錄查原因。下次換對話時，新排程 id 以這段為準。
+
 
 > 初版 2026-10-21，**2026-11-25 更新（11/20～11/25 新功能與回測結論見 §9d；排程仍綁「金雷達工作交接-1117」對話，新對話第一件事照 `stock-app/virtual/ROUTINES.md` §D 轉移）**；11/19 版：長期回測、雙引擎＋新規則、排程轉移（§7、§9b、§9c），供新的 Claude Code 對話接手。**排程已於 11/19 轉到「金雷達工作交接-1117」對話；若你是更新的對話，第一件事是照 `stock-app/virtual/ROUTINES.md` §D 再轉移一次。****先讀這份，再讀 `CLAUDE.md`（工作方式）與 `stock-app/virtual/DAILY.md`（虛擬 ETF 每日程序）。**
 > 這份是「事實與決定」的整理，數字會變的（持股、淨值）請以檔案為準，不要照抄這裡。

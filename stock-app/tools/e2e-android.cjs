@@ -1122,8 +1122,77 @@ function check(ok, name, detail = "") {
     return;
   }
   } // ===== 自組ETF 前段結束 =====
-  // 12/1 晚：使用者要求拿掉現在的「雙引擎實單」畫面、重新製作（資料 dualReal 保留在手機裡，之後新版接著用）→ 這一段測試先拿掉，新版做好再加回來
-  const drRecorded = false;
+  // 12/1：最近 3 次都在打開「雙引擎實單」約 1 分鐘後整台模擬手機當掉（使用者手機沒有這個問題）。
+  // （12/1 晚新版：畫面改輕量版——不用流光動畫、不輪詢即時價、走勢圖與成交紀錄打開才畫）當掉時外層會重開模擬手機、帶 E2E_SKIP_DUALREAL=1 重跑，這一段改記警告、其他照測
+  let drRecorded = false;
+  if (process.env.E2E_SKIP_DUALREAL) check(false, "雙引擎實單（上次測到這裡模擬手機當掉，這次略過）", "");
+  else { section = "dualreal";
+  // 雙引擎實單（11/15）：本金 50 萬、和我的實單分開記帳；有目標配置就列出要下的單（或今天不用下單），雲端還沒算出目標時說明原因
+  // 12/1：這裡之前 WebView 被系統關掉過，先重開 App 釋放記憶體再測
+  await restartApp("自組ETF 前段測完");
+  await page.click("nav.tabs button:nth-child(4)");
+  await page.waitForSelector('[data-testid="mode-dualreal"]', { timeout: 30000 });
+  await page.click('[data-testid="mode-dualreal"]');
+  if (!(await page.waitForSelector('[data-testid="dualreal-summary"]', { timeout: 10000 }).catch(() => null))) { // 模擬器偶爾吃掉點擊：直接觸發再等
+    await page.evaluate(() => { const b = document.querySelector('[data-testid="mode-dualreal"]'); b?.scrollIntoView({ block: "center" }); b?.click(); });
+    await page.waitForSelector('[data-testid="dualreal-summary"]', { timeout: 20000 });
+  }
+  await page.waitForFunction(() => /要下的單/.test(document.querySelector('[data-testid="dualreal"]')?.innerText || "") && !/等台股收盤價下載完/.test(document.querySelector('[data-testid="dualreal"]')?.innerText || ""), null, { timeout: 30000 }).catch(() => {});
+  const drTxt = await page.$eval('[data-testid="dualreal"]', (e) => e.innerText.replace(/\s+/g, " "));
+  const drOrders = await page.$$eval('[data-testid="dualreal-order"]', (rs) => rs.length);
+  if (drOrders > 0) { // 11/28：清單標明是幾號要下的單
+    const ld = await page.$eval('[data-testid="dualreal-listday"]', (e) => e.innerText).catch(() => "");
+    check(/\d+\/\d+（.）\s*要下的單/.test(ld), "雙引擎實單要下的單標明是幾號的單", ld);
+  }
+  log("雙引擎實單", drTxt.slice(0, 600), "下單筆數", drOrders);
+  check(/雙引擎實單（照「雙引擎＋」/.test(drTxt) && /資金水位/.test(drTxt) && /投入 50\.0 萬/.test(drTxt) && (drOrders > 0 || /今天不用下單|還沒有目標配置/.test(drTxt)), "自組ETF 有「雙引擎實單」：本金 50 萬，依雙引擎目標配置列出要下的單", drTxt.slice(0, 200));
+  await shot("05d6-雙引擎實單");
+  { // 12/1 晚新版：輕量——沒有流光／光暈動畫，不自動輪詢；記下畫面上跑著幾個動畫，方便之後比較
+    const lite = await page.evaluate(() => ({ fx: document.querySelectorAll('[data-testid="dualreal"] .wb-cost, [data-testid="dualreal"] .wb-cash, [data-testid="dualreal"] .wb-halo, [data-testid="dualreal"] .wb-seg').length, bar: !!document.querySelector('[data-testid="dualreal-bar"]'), anim: document.getAnimations?.().length ?? -1 }));
+    log("雙引擎實單輕量檢查", JSON.stringify(lite));
+    check(lite.fx === 0 && lite.bar, "雙引擎實單新版：資金水位是靜態橫條（沒有流光、光暈動畫）", JSON.stringify(lite));
+  }
+  // 重新整理清單（11/16）：按鈕在、按下去後出現「已重新整理」說明
+  if (await page.$('[data-testid="dualreal-refresh"]')) {
+    await page.click('[data-testid="dualreal-refresh"]');
+    const rn = await page.waitForFunction(() => /已重新整理/.test(document.querySelector('[data-testid="dualreal-refresh-note"]')?.innerText || ""), null, { timeout: 40000 }).then(() => page.$eval('[data-testid="dualreal-refresh-note"]', (e) => e.innerText)).catch(() => "");
+    check(/已重新整理/.test(rn), "雙引擎實單：按「重新整理清單」後顯示已重新整理（有即時價或說明沒抓到）", rn.slice(0, 120));
+  }
+  // 資金水位（11/15）：橫條＋改現金；增加投入 10 萬後投入變 60 萬
+  await page.click('[data-testid="dualreal-add"]');
+  await page.fill('[data-testid="dualreal-water-input"]', "100000");
+  await page.click('[data-testid="dualreal-water-ok"]');
+  // 讀實際數值（data-v），不讀滾動動畫中的數字：模擬器有時會暫停畫面的動畫與計時器，畫面停在 59.9 萬（11/16）
+  const wv = () => page.evaluate(() => ({ inv: Number(document.querySelector('[data-testid="dualreal-invested"]')?.getAttribute("data-v")), cash: Number(document.querySelector('[data-testid="dualreal-cash"]')?.getAttribute("data-v")) }));
+  await page.waitForFunction(() => document.querySelector('[data-testid="dualreal-invested"]')?.getAttribute("data-v") === "600000", null, { timeout: 10000 }).catch(() => {});
+  const w1 = await wv();
+  const wTxt = await page.$eval('[data-testid="dualreal-water"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+  check(w1.inv === 600000 && w1.cash === 600000 && /改現金/.test(wTxt), "雙引擎實單資金水位：增加投入 10 萬後，投入與現金變 60 萬", JSON.stringify(w1) + " " + wTxt.slice(0, 160));
+  await page.click('[data-testid="dualreal-add"]');
+  await page.fill('[data-testid="dualreal-water-input"]', "-100000");
+  await page.click('[data-testid="dualreal-water-ok"]');
+  await page.waitForFunction(() => document.querySelector('[data-testid="dualreal-invested"]')?.getAttribute("data-v") === "500000", null, { timeout: 10000 }).catch(() => {});
+  await shot("05d7-資金水位");
+  // 有下單清單時記錄第一筆（只留第一筆勾選），之後檢查總評比出現「雙引擎實單」（11/15）
+  drRecorded = false;
+  if (drOrders > 0) {
+    const alive = async (tag) => { const t0 = Date.now(); const ok = await Promise.race([page.evaluate(() => 1).then(() => true), new Promise((r) => setTimeout(() => r(false), 4000))]).catch(() => false); log("心跳", tag, ok ? "正常" : "沒回應", `${Date.now() - t0}ms`); };
+    await alive("勾選前");
+    await page.$$eval('[data-testid="dualreal-order"] input[type=checkbox]', (cs) => cs.forEach((c, i) => { if (i > 0 && c.checked) c.click(); }));
+    await alive("取消勾選後");
+    await page.evaluate(() => { window.__srIgnoreOrderGate = true; }); // 開盤前／同日一次的限制另外檢查，這裡要能記錄
+    await page.evaluate(() => { const b = document.querySelector('[data-testid="dualreal-save"]'); if (b) b.disabled = false; });
+    await page.click('[data-testid="dualreal-save"]');
+    await alive("按記錄後");
+    drRecorded = await page.waitForSelector('[data-testid="dualreal-trades-box"]', { timeout: 10000 }).then(() => true).catch(() => false);
+    const drDiag = drRecorded ? "" : await page.$eval('[data-testid="dualreal"]', (e) => ({ err: e.querySelector(".error")?.textContent, done: e.querySelector(".notice")?.textContent?.slice(0, 80), checked: [...e.querySelectorAll('[data-testid="dualreal-order"] input[type=checkbox]')].filter((c) => c.checked).length, rows: e.querySelectorAll('[data-testid="dualreal-order"]').length, hasSave: !!e.querySelector('[data-testid="dualreal-save"]'), head: e.innerText.replace(/\s+/g, " ").slice(-260) })).then((x) => JSON.stringify(x)).catch((x) => "diag失敗 " + x.message);
+    check(drRecorded, "雙引擎實單：勾選一筆按「記錄勾選的成交」後出現成交紀錄", drDiag);
+    // 持股價格膠囊（11/16）：收盤／盤中／試搓＋價格＋漲跌（或漲停跌停）
+    const pills = await page.$$eval('[data-testid="dualreal-pxpill"]', (es) => es.map((e) => e.textContent.trim() + "|" + e.getAttribute("data-k")));
+    log("持股價格膠囊", JSON.stringify(pills.slice(0, 5)));
+    if (drRecorded) check(pills.length > 0 && pills.every((x) => /^(收盤|盤中|試搓(?:舊價)?) [\d,.]+ (▲|▼|－)/.test(x)), "雙引擎實單持股顯示價格膠囊（收盤／盤中／試搓、價格、漲跌）", JSON.stringify(pills.slice(0, 5)));
+  }
+  section = ""; } // ===== 雙引擎實單結束 =====
   // 模式按鈕排成三列（每列 4 個），文字不能被擠成直排
   const segRows = await page.$$eval('[data-testid^="mode-"]', (bs) => ({ tops: [...new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top)))].length, maxH: Math.max(...bs.map((b) => b.getBoundingClientRect().height)) }));
   const segN = await page.$$eval('button[data-testid^="mode-"]', (bs) => bs.length);

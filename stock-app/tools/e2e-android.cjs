@@ -1139,7 +1139,9 @@ function check(ok, name, detail = "") {
     await page.evaluate(() => { const b = document.querySelector('[data-testid="mode-dualreal"]'); b?.scrollIntoView({ block: "center" }); b?.click(); });
     await page.waitForSelector('[data-testid="dualreal-summary"]', { timeout: 20000 });
   }
-  await page.waitForFunction(() => /要下的單/.test(document.querySelector('[data-testid="dualreal"]')?.innerText || "") && !/等台股收盤價下載完/.test(document.querySelector('[data-testid="dualreal"]')?.innerText || ""), null, { timeout: 30000 }).catch(() => {});
+  // 12/1 深夜：原本只等「要下的單」標題出現（一打開就有），雙引擎＋資料還沒下載完時就往下讀文字，偶爾得到「還沒有下載到雙引擎＋的資料」而誤判沒過
+  // → 改成等到有下單清單、或明確的「今天不用下單／還沒有目標配置」才讀（最多 60 秒）
+  await page.waitForFunction(() => { const e = document.querySelector('[data-testid="dualreal"]'); const t = e?.innerText || ""; return /要下的單/.test(t) && !/等台股收盤價下載完|還沒有下載到雙引擎/.test(t) && (!!e.querySelector('[data-testid="dualreal-order"]') || /今天不用下單|還沒有目標配置/.test(t)); }, null, { timeout: 60000 }).catch(() => {});
   const drTxt = await page.$eval('[data-testid="dualreal"]', (e) => e.innerText.replace(/\s+/g, " "));
   const drOrders = await page.$$eval('[data-testid="dualreal-order"]', (rs) => rs.length);
   if (drOrders > 0) { // 11/28：清單標明是幾號要下的單
@@ -1147,7 +1149,7 @@ function check(ok, name, detail = "") {
     check(/\d+\/\d+（.）\s*要下的單/.test(ld), "雙引擎實單要下的單標明是幾號的單", ld);
   }
   log("雙引擎實單", drTxt.slice(0, 600), "下單筆數", drOrders);
-  check(/雙引擎實單（照「雙引擎＋」/.test(drTxt) && /資金水位/.test(drTxt) && /投入 50\.0 萬/.test(drTxt) && (drOrders > 0 || /今天不用下單|還沒有目標配置/.test(drTxt)), "自組ETF 有「雙引擎實單」：本金 50 萬，依雙引擎目標配置列出要下的單", drTxt.slice(0, 200));
+  check(/雙引擎實單（照「雙引擎＋」/.test(drTxt) && /資金水位/.test(drTxt) && /投入 50\.0 萬/.test(drTxt) && (drOrders > 0 || /今天不用下單|還沒有目標配置/.test(drTxt)), "自組ETF 有「雙引擎實單」：本金 50 萬，依雙引擎目標配置列出要下的單", drTxt.slice(drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0, (drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0) + 120) + " … " + drTxt.slice(-260));
   await shot("05d6-雙引擎實單");
   { // 12/1 晚新版：輕量——沒有流光／光暈動畫，不自動輪詢；記下畫面上跑著幾個動畫，方便之後比較
     const lite = await page.evaluate(() => ({ fx: document.querySelectorAll('[data-testid="dualreal"] .wb-cost, [data-testid="dualreal"] .wb-cash, [data-testid="dualreal"] .wb-halo, [data-testid="dualreal"] .wb-seg').length, bar: !!document.querySelector('[data-testid="dualreal-bar"]'), anim: document.getAnimations?.().length ?? -1 }));

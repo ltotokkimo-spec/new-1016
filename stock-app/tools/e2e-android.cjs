@@ -1271,7 +1271,9 @@ function check(ok, name, detail = "") {
   check(tpKeys.length > 0 && tpKeys.every((k) => tpv.tp[k].bars >= 5) && tpKeys.every((k) => { const t = tpv.tp[k]; const want = t.gain >= 0.1 && t.price < t.ma5; const lock = t.stop > t.avgCost && Number.isFinite(t.price) && t.price <= t.stop; return want === t.hit && tpv.lights.includes(k) === (t.hit || lock); }), "我的實單「達標離場」紅燈：獲利 ≥ +10% 且跌破 5 日線，或跌破高於均價的停利價才亮，每檔都和條件一致", JSON.stringify(Object.fromEntries(tpKeys.map((k) => [k, { g: Math.round(tpv.tp[k].gain * 1000) / 10, ma5: tpv.tp[k].ma5, px: tpv.tp[k].price, hit: tpv.tp[k].hit }]))).slice(0, 400));
   check(tpKeys.length > 0 && tpKeys.every((k) => { const t = tpv.tp[k]; const want = Number.isFinite(t.price) && t.price <= t.stop && !(t.stop > t.avgCost); return tpv.stops.includes(k) === want; }), "我的實單「跌破停損」綠燈：現價 ≤ 停損價（停損價不高於均價）才亮，每檔都和條件一致", JSON.stringify(Object.fromEntries(tpKeys.map((k) => [k, { px: tpv.tp[k].price, stop: tpv.tp[k].stop, on: tpv.stops.includes(k) }]))).slice(0, 400));
   const posItem = await page.$('[data-testid="real-pos-item"] .name');
-  if (posItem) {
+  // 12/1：模擬器跑到這裡記憶體很吃緊，打開個股頁時 WebView 程序常被系統關掉（11/30～12/1 共 5 次，都在這一步）；
+  // 頁面被關掉就記一行、略過這項，交給下面的 recoverReal 重新連線（必要時重開 App）再繼續，其他錯誤照常失敗
+  if (posItem) try {
     const want = await posItem.evaluate((e) => (e.innerText.match(/\b(\d{4,6}[A-Z]?)\b/) || [])[1] || "");
     // 11/26：模擬器偶爾把點擊吃掉（元素可見、穩定卻逾時 30 秒）：先點 8 秒，逾時改用 DOM 直接觸發（同 11/24 停損按鈕的做法）
     await posItem.click({ timeout: 8000 }).catch(() => posItem.evaluate((e) => e.click()));
@@ -1279,6 +1281,9 @@ function check(ok, name, detail = "") {
     log("持股點進個股頁", JSON.stringify({ want, sheet }));
     check(!!want && String(sheet).includes(want), "我的實單「目前持股」點一下打開那一檔的個股頁", JSON.stringify({ want, sheet }));
     if (await page.$(".sheet")) { await page.click('.sheet header button[aria-label="返回"]'); await page.waitForFunction(() => !document.querySelector(".sheet"), null, { timeout: 5000 }).catch(() => {}); }
+  } catch (e) {
+    if (!/closed|Target|disconnected|crash/i.test(String(e?.message ?? e))) throw e;
+    log("打開個股頁時模擬器的 WebView 被關掉，略過「持股點進個股頁」這項，下面重新連線", String(e?.message ?? e).slice(0, 120));
   }
   // 中途存入／提領資金：存入 5 萬 → 投入本金 15 萬、現金多 5 萬、報酬率與總損益不變；刪掉這筆後恢復原狀（不影響後面的測試）
   // 11/24 好幾次在這一段 WebView 被系統關掉：重新連上、回到自組ETF「我的實單」再繼續（fsum 每次讀之前都先確認）

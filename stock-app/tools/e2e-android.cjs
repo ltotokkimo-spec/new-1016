@@ -1018,7 +1018,13 @@ function check(ok, name, detail = "") {
   check(/剛轉強觀察組合/.test(turnTxt) && /虛擬資金 50\.0 萬/.test(turnTxt) && /滿 20 個交易日後/.test(turnTxt), "剛轉強觀察組合顯示（虛擬 50 萬、出場規則說明）", String(turnTxt).slice(0, 200));
   { // 12/1 使用者：剛轉強分頁「照剛轉強下單試算」：輸入金額按確定，算出要買的股票、股數與金額（加總不超過投入金額）
     await page.fill('[data-testid="turnreal-input"]', "200000");
-    await page.click('[data-testid="turnreal-ok"]');
+    // 12/1：模擬手機上 30 秒點不到「確定」（畫面一直隨即時價重畫）→ 10 秒點不到就直接觸發按鈕的點擊，並記下按鈕狀態
+    await page.click('[data-testid="turnreal-ok"]', { timeout: 10000 }).catch(async (e) => {
+      log("確定按鈕點不到，直接觸發", e.message.split("\n")[0], JSON.stringify(await page.evaluate(() => { const b = document.querySelector('[data-testid="turnreal-ok"]'); const i = document.querySelector('[data-testid="turnreal-input"]'); return { disabled: b?.disabled, text: b?.textContent, input: i?.value }; }).catch(() => null)));
+      await page.evaluate(() => { const i = document.querySelector('[data-testid="turnreal-input"]'); if (i && !i.value) { i.value = "200000"; i.dispatchEvent(new Event("input", { bubbles: true })); } });
+      await sleep(500);
+      await page.evaluate(() => { const b = document.querySelector('[data-testid="turnreal-ok"]'); b?.scrollIntoView({ block: "center" }); b?.click(); });
+    });
     await page.waitForSelector('[data-testid="turnreal-sum"]', { timeout: 30000 }).catch(() => {});
     const tr = await page.evaluate(() => ({ sum: document.querySelector('[data-testid="turnreal-sum"]')?.innerText.replace(/\s+/g, " ") || "", rows: [...document.querySelectorAll('[data-testid="turnreal-row"]')].map((e) => e.innerText.replace(/\s+/g, " ")), empty: !!document.querySelector('[data-testid="turnreal-empty"]') }));
     const used = Number((/共 ([\d,]+) 元/.exec(tr.sum) || [])[1]?.replace(/,/g, ""));

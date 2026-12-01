@@ -20,7 +20,7 @@ let dumpAndExit = null;
 setTimeout(() => { log("整體測試超過 23 分鐘，停止並輸出目前結果"); process.exitCode = 1; dumpAndExit?.(); }, 23 * 60_000).unref();
 
 // 12/1 使用者選 B＋C：
-// C：測試拆成三台模擬手機（E2E_PART=1 前半：選股、個股、ETF、族群、數據…；2：自組ETF 前段（Claude 虛擬～雙引擎＋觀察組合）；3：我的實單、總評比、持股、工具、美股、更新）。12/1 晚使用者要求拿掉舊的「雙引擎實單」畫面重做，這段測試先不含。
+// C：測試拆成四台模擬手機（E2E_PART=1 前半：選股、個股、ETF、族群、數據…；2：自組ETF 前段（Claude 虛擬～雙引擎＋觀察組合）；3：雙引擎實單、週報、總評比；4：我的實單、持股、工具、美股、更新）。
 // B：檢查分「必過」與「參考」：會受證交所連線、模擬手機漏點擊或時間差影響的項目（名稱符合 SOFT）沒過只記警告、照樣發布；
 //    其他（App 打得開、畫面與計算、沒有程式錯誤…）沒過就不發布。
 const PART = process.env.E2E_PART || "all";
@@ -117,8 +117,9 @@ function check(ok, name, detail = "") {
   } finally { clearInterval(watch); }
   log("台股資料載入完成", JSON.stringify(await page.evaluate(() => window.__srTimings)));
   if (PART === "2") log("第二台模擬手機：略過前半，直接測自組ETF 前段（觀察組合）");
-  if (PART === "3") log("第三台模擬手機：略過前半與自組ETF 前段，直接測我的實單以後");
-  if (PART !== "2" && PART !== "3") { // ===== 前半開始（第二台略過）=====
+  if (PART === "3") log("第三台模擬手機：略過前半與自組ETF 前段，直接測雙引擎實單、週報、總評比");
+  if (PART === "4") log("第四台模擬手機：直接測我的實單以後（持股、工具、美股、更新）");
+  if (PART !== "2" && PART !== "3" && PART !== "4") { // ===== 前半開始（第 2、3、4 台略過）=====
   await sleep(800);
   const tw = await page.evaluate(() => ({
     asof: document.querySelector(".asof")?.textContent,
@@ -932,7 +933,7 @@ function check(ok, name, detail = "") {
     return;
   }
   if (PART === "all") await restartApp("前半測完");
-  if (PART !== "3") { // ===== 自組ETF 前段（第 2 台；12/1 晚使用者要求把後半再拆成兩台）=====
+  if (PART !== "3" && PART !== "4") { // ===== 自組ETF 前段（第 2 台；12/1 晚使用者要求把後半再拆成兩台）=====
   // 自組 ETF：手動記一筆台積電成交，檢查淨值與 0050 對照
   await page.click("nav.tabs button:nth-child(4)");
   // 預設是 Claude 虛擬操作：從 GitHub 下載 Claude 每天更新的虛擬組合
@@ -1125,7 +1126,8 @@ function check(ok, name, detail = "") {
   // 12/1：最近 3 次都在打開「雙引擎實單」約 1 分鐘後整台模擬手機當掉（使用者手機沒有這個問題）。
   // （12/1 晚新版：畫面改輕量版——不用流光動畫、不輪詢即時價、走勢圖與成交紀錄打開才畫）當掉時外層會重開模擬手機、帶 E2E_SKIP_DUALREAL=1 重跑，這一段改記警告、其他照測
   let drRecorded = false;
-  if (process.env.E2E_SKIP_DUALREAL) check(false, "雙引擎實單（上次測到這裡模擬手機當掉，這次略過）", "");
+  if (PART === "4") { /* 第 4 台：雙引擎實單、週報、總評比由第 3 台測 */ }
+  else if (process.env.E2E_SKIP_DUALREAL) check(false, "雙引擎實單（上次測到這裡模擬手機當掉，這次略過）", "");
   else { section = "dualreal";
   // 雙引擎實單（11/15）：本金 50 萬、和我的實單分開記帳；有目標配置就列出要下的單（或今天不用下單），雲端還沒算出目標時說明原因
   // 12/1：這裡之前 WebView 被系統關掉過，先重開 App 釋放記憶體再測
@@ -1193,6 +1195,7 @@ function check(ok, name, detail = "") {
     if (drRecorded) check(pills.length > 0 && pills.every((x) => /^(收盤|盤中|試搓(?:舊價)?) [\d,.]+ (▲|▼|－)/.test(x)), "雙引擎實單持股顯示價格膠囊（收盤／盤中／試搓、價格、漲跌）", JSON.stringify(pills.slice(0, 5)));
   }
   section = ""; } // ===== 雙引擎實單結束 =====
+  if (PART !== "4") { // ===== 模式按鈕／週報／總評比（第 3 台；12/1 晚使用者選 A：我的實單以後拆成第 4 台）=====
   // 模式按鈕排成三列（每列 4 個），文字不能被擠成直排
   const segRows = await page.$$eval('[data-testid^="mode-"]', (bs) => ({ tops: [...new Set(bs.map((b) => Math.round(b.getBoundingClientRect().top)))].length, maxH: Math.max(...bs.map((b) => b.getBoundingClientRect().height)) }));
   const segN = await page.$$eval('button[data-testid^="mode-"]', (bs) => bs.length);
@@ -1275,6 +1278,17 @@ function check(ok, name, detail = "") {
   { // 11/18：底部「自組ETF」紅點亮時，子分頁「我的實單」按鈕也要有紅點（兩邊同一份提醒，反之亦然）
     const tab = !!(await page.$('[data-testid="etf-dot"]')), sub = !!(await page.$('[data-testid="mode-real-dot"]'));
     check(tab === sub, "自組ETF 底部紅點與「我的實單」按鈕上的紅點一致（亮的話指到哪一個子分頁）", `底部 ${tab}／子分頁 ${sub}`);
+  }
+  } // ===== 第 3 台的範圍到這裡 =====
+  if (PART === "3") {
+    const jsErr3 = errors.filter((e) => !/Failed to load resource|favicon|code: \w*Exception/.test(e));
+    check(jsErr3.length === 0, "沒有 JavaScript 程式錯誤", jsErr3.join(" | "));
+    log("第三台模擬手機：雙引擎實單、週報、總評比測完");
+    return;
+  }
+  if (PART === "4") {
+    await page.click("nav.tabs button:nth-child(4)");
+    await page.waitForSelector('[data-testid="mode-real"]', { timeout: 30000 });
   }
   await page.click('[data-testid="mode-real"]');
   await page.waitForSelector('[data-testid="etf-summary"]', { timeout: 10000 });

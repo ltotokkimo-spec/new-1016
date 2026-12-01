@@ -113,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3] # 1＝前半（選股、個股、ETF、族群、數據…）；2＝自組ETF 前段（觀察組合）；3＝雙引擎實單以後（實單、持股、工具、美股、更新）——12/1 晚使用者要求後半再拆兩台
+        part: [1, 2, 3, 4] # 1＝前半（選股、個股、ETF、族群、數據…）；2＝自組ETF 前段（觀察組合）；3＝雙引擎實單、週報、總評比；4＝我的實單以後（持股、工具、美股、更新）（實單、持股、工具、美股、更新）——12/1 晚使用者要求後半再拆兩台；4＝我的實單以後（持股、工具、美股、更新，使用者選 A 再拆出來）
     name: 模擬手機實測（第 ${{ matrix.part }} 台）
     defaults:
       run:
@@ -265,15 +265,15 @@ jobs:
           # 12/1 晚使用者：測過的部分先發更新；沒過的那台若只是模擬器當機／連不到證交所，註明後之後單獨重跑；
           # 若是必過項目真的沒過（程式問題）就這次不發布，先修。全部都沒過也不發布。
           PASSED=""; FAILED=""; BUG=""
-          for p in 1 2 3; do
+          for p in 1 2 3 4; do
             if [ -f "e2e-ok/e2e-ok-$p/e2e-ok.txt" ]; then PASSED="$PASSED $p"
             else FAILED="$FAILED $p"; [ -f "e2e-flaky/e2e-flaky-$p/e2e-flaky.txt" ] || BUG="$BUG $p"; fi
           done
-          if [ -z "$PASSED" ]; then echo "::error::三台實測都沒過，不發布"; exit 1; fi
+          if [ -z "$PASSED" ]; then echo "::error::四台實測都沒過，不發布"; exit 1; fi
           if [ -n "$BUG" ]; then echo "::error::第$BUG 台有必過項目沒過（不是模擬器問題），這次不發布，先修"; exit 1; fi
-          PARTNAME() { case "$1" in 1) echo "第 1 台（選股～數據）";; 2) echo "第 2 台（自組ETF 觀察組合）";; *) echo "第 3 台（雙引擎實單～更新）";; esac; }
+          PARTNAME() { case "$1" in 1) echo "第 1 台（選股～數據）";; 2) echo "第 2 台（自組ETF 觀察組合）";; 3) echo "第 3 台（雙引擎實單、週報、總評比）";; *) echo "第 4 台（我的實單、持股、工具、美股、更新）";; esac; }
           if [ -z "$FAILED" ]; then
-            PARTIAL="三台都通過，必過項目全部通過。"
+            PARTIAL="四台都通過，必過項目全部通過。"
           else
             NAMES=""
             for p in $FAILED; do NAMES="$NAMES$(PARTNAME $p)、"; done

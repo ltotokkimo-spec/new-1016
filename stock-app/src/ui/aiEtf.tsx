@@ -2035,6 +2035,12 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
           <b>目前的新聞否決（{v.vetoes?.length ?? 0} 檔）</b>
           {v.vetoes?.length ? v.vetoes.map((x) => <div>・{x.name ?? x.code} {x.code}：{x.reason}（{pretty(x.from)} 起{x.until ? `，到 ${pretty(x.until)}` : ""}）{x.source && <span class="muted">　來源：{x.source}</span>}</div>) : <div class="muted">{isTurnPlus ? "目前沒有。Claude 每個交易日 16:40 查明天要買的新股票，有明確重大利空才會列在這裡，被否決的就不買。" : "目前沒有。Claude 每個交易日 16:40 查名單內股票的新聞與重大訊息，有明確重大利空才會列在這裡。"}</div>}
         </div>}
+        {isTurnPlus && <div class="card stack" style={{ fontSize: "12.5px", lineHeight: 1.6, gap: "6px" }} data-testid="turnplus-same">
+          <b>為什麼和「剛轉強」一樣？</b>
+          <div>剛轉強＋和剛轉強是同一套買賣規則、同一天（10/23）起算，唯一差別是 Claude 否決：剛轉強明天要買新股票時，Claude 先查新聞與重大訊息，有明確重大利空就不買。否決從 11/30 才開始，所以 11/30 以前兩組的每一筆交易都相同；之後也要等 Claude 真的否決某一檔，兩組才會分開（標準是寧可少否決）。{(v.vetoEver ?? 0) === 0 ? <b> 到目前 Claude 還沒有否決過任何一檔，所以兩組完全一樣是正常的。</b> : <> 到目前累計否決 {v.vetoEver} 檔，兩組報酬的差距就是否決造成的。</>}</div>
+          {v.vetoChecks?.length ? <div data-testid="turnplus-checks"><b>Claude 最近的檢查</b>{v.vetoChecks.slice().reverse().slice(0, 5).map((c) => <div>・{pretty(c.date)}：{c.items.length ? c.items.map((x) => `${x.name ?? x.code} ${x.code} ${x.veto ? "否決" : "不否決"}（${x.why}）`).join("；") : c.note || "剛轉強沒有新的買進訊號，沒有股票要查"}</div>)}</div>
+            : <div class="muted" data-testid="turnplus-checks">Claude 的每日檢查紀錄從 12/2 起顯示在這裡。</div>}
+        </div>}
         <button class="btn secondary" onClick={reload} disabled={busy} data-testid="virtual-reload">{busy ? "更新中…" : "重新下載最新紀錄"}</button>
       </div>
 

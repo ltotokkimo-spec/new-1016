@@ -27,6 +27,8 @@ export interface VirtualEtf extends AiEtf {
   targets?: Record<string, number>;
   targetsDate?: string;
   vetoes?: DualVeto[]; // 雙引擎＋：最後一個資料日仍有效的新聞否決
+  vetoChecks?: VetoCheck[]; // 剛轉強＋：最近幾天 Claude 的否決檢查紀錄（turn-veto.json 的 checks）
+  vetoEver?: number; // 剛轉強＋：否決清單累計筆數（含已解除）
   groups?: Record<string, "growth" | "steady" | "both">; // 雙引擎：目標名單裡每檔屬於成長組、低波動組或兩組都有（11/15，清單上標分類）
 }
 
@@ -34,6 +36,8 @@ export interface VirtualEtf extends AiEtf {
  * 雙引擎＋的新聞否決（11/15 使用者）：每個交易日 16:40 的排程由 Claude 查新聞、法人與重大訊息後寫進 stock-app/virtual/dual-veto.json。
  * from 起（含）到 until（含，沒有就一直有效）這檔不買；已持有的在 from 那天收盤後排賣出。
  */
+/** 剛轉強＋：Claude 每天檢查了哪些股票、結論（12/1 使用者：兩組看起來一樣，要看得到 Claude 有沒有在查、為什麼沒否決） */
+export interface VetoCheck { date: string; items: { code: string; name?: string; veto: boolean; why: string }[]; note?: string }
 export interface DualVeto { code: string; name?: string; from: string; until?: string; reason: string; source?: string }
 
 /** 規則組合怎麼排調整：每 every 個交易日在收盤後判斷一次，lastDecision 是最近一次判斷日，差距小於淨值 band 不動 */

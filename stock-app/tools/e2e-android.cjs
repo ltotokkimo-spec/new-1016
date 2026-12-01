@@ -1042,6 +1042,14 @@ function check(ok, name, detail = "") {
     await page.evaluate(() => { const d = document.querySelector('[data-testid="turn-rules"]'); if (d) d.open = false; });
   }
   await shot("05d4-剛轉強觀察組合");
+  { // 12/1 使用者：剛轉強＋和剛轉強看起來一樣 → 剛轉強＋分頁要說明原因、列出 Claude 每天的否決檢查
+    await page.click('[data-testid="mode-turnplus"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="mode-turnplus"]')?.click()));
+    const same = await page.waitForSelector('[data-testid="turnplus-same"]', { timeout: 30000 }).then((h) => h.evaluate((e) => e.innerText.replace(/\s+/g, " "))).catch(() => "");
+    log("剛轉強＋說明", same.slice(0, 300));
+    check(/為什麼和「剛轉強」一樣/.test(same) && /11\/30/.test(same) && /(還沒有否決過任何一檔|累計否決 \d+ 檔)/.test(same) && /(Claude 最近的檢查|每日檢查紀錄)/.test(same), "剛轉強＋分頁說明為什麼和剛轉強一樣（同規則同起點、否決 11/30 起、目前否決幾檔）並列出 Claude 最近的檢查", same.slice(0, 200));
+    await page.evaluate(() => document.querySelector('[data-testid="turnplus-same"]')?.scrollIntoView({ block: "center" }));
+    await shot("05d4b-剛轉強＋說明");
+  }
   // 雙引擎觀察組合（11/14 新增）：成長組＋低波動組各半；dual.json 由同一次推送的回測產生，還沒上傳完就等一下
   await page.click('[data-testid="mode-dual"]');
   // 第一次要下載 2 年多的月營收，回測可能比 App 打包晚幾分鐘發布：每 30 秒重新進這個分頁一次（重新下載），最多等 8 分鐘

@@ -305,10 +305,14 @@ try {
 } catch (e) { log("雙引擎＋觀察組合失敗（不影響回測）：", e); }
 // 剛轉強＋Claude 否決（使用者 11/30）：剛轉強同一套規則，Claude 每天 16:40 查明天要買的新股票，有明確重大利空就寫進 virtual/turn-veto.json，被否決的不買新的
 try {
-  let vetoes: any[] = [];
-  try { const j = JSON.parse(fs.readFileSync("virtual/turn-veto.json", "utf8")); vetoes = Array.isArray(j?.vetoes) ? j.vetoes.filter((x: any) => /^\d{4,6}[A-Z]?$/.test(String(x?.code ?? "")) && /^\d{8}$/.test(String(x?.from ?? "")) && x?.reason) : []; }
-  catch (e) { log("剛轉強＋否決清單讀取失敗（當作沒有否決）：", e); }
-  const w = runWatch(days, companies, { mode: "turnplus", vetoes });
+  let vetoes: any[] = [], checks: any[] = [];
+  try {
+    const j = JSON.parse(fs.readFileSync("virtual/turn-veto.json", "utf8"));
+    vetoes = Array.isArray(j?.vetoes) ? j.vetoes.filter((x: any) => /^\d{4,6}[A-Z]?$/.test(String(x?.code ?? "")) && /^\d{8}$/.test(String(x?.from ?? "")) && x?.reason) : [];
+    // 12/1 使用者：剛轉強＋看起來和剛轉強一樣 → 把 Claude 每天檢查了什麼也放進資料檔，畫面上看得到
+    checks = Array.isArray(j?.checks) ? j.checks.filter((c: any) => /^\d{8}$/.test(String(c?.date ?? "")) && Array.isArray(c?.items)).map((c: any) => ({ date: c.date, items: c.items.filter((x: any) => /^\d{4,6}[A-Z]?$/.test(String(x?.code ?? ""))).map((x: any) => ({ code: String(x.code), name: x.name ? String(x.name) : undefined, veto: !!x.veto, why: String(x.why ?? "") })), ...(c.note ? { note: String(c.note) } : {}) })).sort((a: any, b: any) => (a.date < b.date ? -1 : 1)).slice(-10) : [];
+  } catch (e) { log("剛轉強＋否決清單讀取失敗（當作沒有否決）：", e); }
+  const w = { ...runWatch(days, companies, { mode: "turnplus", vetoes }), vetoChecks: checks, vetoEver: vetoes.length };
   fs.writeFileSync(turnPlusFile, JSON.stringify(w));
   log(`剛轉強＋觀察組合：${w.start} 起，資料日 ${w.asOf || "（尚未開始）"}，成交 ${w.trades.length} 筆，淨值 ${w.nav.at(-1)?.nav ?? WATCH.budget}，否決清單 ${vetoes.length} 筆（有效 ${w.vetoes?.length ?? 0}），明天委託 ${w.pending.length} 筆`);
 } catch (e) { log("剛轉強＋觀察組合失敗（不影響回測）：", e); }

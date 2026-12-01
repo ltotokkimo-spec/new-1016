@@ -80,6 +80,12 @@ curl -sL https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-dat
 
 格式和 `dual-veto.json` 一樣（`version`、`note`、`updated`、`vetoes[]`，每筆 `code`、`name`、`from`、`reason`、`source`，解除時加 `until`）。新否決的 `from` 寫今天；`updated` 改成今天；JSON 要能解析：
 
+**每天都要在 `checks[]` 最後加一筆今天的檢查紀錄（使用者 12/1：剛轉強＋和剛轉強看起來一樣，要在 App 上看得到 Claude 每天查了什麼、為什麼沒否決）**，只留最近 20 筆：
+```json
+{ "date": "YYYYMMDD", "items": [ { "code": "2330", "name": "台積電", "veto": false, "why": "近 7 天無重大利空" } ] }
+```
+沒有要查的股票（pending 沒有買進、也沒有有效否決）就寫 `{ "date": "YYYYMMDD", "items": [], "note": "剛轉強沒有新的買進訊號，沒有股票要查" }`。`why` 用一句白話（否決的寫利空與日期，不否決的寫「近 7 天無重大利空」或查到但不夠嚴重的事）。
+
 ```bash
 node -e 'JSON.parse(require("fs").readFileSync("virtual/turn-veto.json","utf8"))'
 ```

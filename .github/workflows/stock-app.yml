@@ -145,9 +145,10 @@ jobs:
           target: google_apis
           profile: pixel_6
           # 12/1 使用者：模擬手機資源加大。GitHub 公開專案的機器有 4 核、16 GB；原本沒設定時模擬器只用約 2 GB 記憶體、2 核
+          # 6 GB 實測時整台模擬器在第 706 秒消失（adb 找不到裝置），改 4 GB 留空間給主機
           cores: 4
-          ram-size: 6144M
-          heap-size: 1024M
+          ram-size: 4096M
+          heap-size: 512M
           disk-size: 8G
           disable-animations: true
           emulator-boot-timeout: 600

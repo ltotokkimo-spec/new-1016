@@ -8,6 +8,8 @@ PKG=tw.ltotokkimo.stockradar
 for i in 1 2 3; do
   node tools/e2e-android.cjs "$apk"
   rc=$?
+  echo "主機記憶體："; free -m || true
+  if ! adb get-state > /dev/null 2>&1; then echo "::error::模擬器已經不在了（adb 找不到裝置），可能是主機記憶體不足"; dmesg 2>/dev/null | tail -20 || true; exit 1; fi
   if [ "$rc" -ne 75 ] && [ "$rc" -ne 76 ]; then exit "$rc"; fi
   if [ "$i" -eq 3 ]; then echo "::error::連續 3 次實測中斷（結束碼 $rc），先停止；稍後重跑即可"; exit 1; fi
   if [ "$rc" -eq 75 ]; then

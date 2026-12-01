@@ -17,7 +17,7 @@ concurrency:
 jobs:
   android:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 110 # 12/1：實測遇到網路問題會等 10 分鐘重跑（最多 3 次）
     defaults:
       run:
         working-directory: stock-app
@@ -25,13 +25,13 @@ jobs:
       - uses: actions/checkout@v4
 
       # 先確認測試主機連得到證交所：連不到時 App 第一次開啟會卡在下載，跑完整個打包＋模擬器（約 12 分鐘）才失敗。
-      # 這裡最多等 4 分鐘（證交所常是暫時擋），還是連不到就直接停，省下打包與模擬器的時間。
+      # 這裡最多等約 15 分鐘（證交所常是暫時擋；12/1 使用者選「網路失敗自動重試」，從 4 分鐘拉長），還是連不到就直接停，省下打包與模擬器的時間。
       - name: 檢查證交所連線
         run: |
-          for i in 1 2 3 4 5 6 7 8; do
+          for i in $(seq 1 15); do
             body=$(curl -s -m 20 -A "Mozilla/5.0" "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261016&selectType=ALLBUT0999&response=json" | head -c 200)
             case "$body" in *'"stat"'*) echo "證交所可連線（第 $i 次）"; exit 0;; esac
-            echo "第 $i 次連不到證交所，30 秒後重試"; sleep 30
+            echo "第 $i 次連不到證交所，60 秒後重試"; sleep 60
           done
           echo "::error::測試主機連不到證交所（www.twse.com.tw），台股資料無法下載，先停止測試；稍後重跑即可"
           exit 1
@@ -134,7 +134,7 @@ jobs:
           test -d "$ANDROID_HOME/system-images/android-34/google_apis/x86_64"
 
       - name: Android 模擬器實測（真實網路資料）
-        timeout-minutes: 27
+        timeout-minutes: 80 # 實測約 15～20 分鐘；網路問題最多重跑 3 次、每次間隔 10 分鐘
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # Claude AI 實測會花 API 額度（約 US$1.5/次），只有手動執行時才測；平常推送不花錢
@@ -148,7 +148,7 @@ jobs:
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei
           working-directory: stock-app
-          script: node tools/e2e-android.cjs android/app/build/outputs/apk/debug/app-debug.apk
+          script: bash tools/e2e-retry.sh android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: 發布 APK（手機直接下載）
         if: success() && github.event_name == 'push'

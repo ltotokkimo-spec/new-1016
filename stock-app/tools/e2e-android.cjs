@@ -887,6 +887,22 @@ function check(ok, name, detail = "") {
   await shot("05g2-ETF排行加碼幅度");
   await page.click('[data-testid="etfrank-sort-amount"]');
 
+  // 12/1 使用者選「測試拆成兩半」：前半（選股、族群、持股、ETF 排行…）測完，把 App 整個關掉重開再測後半（自組ETF 以後），
+  // 釋放模擬器記憶體（11/30～12/1 後半段打開個股頁時 WebView 常被系統關掉）。資料存在手機裡，重開後不用重新下載
+  {
+    log("前半測完，關掉 App 重開再測後半（釋放記憶體）");
+    await device.shell(`am force-stop ${PKG}`); await sleep(1500);
+    await device.shell(`am start -n ${PKG}/.MainActivity`); await sleep(5000);
+    for (let attempt = 1; ; attempt++) {
+      try { webview = await withTimeout(device.webView({ pkg: PKG }), 90_000, "重開後等待 WebView"); page = await withTimeout(webview.page(), 60_000, "重開後連接頁面"); break; }
+      catch (e) { if (attempt >= 3) throw e; log(`重開後連接失敗（第 ${attempt} 次）：${e.message}`); await device.shell(`am start -n ${PKG}/.MainActivity`); await sleep(5000); }
+    }
+    page.on("pageerror", (e) => errors.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error") errors.push(`${m.text()} @ ${m.location()?.url || "?"}`); });
+    page.on("response", (r) => { if (r.status() >= 400) log("HTTP", r.status(), r.url()); });
+    await page.waitForSelector("nav.tabs", { timeout: 60000 });
+    log("重開完成，繼續測後半");
+  }
   // 自組 ETF：手動記一筆台積電成交，檢查淨值與 0050 對照
   await page.click("nav.tabs button:nth-child(4)");
   // 預設是 Claude 虛擬操作：從 GitHub 下載 Claude 每天更新的虛擬組合
@@ -1358,6 +1374,7 @@ function check(ok, name, detail = "") {
   await page.evaluate(() => localStorage.removeItem("proPending"));
   // 把「送給 Claude 的提問」貼進回覆框：要立刻提醒、不能儲存
   await page.fill('[data-testid="pro-text"]', "今天是 2026/10/21。我要用新台幣 100,000 元做「自組 ETF」，會照你的建議真的下單。\n【持股】\n| 代號 | 名稱 |\n".padEnd(260, "字"));
+  await page.waitForFunction(() => /不是 Claude 的回覆/.test(document.querySelector('[data-testid="pro-err"]')?.innerText || ""), null, { timeout: 5000 }).catch(() => {}); // 12/1：模擬器慢時填完字提醒還沒畫出來
   const promptErr = await page.$eval('[data-testid="pro-err"]', (e) => e.innerText).catch(() => "");
   const saveOff = await page.$eval('[data-testid="pro-save"]', (b) => b.disabled).catch(() => false);
   check(/不是 Claude 的回覆/.test(promptErr) && saveOff, "貼上送給 Claude 的提問會立刻提醒、不能儲存", promptErr.slice(0, 60));
@@ -2090,7 +2107,13 @@ function check(ok, name, detail = "") {
   const jsErrors = errors.filter((e) => !/Failed to load resource|favicon|code: \w*Exception/.test(e));
   check(jsErrors.length === 0, "沒有 JavaScript 程式錯誤", jsErrors.join(" | "));
 })()
-  .catch((e) => { console.error("E2E 失敗：", e.message); fatal = String(e.stack || e.message).slice(0, 1500); process.exitCode = 1; })
+  .catch((e) => {
+    console.error("E2E 失敗：", e.message); fatal = String(e.stack || e.message).slice(0, 1500);
+    // 12/1 使用者選「網路失敗自動重試」：連不到證交所、第一次下載台股資料逾時（8 分鐘等不到清單）→ 結束碼 75，外層 tools/e2e-retry.sh 等 10 分鐘重跑
+    const net = /Timeout 480000ms exceeded|連不到證交所|ENOTFOUND|ERR_NAME_NOT_RESOLVED|NameResolution/.test(String(e.message)) || tailLog.slice(-6).some((l) => /連線測試 .*100% packet loss/.test(l));
+    if (net) log("判斷為網路問題（連不到證交所或下載逾時），交給外層等一下重試");
+    process.exitCode = net ? 75 : 1;
+  })
   .finally(() => dumpAndExit());
 
 dumpAndExit = () => {

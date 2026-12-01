@@ -189,6 +189,19 @@ jobs:
           working-directory: stock-app
           script: bash tools/e2e-retry.sh android/app/build/outputs/apk/debug/app-debug.apk
 
+      # 12/1 使用者：一台沒過時，先發布另一台測過的；沒過的那台之後單獨重跑（rerun-failed-jobs）
+      - name: 記錄這台已通過
+        if: success()
+        run: echo "第 ${{ matrix.part }} 台通過" > e2e-ok.txt
+
+      - name: 上傳通過記錄
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-ok-${{ matrix.part }}
+          path: stock-app/e2e-ok.txt
+          overwrite: true
+
       - name: 上傳警告清單
         if: always()
         uses: actions/upload-artifact@v4
@@ -199,7 +212,8 @@ jobs:
 
   publish:
     needs: [build, e2e]
-    if: success() && github.event_name == 'push'
+    # 12/1 使用者：打包成功、且至少一台實測通過就先發布（沒過的那台在發布說明註明，之後單獨重跑；重跑通過會再發布一次更新說明）
+    if: always() && needs.build.result == 'success' && needs.e2e.result != 'cancelled' && github.event_name == 'push'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -220,10 +234,32 @@ jobs:
           path: stock-app/warnings
         continue-on-error: true
 
+      - name: 下載通過記錄
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-ok-*
+          path: stock-app/e2e-ok
+        continue-on-error: true
+
       - name: 發布 APK（手機直接下載）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          # 兩台都沒過就不發布；只過一台就發布並註明哪一台還沒測過
+          PASSED=""; FAILED=""
+          for p in 1 2; do
+            if [ -f "e2e-ok/e2e-ok-$p/e2e-ok.txt" ]; then PASSED="$PASSED $p"; else FAILED="$FAILED $p"; fi
+          done
+          if [ -z "$PASSED" ]; then echo "::error::兩台實測都沒過，不發布"; exit 1; fi
+          PARTNAME() { [ "$1" = 1 ] && echo "第 1 台（選股～數據）" || echo "第 2 台（自組ETF 以後）"; }
+          if [ -z "$FAILED" ]; then
+            PARTIAL="兩台都通過，必過項目全部通過。"
+          else
+            NAMES=""
+            for p in $FAILED; do NAMES="$NAMES$(PARTNAME $p)、"; done
+            PARTIAL=$(printf '\n\n⚠️ %s實測還沒過，先發布另一台已測過的部分，沒過的稍後單獨重跑。' "${NAMES%、}")
+            echo "::warning::部分發布：${NAMES%、}沒過"
+          fi
           cp android/app/build/outputs/apk/release/app-release.apk stock-radar.apk
           # 參考項目沒過的清單（使用者 12/1 選 B：不擋發布，但要列出來）
           WARN=""
@@ -240,4 +276,4 @@ jobs:
           gh release delete radar-app-d43m21s655 --yes --cleanup-tag || true
           gh release create radar-app-d43m21s655 stock-radar.apk version.json \
             --title "金雷達（最新版）" --prerelease --target "${{ github.sha }}" \
-            --notes "用 Android 手機開這個頁面，點 stock-radar.apk 下載安裝。版本 1.0.${{ github.run_number }}，已在兩台 Android 模擬器上以真實資料測試，必過項目全部通過。${WARN}"
+            --notes "用 Android 手機開這個頁面，點 stock-radar.apk 下載安裝。版本 1.0.${{ github.run_number }}，已在 Android 模擬器上以真實資料測試，${PARTIAL}${WARN}"

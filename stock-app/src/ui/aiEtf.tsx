@@ -7,6 +7,7 @@ import {
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrHoldings } from "../engine/ocrHoldings";
+import { turnRealPlan } from "../engine/turnReal";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import type { Scored } from "../engine/score";
 import type { VirtualEtf } from "../engine/virtualEtf";
@@ -1796,6 +1797,59 @@ function DailyCompare({ v, liveNav, liveBench }: { v: VirtualEtf; liveNav?: numb
   );
 }
 
+/** 剛轉強實單試算（12/1 使用者）：自己輸入要投入的金額，按確定後照剛轉強重新算要買哪些、每檔多少錢、幾股（規則見 engine/turnReal.ts） */
+function TurnRealCalc({ v }: { v: VirtualEtf }) {
+  const saved = (() => { try { return Number(localStorage.getItem("turnRealCapital")) || 0; } catch { return 0; } })();
+  const [text, setText] = useState(saved ? String(saved) : "");
+  const [capital, setCapital] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  const [stamp, setStamp] = useState("");
+  const live = useStore((s) => s.live);
+  const newBuys = v.pending.filter((o) => o.side === "buy").map((o) => ({ code: o.code, name: o.name }));
+  const selling = new Set(v.pending.filter((o) => o.side === "sell").map((o) => o.code));
+  const held = positions(v.trades).filter((p) => p.shares > 0 && !selling.has(p.code)).map((p) => ({ code: p.code, name: p.name, entry: p.avgCost }));
+  const codes = [...new Set([...newBuys.map((b) => b.code), ...held.map((h) => h.code), "0050"])];
+  const px = (c: string) => { const q = live[c]; return q && q.date && v.asOf && q.date >= v.asOf && q.price > 0 ? q.price : v.last[c]?.close; };
+  const b40 = v.plan?.bench40;
+  const num = Number(text.replace(/[,\s]/g, ""));
+  const ok = Number.isFinite(num) && num >= 1000;
+  const apply = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    try {
+      setCapital(Math.round(num)); try { localStorage.setItem("turnRealCapital", String(Math.round(num))); } catch { /* 記不住沒關係 */ }
+      await Promise.all([refreshTurn(), refreshLive(codes, [], true)]);
+      setStamp(`已重新計算（${taipeiClock(Date.now())}）：用最新的剛轉強名單，價格用${codes.some((c) => { const q = getState().live[c]; return q && q.date && v.asOf && q.date >= v.asOf; }) ? "即時價" : "最近收盤價"}`);
+    } finally { setBusy(false); }
+  };
+  const plan = capital > 0 ? turnRealPlan({ capital, newBuys, held, price: px, weak: !!b40 && !b40.above }) : undefined;
+  return (
+    <div class="card stack" style={{ marginTop: "12px" }} data-testid="turnreal">
+      <b>照剛轉強下單試算</b>
+      <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>輸入要投入的金額按「確定」，照剛轉強重新算要買哪些、每檔多少錢、幾股（零股）。規則：每檔 9%、最多 10 檔；明天的新買進訊號優先，剛轉強已持有的只買離它買進價還不到 +5% 的（漲遠的不追、接近停損的不買）；0050 在 40 日線下時每檔只買一半；停損設自己的買進價 −8%。只是試算，不會記帳。</div>
+      <div class="row" style={{ gap: "8px" }}>
+        <label class="field" style={{ flex: 1, margin: 0 }}>要投入的金額（元）
+          <input inputMode="numeric" placeholder="例如 200000" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} data-testid="turnreal-input" /></label>
+        <button class="btn" style={{ alignSelf: "flex-end" }} disabled={!ok || busy} onClick={() => void apply()} data-testid="turnreal-ok">{busy ? "計算中…" : "確定"}</button>
+      </div>
+      {stamp && <div class="muted" style={{ fontSize: "12px" }} data-testid="turnreal-stamp">{stamp}</div>}
+      {b40 ? <div class={b40.above ? "muted" : "notice"} style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="turnreal-regime">{b40.above ? `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之上，每檔買足 9%。` : `大盤偏弱：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之下，每檔只買一半（4.5%），其餘留現金；站回 40 日線後再補足。`}</div>
+        : <div class="muted" style={{ fontSize: "12px" }}>大盤（0050 與 40 日線）資料要等今天傍晚雲端更新後才有，先照每檔 9% 算。</div>}
+      {plan && <>
+        <div class="num" style={{ fontSize: "13.5px" }} data-testid="turnreal-sum">投入 <b>{fmtMoney(capital)}</b>・每檔約 <b>{fmtMoney(plan.perStock)}</b>・買 <b>{plan.items.length}</b> 檔共 <b>{plan.used.toLocaleString()}</b> 元（含手續費）・留現金 <b>{Math.round(plan.cash).toLocaleString()}</b> 元</div>
+        {plan.items.length ? <div style={{ fontSize: "13px" }}>
+          {plan.items.map((x) => <div class="row" style={{ justifyContent: "space-between", gap: "8px", padding: "6px 0", borderTop: "1px solid var(--line)", flexWrap: "nowrap" }} data-testid="turnreal-row">
+            <span style={{ flex: 1, minWidth: 0 }}><b>買</b> {x.name} <span class="muted num">{x.code}</span><br /><span class="muted" style={{ fontSize: "11.5px" }}>{x.note}・停損 {x.stop}</span></span>
+            <span class="num" style={{ textAlign: "right", whiteSpace: "nowrap" }}>{x.shares.toLocaleString()} 股 × {x.price}<br /><span class="muted" style={{ fontSize: "11.5px" }}>{x.amount.toLocaleString()} 元</span></span>
+          </div>)}
+        </div> : <div class="muted" style={{ fontSize: "13px" }} data-testid="turnreal-empty">目前沒有可以買的：剛轉強明天沒有新訊號，持有中的也都已經漲遠或接近停損。錢先放著，等有新訊號再按一次「確定」。</div>}
+        {plan.skipped.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="turnreal-skipped">不買：{plan.skipped.map((x) => `${x.name}（${x.why}）`).join("、")}</div>}
+        <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6 }}>買了之後照剛轉強的規則出場：跌破自己的買進價 8% 就賣；剛轉強賣出的（滿 20 天後跌破 20 日線）也跟著賣。實際成交記在「我的實單」。不是投資建議。</div>
+      </>}
+    </div>
+  );
+}
+
 /** 剛轉強三組條件比較（11/30 使用者：把條件表放進剛轉強分頁）：共同的買進訊號、三組不同的地方、回測與 10/23 起實際報酬（數字從各組資料檔與雲端回測讀，不寫死） */
 function TurnRules({ current }: { current: string }) {
   const turnG = useStore((s) => s.turn), plusG = useStore((s) => s.turnPlus), v2G = useStore((s) => s.turnV2), steady = useStore((s) => s.steady);
@@ -1981,6 +2035,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
       </div>
 
       {!isWatch && <CashGauge fx={{ etf: v as unknown as AiEtf, price: px, tid: "virtual" }} plan={v.cashPlan} nav={val.nav} marketValue={val.marketValue} pendingNet={v.pending.reduce((t, o) => t + (o.side === "buy" ? 1 : -1) * o.shares * (o.limit ?? px(o.code) ?? 0), 0)} />}
+      {isTurn && <TurnRealCalc v={v} />}
       {(isTurn || isTurnPlus || isTurnV2) && <TurnRules current={kind} />}
       {isWatch && <CashReserve v={v} nav={val.nav} marketValue={val.marketValue} kind={kind} price={px} />}
       <DailyCompare v={v} liveNav={intraday ? val.nav : undefined} liveBench={intraday ? val.bench : undefined} />

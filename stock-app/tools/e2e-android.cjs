@@ -972,6 +972,14 @@ function check(ok, name, detail = "") {
   const turnTxt = await page.waitForFunction(() => { const t = document.querySelector('[data-testid="virtual-view"]')?.innerText || ""; return /剛轉強觀察組合/.test(t) && /虛擬資金 50\.0 萬/.test(t) ? t.replace(/\s+/g, " ") : null; }, null, { timeout: 60000 }).then((h) => h.jsonValue()).catch(async () => (await page.$eval('[data-testid="aietf"], body', (e) => e.innerText.replace(/\s+/g, " "))).slice(0, 300));
   log("剛轉強觀察組合", String(turnTxt).slice(0, 260));
   check(/剛轉強觀察組合/.test(turnTxt) && /虛擬資金 50\.0 萬/.test(turnTxt) && /滿 20 個交易日後/.test(turnTxt), "剛轉強觀察組合顯示（虛擬 50 萬、出場規則說明）", String(turnTxt).slice(0, 200));
+  { // 12/1 使用者：剛轉強分頁「照剛轉強下單試算」：輸入金額按確定，算出要買的股票、股數與金額（加總不超過投入金額）
+    await page.fill('[data-testid="turnreal-input"]', "200000");
+    await page.click('[data-testid="turnreal-ok"]');
+    await page.waitForSelector('[data-testid="turnreal-sum"]', { timeout: 30000 }).catch(() => {});
+    const tr = await page.evaluate(() => ({ sum: document.querySelector('[data-testid="turnreal-sum"]')?.innerText.replace(/\s+/g, " ") || "", rows: [...document.querySelectorAll('[data-testid="turnreal-row"]')].map((e) => e.innerText.replace(/\s+/g, " ")), empty: !!document.querySelector('[data-testid="turnreal-empty"]') }));
+    const used = Number((/共 ([\d,]+) 元/.exec(tr.sum) || [])[1]?.replace(/,/g, ""));
+    check(/投入 20\.0 萬/.test(tr.sum) && Number.isFinite(used) && used <= 200000 && (tr.rows.length > 0 ? tr.rows.every((r) => /買 .+ [\d,]+ 股 × [\d.]+ [\d,]+ 元/.test(r)) : tr.empty), "剛轉強下單試算：輸入金額按確定後列出要買的股票、股數與金額，不超過投入金額", JSON.stringify(tr).slice(0, 300));
+  }
   { // 11/30 使用者：剛轉強分頁放三組條件比較表（點標題展開），欄位不能超出畫面寬度
     await page.evaluate(() => { const d = document.querySelector('[data-testid="turn-rules"]'); if (d) d.open = true; });
     await sleep(400);

@@ -6,7 +6,7 @@ import type { BtDay } from "./backtest";
 import { DUALPLUS, buyCodesAt, aiTargets, aPicks, buildCtx, DUAL, GROWTH, growthPicks, type GrowthPick, LEAD, leadTargets, MOM, momPicker, FII, fiiTargets, BIG, bigTargets, REAL, REAL_KEEP, realTargets, regimeStep, STEADY, TURN2, TURNV2, turnPicker, wideTargets } from "./steady";
 import type { RevTable } from "./revHist";
 import type { DualVeto } from "./virtualEtf";
-import { addNote, newVirtual, type PendingOrder, type VirtualEtf } from "./virtualEtf";
+import { addNote, newVirtual, type PendingOrder, type SchedulePlan, type VirtualEtf } from "./virtualEtf";
 import { isCommonStock, type Company } from "../data/tw";
 
 export const WATCH = {
@@ -295,7 +295,14 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
   const nextStock = lastDayTarget ? [...lastDayTarget.values()].reduce((a, b) => a + b, 0) : undefined; // 明天調整完的股票目標比重（其餘是現金）
   const lastVetoes = (plus || turnPlus) && v.asOf ? [...vetoAt(v.asOf).values()].map((x) => ({ ...x, name: x.name ?? name(x.code, c.N - 1) })) : undefined;
   if (mom) v = { ...v, stops: { ...stops } };
-  return { ...v, pending, ...(lastVetoes ? { vetoes: lastVetoes } : {}), ...(curGroups ? { groups: curGroups } : {}), ...(curTarget ? { targets: Object.fromEntries([...curTarget].map(([k, w]) => [k, Math.round(w * 1e6) / 1e6])), targetsDate: curTargetDate } : {}), plan: { every, lastDecision, nextStock, ...(dual ? { growthEvery: GROWTH.every, lastGrowth } : {}), band: wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade } };
+  // 剛轉強系列：最後一個資料日 0050 收盤（未還原）與 40 日線（用還原價的比例換回收盤價刻度），給 App 的剛轉強實單試算判斷大盤強弱
+  let bench40: SchedulePlan["bench40"];
+  if (turn) {
+    const m = c.series.get(BENCH), j = c.N - 1, raw = close(BENCH, j);
+    if (m && raw) { const at = (k: number) => m.adj[k - m.start]; let t = 0, n = 0; for (let k = j - 39; k <= j; k++) { const x = at(k); if (x > 0) { t += x; n++; } }
+      const a = at(j); if (n === 40 && a > 0) { const ma = r2((t / 40) * (raw / a)); bench40 = { date: c.dates[j], close: raw, ma, above: raw >= ma }; } }
+  }
+  return { ...v, pending, ...(lastVetoes ? { vetoes: lastVetoes } : {}), ...(curGroups ? { groups: curGroups } : {}), ...(curTarget ? { targets: Object.fromEntries([...curTarget].map(([k, w]) => [k, Math.round(w * 1e6) / 1e6])), targetsDate: curTargetDate } : {}), plan: { every, lastDecision, nextStock, ...(bench40 ? { bench40 } : {}), ...(dual ? { growthEvery: GROWTH.every, lastGrowth } : {}), band: wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade } };
 }
 
 /** 共識股用：某組在某天收盤後的持股（該天以前所有成交累計，股數 > 0） */

@@ -1,7 +1,7 @@
 #!/bin/bash
 # 模擬器實測，自動重試（使用者 12/1 選「網路失敗自動重試」，之後又選 B＋C）：
 # - 結束碼 75：連不到證交所或第一次下載逾時 → 清掉 App 資料、等 10 分鐘再從頭跑
-# - 結束碼 76：模擬手機的畫面被關掉／整台當掉 → 模擬手機不在了就重新開機；當在「雙引擎實單」就帶 E2E_SKIP_DUALREAL=1 略過那段再跑
+# - 結束碼 76：模擬手機的畫面被關掉／整台當掉 → 模擬手機不在了就重新開機、清掉 App 資料；當在「雙引擎實單」就帶 E2E_SKIP_DUALREAL=1 略過那段再跑
 # 最多跑 3 次。3 次都是 76（模擬手機一直當）→ 記警告、不擋發布（使用者選 B：模擬器偶發不擋）。
 # 其他失敗（必過項目沒過、程式錯誤）照常失敗。
 apk="$1"
@@ -12,7 +12,8 @@ reboot_emulator() {
   pkill -f "qemu-system" 2>/dev/null; sleep 3
   nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test $EMU_OPTS > /tmp/emulator2.log 2>&1 &
   timeout 120 adb wait-for-device || return 1
-  for i in $(seq 1 150); do
+  local k
+  for k in $(seq 1 150); do
     [ "$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ] && break; sleep 2
   done
   adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0
@@ -38,8 +39,10 @@ for i in 1 2 3; do
     if [ "$(cat e2e-crash-section.txt 2>/dev/null)" = "dualreal" ]; then export E2E_SKIP_DUALREAL=1; echo "::warning::當在「雙引擎實單」，下次略過這段"; fi
     rm -f e2e-crash-section.txt
     if ! adb get-state > /dev/null 2>&1; then reboot_emulator || { echo "::error::模擬手機重新開機失敗"; exit 1; }; fi
-    echo "::warning::第 $i 次實測時模擬手機畫面被關掉，20 秒後重跑（不清資料）"
+    # 12/1：不清資料重跑時免責聲明已按過、上一次記的成交還在，檢查會對不上 → 一律清掉 App 資料從頭跑（多約 2 分鐘下載）
+    echo "::warning::第 $i 次實測時模擬手機畫面被關掉，清掉 App 資料、20 秒後重跑"
     adb shell am force-stop "$PKG" > /dev/null 2>&1 || true
+    adb shell pm clear "$PKG" > /dev/null 2>&1 || true
     sleep 20
   fi
 done

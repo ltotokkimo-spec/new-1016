@@ -889,8 +889,9 @@ function check(ok, name, detail = "") {
 
   // 12/1 使用者選「測試拆成兩半」：前半（選股、族群、持股、ETF 排行…）測完，把 App 整個關掉重開再測後半（自組ETF 以後），
   // 釋放模擬器記憶體（11/30～12/1 後半段打開個股頁時 WebView 常被系統關掉）。資料存在手機裡，重開後不用重新下載
-  {
-    log("前半測完，關掉 App 重開再測後半（釋放記憶體）");
+  // 12/1 第二次實測：後半跑到「雙引擎實單」（約第 570 秒）WebView 又被系統關掉 → 重開寫成共用的 restartApp，後半中間再重開一次
+  const restartApp = async (why) => {
+    log(`${why}：關掉 App 重開（釋放記憶體）`);
     await device.shell(`am force-stop ${PKG}`); await sleep(1500);
     await device.shell(`am start -n ${PKG}/.MainActivity`); await sleep(5000);
     for (let attempt = 1; ; attempt++) {
@@ -901,8 +902,9 @@ function check(ok, name, detail = "") {
     page.on("console", (m) => { if (m.type() === "error") errors.push(`${m.text()} @ ${m.location()?.url || "?"}`); });
     page.on("response", (r) => { if (r.status() >= 400) log("HTTP", r.status(), r.url()); });
     await page.waitForSelector("nav.tabs", { timeout: 60000 });
-    log("重開完成，繼續測後半");
-  }
+    log("重開完成，繼續測");
+  };
+  await restartApp("前半測完");
   // 自組 ETF：手動記一筆台積電成交，檢查淨值與 0050 對照
   await page.click("nav.tabs button:nth-child(4)");
   // 預設是 Claude 虛擬操作：從 GitHub 下載 Claude 每天更新的虛擬組合
@@ -1070,6 +1072,10 @@ function check(ok, name, detail = "") {
   log("雙引擎＋分類標籤", JSON.stringify({ tags: tags.slice(0, 12), pendN }));
   if (tags.length) check(tags.length === pendN && tags.every((t) => /^(成長型|低波動型|成長＋低波動|已不在名單)$/.test(t)) && tags.some((t) => t === "成長型") && tags.some((t) => t === "低波動型"), "雙引擎＋委託清單每一檔標成長型／低波動型", JSON.stringify(tags.slice(0, 12)));
   // 雙引擎實單（11/15）：本金 50 萬、和我的實單分開記帳；有目標配置就列出要下的單（或今天不用下單），雲端還沒算出目標時說明原因
+  // 12/1：這裡之前 WebView 被系統關掉過，先重開 App 釋放記憶體再測
+  await restartApp("自組ETF 前段測完");
+  await page.click("nav.tabs button:nth-child(4)");
+  await page.waitForSelector('[data-testid="mode-dualreal"]', { timeout: 30000 });
   await page.click('[data-testid="mode-dualreal"]');
   if (!(await page.waitForSelector('[data-testid="dualreal-summary"]', { timeout: 10000 }).catch(() => null))) { // 模擬器偶爾吃掉點擊：直接觸發再等
     await page.evaluate(() => { const b = document.querySelector('[data-testid="mode-dualreal"]'); b?.scrollIntoView({ block: "center" }); b?.click(); });
@@ -2112,7 +2118,10 @@ function check(ok, name, detail = "") {
     // 12/1 使用者選「網路失敗自動重試」：連不到證交所、第一次下載台股資料逾時（8 分鐘等不到清單）→ 結束碼 75，外層 tools/e2e-retry.sh 等 10 分鐘重跑
     const net = /Timeout 480000ms exceeded|連不到證交所|ENOTFOUND|ERR_NAME_NOT_RESOLVED|NameResolution/.test(String(e.message)) || tailLog.slice(-6).some((l) => /連線測試 .*100% packet loss/.test(l));
     if (net) log("判斷為網路問題（連不到證交所或下載逾時），交給外層等一下重試");
-    process.exitCode = net ? 75 : 1;
+    // 12/1：模擬器的 WebView 被系統關掉（頁面中斷）→ 結束碼 76，外層不清資料、馬上重跑一次
+    const crash = !net && /Target page, context or browser has been closed|Target closed|WebView 一直中斷|App 畫面一直中斷|disconnected/i.test(String(e.message));
+    if (crash) log("判斷為模擬器 WebView 被關掉，交給外層馬上重跑");
+    process.exitCode = net ? 75 : crash ? 76 : 1;
   })
   .finally(() => dumpAndExit());
 

@@ -1434,7 +1434,8 @@ function check(ok, name, detail = "") {
   await page.click('[data-testid="flow-row"] button');
   await page.waitForFunction(() => !document.querySelector('[data-testid="flow-row"]'), null, { timeout: 5000 });
   await device.shell("input keyevent 111"); // 測試工具已經替我們按了「確定」，但手機上的確認視窗還留著，會蓋住後面所有截圖：按 ESC 關掉
-  const rw = await page.$eval('[data-testid="real-water"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+  // 12/1 深夜：這裡之前「讀不到」一律當成空字串→畫面其實已被系統關掉也算檢查沒過（算程式錯、擋發布）；畫面中斷要丟出當機錯誤，讓外層重跑並當模擬器問題
+  const rw = await page.$eval('[data-testid="real-water"]', (e) => e.innerText.replace(/\s+/g, " ")).catch((e) => { if (/closed|Target|disconnected|Device is closed/i.test(String(e?.message ?? e))) throw new Error("Target page, context or browser has been closed（我的實單水位讀取時畫面中斷）"); return ""; });
   check(/資金水位/.test(rw) && /投入/.test(rw) && /成本 .+ ＋ 損益 .+ ＋ 現金 .+ ＝ 目前總值/.test(rw) && /現金/.test(rw) && /改現金/.test(rw) && /保留/.test(rw), "我的實單有資金水位橫條（投入、股票成本與市值、現金、改現金／再投入／保留現金）", rw.slice(0, 200));
   const al = await page.evaluate(async () => { try { return await window.__srAlertStatus?.(); } catch (e) { return { err: String(e) }; } });
   log("持股警示推播", JSON.stringify(al));

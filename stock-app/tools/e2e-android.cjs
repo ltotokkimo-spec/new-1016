@@ -1583,6 +1583,16 @@ function check(ok, name, detail = "") {
   const reconNums = recon.rows.map((t) => Number((/([+-]?[\d,]+) 元$/.exec(t) || [])[1]?.replace(/,/g, "")));
   const reconTotal = Number((/合計 ([+-]?[\d,]+) 元/.exec(recon.total) || [])[1]?.replace(/,/g, ""));
   check(recon.rows.length > 0 && reconNums.every(Number.isFinite) && Math.abs(reconNums.reduce((a, x) => a + x, 0) - reconTotal) <= recon.rows.length, "累計損益對帳：每一檔的累計損益加起來等於合計（允許四捨五入誤差）", JSON.stringify(recon).slice(0, 300));
+  { // 12/1 使用者選範本 A：「只看賠的」只列虧損、由賠最多排到最少、合計只算虧損；切回「全部」恢復
+    await page.click('[data-testid="pnl-recon-loss"]');
+    await sleep(300);
+    const lr = await page.evaluate(() => ({ total: document.querySelector('[data-testid="pnl-recon-total"]')?.innerText.replace(/\s+/g, " ") || "", rows: [...document.querySelectorAll('[data-testid="pnl-recon-row"]')].map((e) => e.innerText.replace(/\s+/g, " ")), ex: document.querySelector('[data-testid="pnl-recon-excluded"]')?.innerText || "" }));
+    const ln = lr.rows.map((t) => Number((/([+-]?[\d,]+) 元$/.exec(t) || [])[1]?.replace(/,/g, "")));
+    const lt = Number((/虧損合計 ([+-]?[\d,]+) 元/.exec(lr.total) || [])[1]?.replace(/,/g, ""));
+    check(ln.every((x) => x < 0) && ln.every((x, i) => !i || x >= ln[i - 1]) && (ln.length === 0 || Math.abs(ln.reduce((a, x) => a + x, 0) - lt) <= ln.length) && /檔虧損合計/.test(lr.total), "累計損益對帳「只看賠的」：只列虧損、由賠最多排起、合計只算虧損", JSON.stringify(lr).slice(0, 300));
+    await page.click('[data-testid="pnl-recon-all"]');
+    await sleep(300);
+  }
   // 買進成本（台幣）÷（股數 × 美元均價）＝匯率，要在合理範圍，畫面不顯示匯率
   const usCv = await page.evaluate(() => { const it = [...document.querySelectorAll(".list .item")].find((e) => /AAPL/.test(e.innerText)); return it?.querySelector('[data-testid="cost-value"]')?.innerText.replace(/\s+/g, " ") || ""; });
   const usCost = Number((/買進成本 NT\$([\d,]+)/.exec(usCv) || [])[1]?.replace(/,/g, ""));

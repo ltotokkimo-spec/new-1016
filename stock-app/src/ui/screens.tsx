@@ -1024,13 +1024,19 @@ function HoldingsProReview({ views, label }: { views: any[]; label: string }) {
   );
 }
 
-/** 累計損益對帳（11/11）：把每一檔的累計損益（美股換成台幣）列出來加總，和上面卡片、統計頁的數字對得上 */
+/** 累計損益對帳（11/11）：把每一檔的累計損益（美股換成台幣）列出來加總，和上面卡片、統計頁的數字對得上
+ *  12/1 使用者選範本 A：加「全部／只看賠的」切換；只看賠的時只列虧損的持股、由賠最多排到最少，合計只算虧損，下面註明不含賺的（切換狀態記在手機） */
 function PnlRecon({ views, fx }: { views: any[]; fx?: number }) {
   const [open, setOpen] = useState(false);
+  const [lossOnly, setLossOnlyRaw] = useState(() => { try { return localStorage.getItem("pnlLossOnly") === "1"; } catch { return false; } });
+  const setLossOnly = (on: boolean) => { setLossOnlyRaw(on); if (on) setOpen(true); try { localStorage.setItem("pnlLossOnly", on ? "1" : "0"); } catch { /* 記不住沒關係 */ } };
   const toTwd = (v: any) => (v.market === "US" ? (fx ? v.pnl * fx : NaN) : v.pnl);
   const rows = views.map((v) => ({ v, x: Number.isFinite(v.price) ? toTwd(v) : NaN }));
   const ok = rows.filter((r) => Number.isFinite(r.x)), skipped = rows.filter((r) => !Number.isFinite(r.x));
   const sum = ok.reduce((a, r) => a + r.x, 0);
+  const losers = ok.filter((r) => r.x < 0).sort((a, b) => a.x - b.x), others = ok.filter((r) => !(r.x < 0));
+  const lossSum = losers.reduce((a, r) => a + r.x, 0);
+  const list = lossOnly ? losers : ok, shown = lossOnly ? lossSum : sum;
   const sg = (x: number) => `${x > 0 ? "+" : x < 0 ? "-" : ""}${Math.abs(Math.round(x)).toLocaleString("zh-TW")}`;
   return (
     <div class="card" style={{ marginTop: "12px" }} data-testid="pnl-recon">
@@ -1038,10 +1044,16 @@ function PnlRecon({ views, fx }: { views: any[]; fx?: number }) {
         <b>累計損益對帳</b>
         <button class="btn secondary mini" onClick={() => setOpen(!open)} data-testid="pnl-recon-toggle">{open ? "收合" : "看每一檔加總"}</button>
       </div>
-      <div class={`num ${cls(sum)}`} style={{ fontSize: "14px", marginTop: "4px" }} data-testid="pnl-recon-total">{ok.length} 檔合計 {sg(sum)} 元（台幣；美股已換成台幣）</div>
+      <div class="seg" role="tablist" style={{ marginTop: "8px", alignSelf: "flex-start" }} data-testid="pnl-recon-mode">
+        <button role="tab" aria-pressed={!lossOnly} onClick={() => setLossOnly(false)} data-testid="pnl-recon-all">全部</button>
+        <button role="tab" aria-pressed={lossOnly} onClick={() => setLossOnly(true)} data-testid="pnl-recon-loss">只看賠的</button>
+      </div>
+      <div class={`num ${cls(shown)}`} style={{ fontSize: "14px", marginTop: "6px" }} data-testid="pnl-recon-total">{lossOnly ? `${losers.length} 檔虧損合計 ${sg(lossSum)} 元（台幣；美股已換成台幣）` : `${ok.length} 檔合計 ${sg(sum)} 元（台幣；美股已換成台幣）`}</div>
       {open && <div class="stack" style={{ gap: "4px", marginTop: "8px" }}>
-        {ok.map((r) => <div class="row" style={{ justifyContent: "space-between", fontSize: "13.5px" }} data-testid="pnl-recon-row"><span>{r.v.name} <span class="muted num">{r.v.code}</span></span><span class={`num ${cls(r.x)}`}>{sg(r.x)} 元</span></div>)}
-        <div class="row" style={{ justifyContent: "space-between", fontSize: "13.5px", borderTop: "1px solid var(--line)", paddingTop: "4px", fontWeight: 600 }}><span>合計</span><span class={`num ${cls(sum)}`}>{sg(sum)} 元</span></div>
+        {lossOnly && !losers.length && <div class="muted" style={{ fontSize: "13px" }}>目前沒有賠錢的持股。</div>}
+        {list.map((r) => <div class="row" style={{ justifyContent: "space-between", fontSize: "13.5px" }} data-testid="pnl-recon-row"><span>{r.v.name} <span class="muted num">{r.v.code}</span></span><span class={`num ${cls(r.x)}`}>{sg(r.x)} 元</span></div>)}
+        <div class="row" style={{ justifyContent: "space-between", fontSize: "13.5px", borderTop: "1px solid var(--line)", paddingTop: "4px", fontWeight: 600 }}><span>{lossOnly ? "虧損合計" : "合計"}</span><span class={`num ${cls(shown)}`}>{sg(shown)} 元</span></div>
+        {lossOnly && others.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="pnl-recon-excluded">不含賺錢（或打平）的 {others.length} 檔（{others.map((r) => `${r.v.name} ${sg(r.x)}`).join("、")}）；全部合計 {sg(sum)} 元。</div>}
         {skipped.length > 0 && <div class="muted" style={{ fontSize: "12px" }}>沒有算進去（還沒有現價{fx ? "" : "或匯率"}）：{skipped.map((r) => r.v.name).join("、")}</div>}
       </div>}
     </div>

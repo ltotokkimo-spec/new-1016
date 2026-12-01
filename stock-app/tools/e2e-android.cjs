@@ -20,7 +20,7 @@ let dumpAndExit = null;
 setTimeout(() => { log("整體測試超過 23 分鐘，停止並輸出目前結果"); process.exitCode = 1; dumpAndExit?.(); }, 23 * 60_000).unref();
 
 // 12/1 使用者選 B＋C：
-// C：測試拆成兩台模擬手機（E2E_PART=1 測前半：選股、個股、ETF、族群、數據…；E2E_PART=2 測後半：自組ETF 以後），每台只開一半的時間。
+// C：測試拆成三台模擬手機（E2E_PART=1 前半：選股、個股、ETF、族群、數據…；2：自組ETF 前段（Claude 虛擬～雙引擎＋觀察組合）；3：雙引擎實單以後（實單、總評比、持股、工具、美股、更新）），12/1 晚使用者要求把後半再拆兩台。
 // B：檢查分「必過」與「參考」：會受證交所連線、模擬手機漏點擊或時間差影響的項目（名稱符合 SOFT）沒過只記警告、照樣發布；
 //    其他（App 打得開、畫面與計算、沒有程式錯誤…）沒過就不發布。
 const PART = process.env.E2E_PART || "all";
@@ -116,8 +116,9 @@ function check(ok, name, detail = "") {
     throw e;
   } finally { clearInterval(watch); }
   log("台股資料載入完成", JSON.stringify(await page.evaluate(() => window.__srTimings)));
-  if (PART === "2") log("第二台模擬手機：略過前半，直接測自組ETF 以後");
-  if (PART !== "2") { // ===== 前半開始（第二台略過）=====
+  if (PART === "2") log("第二台模擬手機：略過前半，直接測自組ETF 前段（觀察組合）");
+  if (PART === "3") log("第三台模擬手機：略過前半與自組ETF 前段，直接測雙引擎實單以後");
+  if (PART !== "2" && PART !== "3") { // ===== 前半開始（第二台略過）=====
   await sleep(800);
   const tw = await page.evaluate(() => ({
     asof: document.querySelector(".asof")?.textContent,
@@ -930,7 +931,8 @@ function check(ok, name, detail = "") {
     log("第一台模擬手機：前半測完");
     return;
   }
-  if (PART !== "2") await restartApp("前半測完");
+  if (PART === "all") await restartApp("前半測完");
+  if (PART !== "3") { // ===== 自組ETF 前段（第 2 台；12/1 晚使用者要求把後半再拆成兩台）=====
   // 自組 ETF：手動記一筆台積電成交，檢查淨值與 0050 對照
   await page.click("nav.tabs button:nth-child(4)");
   // 預設是 Claude 虛擬操作：從 GitHub 下載 Claude 每天更新的虛擬組合
@@ -1105,6 +1107,13 @@ function check(ok, name, detail = "") {
   const pendN = await page.$$eval('[data-testid="virtual-pending"] .up, [data-testid="virtual-pending"] .down', (x) => x.length).catch(() => 0);
   log("雙引擎＋分類標籤", JSON.stringify({ tags: tags.slice(0, 12), pendN }));
   if (tags.length) check(tags.length === pendN && tags.every((t) => /^(成長型|低波動型|成長＋低波動|已不在名單)$/.test(t)) && tags.some((t) => t === "成長型") && tags.some((t) => t === "低波動型"), "雙引擎＋委託清單每一檔標成長型／低波動型", JSON.stringify(tags.slice(0, 12)));
+  if (PART === "2") {
+    const jsErr2 = errors.filter((e) => !/Failed to load resource|favicon|code: \w*Exception/.test(e));
+    check(jsErr2.length === 0, "沒有 JavaScript 程式錯誤", jsErr2.join(" | "));
+    log("第二台模擬手機：自組ETF 前段測完");
+    return;
+  }
+  } // ===== 自組ETF 前段結束 =====
   // 12/1：最近 3 次都在打開「雙引擎實單」約 1 分鐘後整台模擬手機當掉（使用者手機沒有這個問題）。
   // 當掉時外層會重開模擬手機、帶 E2E_SKIP_DUALREAL=1 重跑，這一段改記警告、其他照測
   let drRecorded = false;

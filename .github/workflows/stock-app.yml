@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # 12/1 使用者選 B＋C：打包一次，再用兩台模擬手機各測一半（C），參考項目沒過只記警告、照樣發布（B）
+  # 12/1 使用者選 B＋C：打包一次，再用三台模擬手機分段測（C，12/1 晚由兩台改三台），參考項目沒過只記警告、照樣發布（B）
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -113,7 +113,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2] # 1＝前半（選股、個股、ETF、族群、數據…）；2＝後半（自組ETF、持股、設定、更新…）
+        part: [1, 2, 3] # 1＝前半（選股、個股、ETF、族群、數據…）；2＝自組ETF 前段（觀察組合）；3＝雙引擎實單以後（實單、持股、工具、美股、更新）——12/1 晚使用者要求後半再拆兩台
     name: 模擬手機實測（第 ${{ matrix.part }} 台）
     defaults:
       run:
@@ -202,6 +202,16 @@ jobs:
           path: stock-app/e2e-ok.txt
           overwrite: true
 
+      # 沒過的原因只是模擬器當機／連不到證交所（不是程式錯）才記下，發布時用來判斷能不能先發布其他台
+      - name: 上傳「只是模擬器問題」記錄
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-flaky-${{ matrix.part }}
+          path: stock-app/e2e-flaky.txt
+          if-no-files-found: ignore
+          overwrite: true
+
       - name: 上傳警告清單
         if: always()
         uses: actions/upload-artifact@v4
@@ -241,24 +251,34 @@ jobs:
           path: stock-app/e2e-ok
         continue-on-error: true
 
+      - name: 下載模擬器問題記錄
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-flaky-*
+          path: stock-app/e2e-flaky
+        continue-on-error: true
+
       - name: 發布 APK（手機直接下載）
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # 兩台都沒過就不發布；只過一台就發布並註明哪一台還沒測過
-          PASSED=""; FAILED=""
-          for p in 1 2; do
-            if [ -f "e2e-ok/e2e-ok-$p/e2e-ok.txt" ]; then PASSED="$PASSED $p"; else FAILED="$FAILED $p"; fi
+          # 12/1 晚使用者：測過的部分先發更新；沒過的那台若只是模擬器當機／連不到證交所，註明後之後單獨重跑；
+          # 若是必過項目真的沒過（程式問題）就這次不發布，先修。全部都沒過也不發布。
+          PASSED=""; FAILED=""; BUG=""
+          for p in 1 2 3; do
+            if [ -f "e2e-ok/e2e-ok-$p/e2e-ok.txt" ]; then PASSED="$PASSED $p"
+            else FAILED="$FAILED $p"; [ -f "e2e-flaky/e2e-flaky-$p/e2e-flaky.txt" ] || BUG="$BUG $p"; fi
           done
-          if [ -z "$PASSED" ]; then echo "::error::兩台實測都沒過，不發布"; exit 1; fi
-          PARTNAME() { [ "$1" = 1 ] && echo "第 1 台（選股～數據）" || echo "第 2 台（自組ETF 以後）"; }
+          if [ -z "$PASSED" ]; then echo "::error::三台實測都沒過，不發布"; exit 1; fi
+          if [ -n "$BUG" ]; then echo "::error::第$BUG 台有必過項目沒過（不是模擬器問題），這次不發布，先修"; exit 1; fi
+          PARTNAME() { case "$1" in 1) echo "第 1 台（選股～數據）";; 2) echo "第 2 台（自組ETF 觀察組合）";; *) echo "第 3 台（雙引擎實單～更新）";; esac; }
           if [ -z "$FAILED" ]; then
-            PARTIAL="兩台都通過，必過項目全部通過。"
+            PARTIAL="三台都通過，必過項目全部通過。"
           else
             NAMES=""
             for p in $FAILED; do NAMES="$NAMES$(PARTNAME $p)、"; done
-            PARTIAL=$(printf '\n\n⚠️ %s實測還沒過，先發布另一台已測過的部分，沒過的稍後單獨重跑。' "${NAMES%、}")
-            echo "::warning::部分發布：${NAMES%、}沒過"
+            PARTIAL=$(printf '\n\n⚠️ %s模擬手機當機或連不到證交所，還沒測完；其他台已測過先發布，沒測完的稍後單獨重跑。' "${NAMES%、}")
+            echo "::warning::部分發布：${NAMES%、}沒測完"
           fi
           cp android/app/build/outputs/apk/release/app-release.apk stock-radar.apk
           # 參考項目沒過的清單（使用者 12/1 選 B：不擋發布，但要列出來）

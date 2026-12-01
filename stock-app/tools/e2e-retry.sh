@@ -21,7 +21,7 @@ reboot_emulator() {
   adb shell input keyevent 82 > /dev/null 2>&1 || true
   sleep 10
 }
-rm -f e2e-crash-section.txt
+rm -f e2e-crash-section.txt e2e-flaky.txt
 for i in 1 2 3; do
   rm -f e2e-warnings.txt # 只留最後一次的警告
   node tools/e2e-android.cjs "$apk"
@@ -29,8 +29,8 @@ for i in 1 2 3; do
   echo "主機記憶體："; free -m || true
   if [ "$rc" -ne 75 ] && [ "$rc" -ne 76 ]; then exit "$rc"; fi
   if [ "$i" -eq 3 ]; then
-    if [ "$rc" -eq 76 ]; then echo "::error::模擬手機連續 3 次當掉，這一台後面的項目沒測到；另一台過就先發布，這台之後單獨重跑"; echo "第${E2E_PART}台：模擬手機連續當掉，部分項目沒測到" >> e2e-warnings.txt; exit 1; fi
-    echo "::error::連續 3 次連不到證交所（每次間隔 10 分鐘），先停止；稍後重跑即可"; exit 1
+    if [ "$rc" -eq 76 ]; then echo "::error::模擬手機連續 3 次當掉，這一台後面的項目沒測到；其他台過就先發布，這台之後單獨重跑"; echo "第${E2E_PART}台：模擬手機連續當掉，部分項目沒測到" >> e2e-warnings.txt; echo "模擬手機當掉" > e2e-flaky.txt; exit 1; fi
+    echo "::error::連續 3 次連不到證交所（每次間隔 10 分鐘），先停止；稍後重跑即可"; echo "連不到證交所" > e2e-flaky.txt; exit 1
   fi
   if [ "$rc" -eq 75 ]; then
     echo "::warning::第 $i 次實測遇到網路問題（連不到證交所或下載逾時），10 分鐘後清掉 App 資料重跑"

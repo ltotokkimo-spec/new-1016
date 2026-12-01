@@ -509,7 +509,13 @@ function check(ok, name, detail = "") {
       const compLoc = page.locator('[data-testid="etf-holdings"] [data-testid="hold-row"][data-open="1"]').first();
       const want = await compLoc.evaluate((e) => (e.querySelector(".name")?.innerText.match(/\b(\d{4,6}[A-Z]?)\b/) || [])[1] || "");
       await compLoc.click();
-      await page.waitForFunction((w) => (document.querySelector(".sheet[role=dialog]")?.getAttribute("aria-label") || "").includes(w), want, { timeout: 15000 }).catch(() => {});
+      const openedOk = () => page.waitForFunction((w) => (document.querySelector(".sheet[role=dialog]")?.getAttribute("aria-label") || "").includes(w), want, { timeout: 15000 }).then(() => true).catch(() => false);
+      // 12/1：模擬器偶爾吃掉點擊（畫面還停在 ETF）→ 直接觸發那一列的點擊再等一次
+      if (!(await openedOk())) {
+        log("成份股點擊沒反應，直接觸發再等一次");
+        await compLoc.evaluate((e) => { e.scrollIntoView({ block: "center" }); e.click(); }).catch(() => {});
+        await openedOk();
+      }
       const opened = await page.$eval(".sheet[role=dialog]", (e) => e.getAttribute("aria-label") || "").catch(() => "");
       await shot("02c2-ETF成份股個股頁");
       await page.click('button[aria-label="返回"]');

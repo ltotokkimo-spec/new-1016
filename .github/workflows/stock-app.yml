@@ -144,6 +144,11 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_6
+          # 12/1 使用者：模擬手機資源加大。GitHub 公開專案的機器有 4 核、16 GB；原本沒設定時模擬器只用約 2 GB 記憶體、2 核
+          cores: 4
+          ram-size: 6144M
+          heap-size: 1024M
+          disk-size: 8G
           disable-animations: true
           emulator-boot-timeout: 600
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei

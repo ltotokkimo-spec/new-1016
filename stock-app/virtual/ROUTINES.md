@@ -1,5 +1,8 @@
 # 排程總表與轉移程序（2026-11-19 盤點、11/25 更新；新對話接手時第一份要讀、要照做的）
 
+> **12/1 晚：對話「金雷達-1125」（`session_01JrEEmaPZT7sMSm276njmzN`）要換新對話。** 新對話照 §D 轉移，要停用的是：每日 `trig_01RJT1FieteRvuw8i22jQHQC`、每週 `trig_015gHFMUth4MzpFVHA92rzuk`、股市資訊 `trig_01B1qjmMCvx6qjBC6Qrr7Gm1`。**提示詞請用 `get_trigger` 讀這三個舊排程的現行原文整段複製**（12/1 每日排程加了「名稱要明確」那段、用 gh api 觸發回測、剛轉強＋否決；下面 §E 的副本可能比較舊）；股市資訊提示詞裡寫死的 `trig_01B1qj…` 要換成新 id。本對話留下的一次性提醒 `trig_01MpBQ51MHLyqYt5JUhS25tV`（查打包）綁舊對話，新對話建好自己的檢查後把它 `enabled:false`。貝爾威勒（`trig_01MHAM59HPmLsnWaH6vs6zaX`）不綁對話，不用動。
+
+
 > **11/25 已轉移（對話「接收金雷達」`session_01JrEEmaPZT7sMSm276njmzN`）**：新每日 `trig_01RJT1FieteRvuw8i22jQHQC`、新每週 `trig_015gHFMUth4MzpFVHA92rzuk`，皆啟用、綁新對話；舊的 `trig_01Vw5Wq5B5YnS863Ho2nx4ip`、`trig_011RBJFtAWwRWm5CtJHCpjpi`（綁 `session_01JrEEmaZvY5uHpZ3UCVJ3ip`）已停用。下次換對話要停用的是**新的這兩個**。下表的 id 已更新。
 
 > **11/25：本對話（…Ip，「金雷達工作交接-1117」）上下文已滿，使用者要換新對話。** 新對話照 §D 轉移：要停用的舊 id 現在是 **`trig_01Vw5Wq5B5YnS863Ho2nx4ip`（每日）與 `trig_011RBJFtAWwRWm5CtJHCpjpi`（每週）**（§D 第 3、4 點寫的 `trig_01N2F…`／`trig_011Nd…` 是 11/19 前的舊 id，已停用）。本對話留下的一次性提醒（send_later，名稱「檢查…打包」）都只是檢查 CI，可以不理或停用。

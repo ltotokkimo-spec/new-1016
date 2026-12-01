@@ -358,6 +358,7 @@ const setProStatus = (t: string) => { proStatusText = t ? `${new Date().toLocale
 const scrollToPro = () => setTimeout(() => (document.querySelector('[data-testid="pro-loaded"], [data-testid="pro-found"]') as HTMLElement | null)?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
 let proSettled = false; // 這次回到前景是否已讀到剪貼簿內容
 let proChecking = false; // 正在等焦點／讀剪貼簿：不要同時跑兩次
+let proLastLoad: { sig: string; at: number; status: string } | undefined; // 最近一次載入的回覆（12/1：避免同一份回覆的後續讀取蓋掉「已自動載入」）
 let proRecheck = false; // 正在讀時又回到前景：讀完再讀一次
 let proLoading = false; // 回到前景會同時觸發 focus 和 visibilitychange：避免同一份回覆載入兩次
 
@@ -378,7 +379,9 @@ function ProResume() {
       setMsg(truncated
         ? "⚠ 已載入，但這段回覆不完整（複製時被截斷，或 Claude 沒寫完），只讀得到前面的部分。建議回 Claude App 按回覆下方的「複製」重新複製整段，再貼一次。"
         : `${auto ? "已自動載入" : "已載入"} Claude 的建議（${items ? `${items} 筆買賣` : "維持不變"}），往下看整理好的結果${items ? "與填成交表單" : ""}。`);
-      setProStatus(`${auto ? "已自動載入" : "已載入"} Claude 的回覆（${items ? `${items} 筆買賣` : "維持不變"}），已捲到頁面最上面的整理結果。`);
+      const st = `${auto ? "已自動載入" : "已載入"} Claude 的回覆（${items ? `${items} 筆買賣` : "維持不變"}），已捲到頁面最上面的整理結果。`;
+      setProStatus(st);
+      proLastLoad = { sig: replySig(text), at: Date.now(), status: st };
       scrollToPro(); // 提示與整理結果在頁面最上面，按鈕在很下面：載入後自動捲上去
     } finally { proLoading = false; setBusy(false); }
   };
@@ -398,7 +401,8 @@ function ProResume() {
         const t = text.trim();
         setProStatus(!t ? "剪貼簿是空的。請在 Claude 按回覆下方的「複製」再切回來。"
           : isOwnPrompt(t) || t.slice(0, 80).includes("我要用新台幣") ? "剪貼簿裡還是金雷達的提問。請在 Claude 按「回覆」下方的「複製」（不是複製提問）再切回來。"
-          : proSeen.get().includes(replySig(t)) ? "剪貼簿裡是已經載入過的那份回覆，沒有重複載入。"
+          // 12/1：回到前景會連續觸發好幾次讀取（visibility、focus、原生 resume），第一次載入後，後面幾次讀到同一份回覆會把「已自動載入」蓋成這句；剛載入 2 分鐘內就維持原本的載入結果
+          : proSeen.get().includes(replySig(t)) ? (proLastLoad && proLastLoad.sig === replySig(t) && Date.now() - proLastLoad.at < 120_000 ? proLastLoad.status : "剪貼簿裡是已經載入過的那份回覆，沒有重複載入。")
           : `剪貼簿有 ${t.length} 個字，但不像 Claude 的建議回覆（找不到最後的 JSON 買賣清單）。可以貼到下面的輸入框手動儲存。`);
       }
     } catch (e) { setProStatus(`讀不到剪貼簿（${String((e as Error)?.message ?? e).slice(0, 60)}）。請用下面的輸入框手動貼上。`); }

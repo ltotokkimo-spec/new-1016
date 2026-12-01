@@ -1275,8 +1275,16 @@ function check(ok, name, detail = "") {
       log(`我的實單畫面中斷（第 ${i} 次），重新連接`);
       if (i > 1) await sleep(3000);
       if (!(await alive())) {
+        // 12/1：在我的實單點開個股頁再關掉後，模擬器的 WebView 畫面程序會掛掉；重新連上拿到的常是同一個已經死掉的頁面（之後每 3 秒失敗一次直到放棄）。
+        // 第 2 次起：重新連上後還是探活失敗，就把 App 整個關掉重開（資料存在手機裡，重開後還在），再連一次
         try { webview = await withTimeout(device.webView({ pkg: PKG }), 90_000, "重新等待 WebView"); page = await withTimeout(webview.page(), 60_000, "重新連接頁面"); }
         catch { await device.shell(`am start -n ${PKG}/.MainActivity`); await sleep(5000); continue; }
+        if (i > 1 && !(await alive())) {
+          log("重新連上的頁面還是沒有回應，關掉 App 重開");
+          await device.shell(`am force-stop ${PKG}`); await sleep(1500);
+          await device.shell(`am start -n ${PKG}/.MainActivity`); await sleep(8000);
+          try { webview = await withTimeout(device.webView({ pkg: PKG }), 90_000, "重開後等待 WebView"); page = await withTimeout(webview.page(), 60_000, "重開後連接頁面"); } catch { continue; }
+        }
         await page.waitForSelector("nav.tabs", { timeout: 60000 }).catch(() => {});
       }
       await page.click("nav.tabs button:nth-child(4)").catch(() => {});

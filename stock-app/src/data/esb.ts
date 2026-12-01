@@ -75,8 +75,9 @@ export async function esbHistory(fetch: Fetcher, kv: KV, code: string, months = 
   let y = +today.slice(0, 4), m = +today.slice(4, 6);
   const keys: string[] = [];
   for (let i = 0; i < months; i++) { keys.unshift(`${y}${String(m).padStart(2, "0")}`); m--; if (m === 0) { m = 12; y--; } }
-  const days: ReturnType<typeof parseEsbHist> = [];
-  for (const ym of keys) {
+  // 12/1 晚：櫃買中心偶爾回應很慢，原本一個月一個月照順序抓（9 個月最久要等 9 個 90 秒逾時，走勢圖整個卡住）。
+  // 改成 9 個月同時發出（net.ts 對同一主機仍會每秒放行一個請求，不會灌爆對方）；任何一個月失敗只少那個月，順序照月份排。
+  const parts = await Promise.all(keys.map(async (ym) => {
     const thisMonth = ym === today.slice(0, 6);
     const key = `esb:h:${code}:${ym}${thisMonth ? ":" + today + (taipeiHour(now) >= 17 ? "c" : "") : ""}`;
     let part = await kv.get<ReturnType<typeof parseEsbHist>>(key);
@@ -84,7 +85,8 @@ export async function esbHistory(fetch: Fetcher, kv: KV, code: string, months = 
       try { part = parseEsbHist(await fetch(esbHistUrl(code, ym))); } catch { part = undefined; }
       if (part?.length) await kv.set(key, part);
     }
-    days.push(...(part ?? []));
-  }
+    return part ?? [];
+  }));
+  const days: ReturnType<typeof parseEsbHist> = parts.flat();
   return esbBars(days);
 }

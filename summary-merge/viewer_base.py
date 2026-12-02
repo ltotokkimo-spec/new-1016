@@ -64,6 +64,7 @@ class TableTab:
     TAB_TITLE = "Tab"
     DEFAULT_HIDDEN = []
     COMBOS = []
+    MULTI = ()               # COMBOS 裡要做成「勾選複選」的欄位 key
     ROW_TAGS = {}
     SHOW_DUP_COL = True
 
@@ -136,8 +137,14 @@ class TableTab:
         r2 = ttk.Frame(flt)
         r2.pack(fill="x", pady=(4, 2))
         self.combo_vars, self.combos = {}, {}
+        self.multi_btns, self.multi_sel, self.multi_choices, self.multi_popups = {}, {}, {}, {}
         for key, label, w in self.COMBOS:
             ttk.Label(r2, text=label).pack(side="left")
+            if key in self.MULTI:
+                btn = ttk.Button(r2, text=ALL + " ▼", width=max(w, 8) + 4, command=lambda k=key: self.toggle_multi(k))
+                btn.pack(side="left", padx=(4, 10))
+                self.multi_btns[key], self.multi_sel[key], self.multi_choices[key] = btn, set(), []
+                continue
             v = tk.StringVar(value=ALL)
             cb = ttk.Combobox(r2, textvariable=v, width=w, state="readonly", values=[ALL])
             cb.pack(side="left", padx=(4, 10))
@@ -323,6 +330,11 @@ class TableTab:
             cb.configure(values=[ALL] + vals)
             if self.combo_vars[key].get() not in [ALL] + vals:
                 self.combo_vars[key].set(ALL)
+        for key in self.multi_btns:
+            vals = self.combo_values(key, sorted({self.cell(r, key) for r in self.records} - {""}))
+            self.multi_choices[key] = vals
+            self.multi_sel[key] &= set(vals)
+            self._update_multi_btn(key)
         self.sel_dates &= {self.rec_date(r) for r in self.records}
         self._update_date_btn()
 
@@ -331,6 +343,67 @@ class TableTab:
 
     def combo_match(self, rec, key, val):
         return self.cell(rec, key) == val
+
+    # ---------------------------------------------------------------- 複選篩選（例如結果：Pass / Fail 勾選）
+    def _update_multi_btn(self, key):
+        sel = [v for v in self.multi_choices[key] if v in self.multi_sel[key]]
+        text = ALL if not sel else ", ".join(sel)
+        if len(text) > 16:
+            text = f"已選 {len(sel)} 項"
+        self.multi_btns[key].configure(text=text + " ▼")
+
+    def close_multi(self, key=None):
+        for k in ([key] if key else list(self.multi_popups)):
+            w = self.multi_popups.pop(k, None)
+            if w is not None and w.winfo_exists():
+                w.destroy()
+
+    def toggle_multi(self, key):
+        """跳出一個獨立的小視窗（像「關於」那樣可單獨關掉），勾選就立刻套用。"""
+        tk, ttk = self.tk, self.ttk
+        if key in self.multi_popups and self.multi_popups[key].winfo_exists():
+            self.close_multi(key)
+            return
+        label = next((l for k, l, _w in self.COMBOS if k == key), key)
+        counts = {}
+        for r in self.records:
+            for v in self.multi_choices[key]:
+                if self.combo_match(r, key, v):
+                    counts[v] = counts.get(v, 0) + 1
+        win = tk.Toplevel(self.root)
+        win.title(f"篩選：{label}")
+        win.transient(self.root)
+        win.resizable(False, False)
+        btn = self.multi_btns[key]
+        win.geometry(f"+{btn.winfo_rootx()}+{btn.winfo_rooty() + btn.winfo_height() + 4}")
+        f = ttk.Frame(win, padding=12)
+        f.pack(fill="both", expand=True)
+        ttk.Label(f, text=f"勾選要顯示的「{label}」（不勾 = 全部）", foreground="#666666").pack(anchor="w", pady=(0, 6))
+        vars_ = {}
+
+        def apply():
+            self.multi_sel[key] = {v for v, var in vars_.items() if var.get()}
+            self._update_multi_btn(key)
+            self.refresh_view(scroll="top")
+
+        def set_all(val):
+            for var in vars_.values():
+                var.set(val)
+            apply()
+        for v in self.multi_choices[key]:
+            var = tk.BooleanVar(value=v in self.multi_sel[key])
+            vars_[v] = var
+            ttk.Checkbutton(f, text=f"{v}　（{counts.get(v, 0)} 筆）", variable=var, command=apply).pack(anchor="w", pady=1)
+        if not vars_:
+            ttk.Label(f, text="（沒有資料）", foreground="#888888").pack()
+        bar = ttk.Frame(f)
+        bar.pack(fill="x", pady=(10, 0))
+        ttk.Button(bar, text="全選", width=6, command=lambda: set_all(True)).pack(side="left")
+        ttk.Button(bar, text="清除", width=6, command=lambda: set_all(False)).pack(side="left", padx=4)
+        ttk.Button(bar, text="關閉", width=6, command=lambda: self.close_multi(key)).pack(side="right")
+        win.bind("<Escape>", lambda _e: self.close_multi(key))
+        win.protocol("WM_DELETE_WINDOW", lambda: self.close_multi(key))
+        self.multi_popups[key] = win
 
     # ================================================================ 篩選
     def _debounce(self):
@@ -360,6 +433,8 @@ class TableTab:
                 continue
             if any(not self.combo_match(r, k, v) for k, v in combos.items()):
                 continue
+            if any(sel and not any(self.combo_match(r, k, v) for v in sel) for k, sel in self.multi_sel.items()):
+                continue
             if sns:
                 sn = self.rec_sn(r).lower()
                 if not any(s in sn for s in sns):
@@ -387,6 +462,10 @@ class TableTab:
         self._suspend = True
         for v in self.combo_vars.values():
             v.set(ALL)
+        for k in self.multi_sel:
+            self.multi_sel[k] = set()
+            self._update_multi_btn(k)
+        self.close_multi()
         self.sn_var.set("")
         self.from_var.set("")
         self.to_var.set("")
@@ -405,6 +484,7 @@ class TableTab:
         self.date_btn.configure(text=t + " ▼")
 
     def close_date_popup(self):
+        self.close_multi()
         if self.date_popup and self.date_popup.winfo_exists():
             self.date_popup.destroy()
         self.date_popup = None
@@ -641,7 +721,11 @@ class TableTab:
             m.add_command(label=f"到此時間結束：{t}", command=lambda: self.to_var.set(t))
         for key, label, _w in self.COMBOS:
             v = self.cell(rec, key)
-            if v:
+            if v and key in self.multi_sel:
+                m.add_command(label=f"只看 {label} = {v}",
+                              command=lambda k=key, v=v: (self.multi_sel[k].clear(), self.multi_sel[k].add(v),
+                                                          self._update_multi_btn(k), self.refresh_view(scroll="top")))
+            elif v:
                 m.add_command(label=f"只看 {label} = {v}",
                               command=lambda k=key, v=v: (self.combo_vars[k].set(v), self.refresh_view(scroll="top")))
         m.add_separator()

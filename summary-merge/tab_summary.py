@@ -23,6 +23,7 @@ def is_aborted(rec):
 class SummaryTab(TableTab):
     TAB_KEY = "summary"
     TAB_TITLE = "Roll Testing"
+    MULTI = ("Result",)
     COMBOS = [("Result", "結果", 7), ("Spec_class", "Spec", 5),
               ("Operator", "Operator", 9), ("Jig", "Jig", 6)]
 
@@ -227,6 +228,8 @@ class SummaryTab(TableTab):
         hdr = self.headers.get(self.sheet_var.get(), [])
         for key, cb in self.combos.items():
             cb.configure(state="readonly" if key in hdr else "disabled")
+        for key, btn in self.multi_btns.items():
+            btn.configure(state="normal" if key in hdr else "disabled")
 
     def stats_items(self, rows):
         n = len(rows)

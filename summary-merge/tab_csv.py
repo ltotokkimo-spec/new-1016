@@ -12,6 +12,7 @@ N_SOURCES = 2
 class CsvTab(TableTab):
     TAB_KEY = "csv"
     TAB_TITLE = "Cal2_Testing"
+    MULTI = ("verdict",)
     COMBOS = [("station", "站別", 8), ("verdict", "結果", 7), ("opid", "OPID", 10)]
     DEFAULT_HIDDEN = ["timestamp"]
 

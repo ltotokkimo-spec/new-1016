@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
 import {
   addDualTrades, addDualFlow, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnV2, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
+  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnV2, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrHoldings } from "../engine/ocrHoldings";
@@ -56,7 +56,7 @@ function OffTag() {
 function TradeLine({ t, pnl, over }: { t: EtfTrade; pnl?: number; over?: number }) {
   return (
     <span class="num" style={{ minWidth: 0 }}>
-      {pretty(t.date)} <span class={t.side === "buy" ? "up" : "down"}>{t.side === "buy" ? "買" : "賣"}</span> {t.name}{t.offList && <OffTag />} {t.shares.toLocaleString()} 股・成交價 {fmtPrice(t.price)}
+      {pretty(t.date)} {t.adj ? <span class="muted" style={{ fontWeight: 700 }} data-testid="trade-adj">✎ 修改持股・{t.side === "buy" ? "新的" : "清掉舊的"}</span> : <span class={t.side === "buy" ? "up" : "down"}>{t.side === "buy" ? "買" : "賣"}</span>} {t.name}{t.offList && <OffTag />} {t.shares.toLocaleString()} 股・成交價 {fmtPrice(t.price)}
       {pnl !== undefined && Number.isFinite(pnl) && <>・<span class={cls(pnl)} style={{ whiteSpace: "nowrap" }}>損益 {signedMoney(pnl)}</span></>}
       {over ? <div style={{ fontSize: "11.5px", color: "#b25e00", fontWeight: 700 }} data-testid="trade-over">⚠ 超賣 {over.toLocaleString()} 股：當時沒有這麼多持股，這部分不計入現金與損益（可能同一筆記了兩次，可按 ✕ 隱藏）</div> : null}
     </span>
@@ -1340,6 +1340,54 @@ function PhotoImport({ suggested, planKey }: { suggested: Set<string>; planKey?:
   );
 }
 
+/** 修改持股（12/2 使用者）：持股列按「修改」→ 直接改這一檔的股數與均價。記成兩筆對帳用的成交（見 engine/aiEtf.ts editPositionTrades），已實現損益不變，現金變動「舊成本 − 新成本」 */
+function EditPosition({ draft, cash }: { draft?: { code: string; n: number }; cash: number }) {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState(""), [shares, setShares] = useState(""), [avg, setAvg] = useState(""), [avg0, setAvg0] = useState("");
+  const [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const cur = open ? positions(getState().aiEtf.trades).find((p) => p.code === code && p.shares > 0) : undefined;
+  useEffect(() => {
+    if (!draft) return;
+    const p = positions(getState().aiEtf.trades).find((x) => x.code === draft.code && x.shares > 0);
+    if (!p) return;
+    const a = String(Number(p.avgCost.toFixed(4)));
+    setCode(draft.code); setShares(String(p.shares)); setAvg(a); setAvg0(a); setErr(""); setOpen(true);
+    setTimeout(() => document.querySelector('[data-testid="pos-edit-form"]')?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
+  }, [draft?.n]);
+  if (!open || !cur) return null;
+  const n = Number(shares.replace(/,/g, "")), a = avg === avg0 ? cur.avgCost : Number(avg.replace(/,/g, ""));
+  const ok = Number.isInteger(n) && n >= 1 && Number.isFinite(a) && a > 0 && (n !== cur.shares || Math.abs(a - cur.avgCost) > 1e-6);
+  const delta = ok ? cur.shares * cur.avgCost - n * a : 0; // 現金變動：舊成本 − 新成本（正＝現金增加）
+  const save = async () => {
+    if (!ok || busy) return;
+    setBusy(true);
+    try { await editEtfPosition(code, n, a); setOpen(false); }
+    catch (e: any) { setErr(`儲存失敗：${e?.message ?? e}`); }
+    finally { setBusy(false); }
+  };
+  const money = (x: number) => Math.round(Math.abs(x)).toLocaleString();
+  return (
+    <div class="card stack" data-testid="pos-edit-form">
+      <b>修改 {cur.name} {code} 的持股</b>
+      <div class="formgrid">
+        <label class="field">股數<input inputMode="numeric" value={shares} onInput={(e) => setShares((e.target as HTMLInputElement).value)} data-testid="pos-edit-shares" /></label>
+        <label class="field">均價（含手續費的每股成本）<input inputMode="decimal" value={avg} onInput={(e) => setAvg((e.target as HTMLInputElement).value)} data-testid="pos-edit-avg" /></label>
+      </div>
+      <div class="muted num" style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="pos-edit-preview">
+        目前 {cur.shares.toLocaleString()} 股・均價 {fmtPrice(cur.avgCost)}（成本 {money(cur.shares * cur.avgCost)} 元）
+        {ok && <><br />改成 {n.toLocaleString()} 股・均價 {fmtPrice(a)}（成本 {money(n * a)} 元）<br />
+          {Math.abs(delta) < 1 ? "現金不變。" : <>現金會{delta > 0 ? "增加" : "減少"} <b>{money(delta)}</b> 元（目前 {money(cash)} 元 → {money(cash + delta)} 元）；要對上券商的現金，到上面資金水位按「改現金」。</>}</>}
+      </div>
+      <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>只改這一檔現在的股數與均價，已實現的賺賠不變；成交紀錄會多兩列「✎ 修改持股」留底。要賣出請用「賣出」，這裡的股數至少 1 股。</div>
+      {err && <div class="error">{err}</div>}
+      <div class="row" style={{ gap: "8px" }}>
+        <button class="btn" disabled={!ok || busy} onClick={() => void save()} data-testid="pos-edit-save">{busy ? "儲存中…" : "儲存修改"}</button>
+        <button class="btn secondary" onClick={() => setOpen(false)} data-testid="pos-edit-cancel">取消</button>
+      </div>
+    </div>
+  );
+}
+
 export interface SellDraft { code: string; shares: number; price?: number; n: number; side?: "buy" | "sell" }
 
 function ManualTrade({ draft }: { draft?: SellDraft }) {
@@ -2348,6 +2396,7 @@ function RealEtfScreen() {
   const [budgetText, setBudgetText] = useState(String(etf.budget));
   const [editBudget, setEditBudget] = useState(false);
   const [sellDraft, setSellDraft] = useState<SellDraft | undefined>();
+  const [editDraft, setEditDraft] = useState<{ code: string; n: number } | undefined>(); // 12/2 持股列的「修改」：改股數與均價
   useEffect(() => { if (st.twReady) snapshotEtfNav(); }, [st.twReady]);
 
   const ask = () => {
@@ -2448,7 +2497,7 @@ function RealEtfScreen() {
                     <div class="name" style={{ whiteSpace: "normal" }}>{p.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{p.code}</span> <span class="muted" style={{ fontWeight: 400 }}>›</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= (st.asOf ?? "") ? live[p.code] : undefined} close={etfPrice(p.code)} tid="real-pxpill" /></div>
                     <div class="sub num" style={{ whiteSpace: "normal" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・<TwdPnl shares={p.shares} avgCost={p.avgCost} price={px} /><span style={{ whiteSpace: "nowrap" }}>佔 {Number.isFinite(mv) ? `${((mv / v.nav) * 100).toFixed(1)}%` : "—"}</span></div>
                     <CostValue shares={p.shares} avgCost={p.avgCost} price={px} />
-                    <div class="sub row" style={{ gap: "8px" }}><StopEdit p={p} stops={etf.stops} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap" }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button>{rating && <span class={`pill ${rating === "買入" ? "buy" : rating === "離場" ? "exit" : "hold"}`} style={{ fontSize: "11px" }} onClick={(e) => { e.stopPropagation(); window.alert(`App 評等：${rating}。這是金雷達依規則給這檔的評等（買入＝動能籌碼仍強、觀望＝中性、離場＝轉弱），只是標示，不是下單按鈕。要加買請按「加買」，要賣請按「賣出」。`); }}>評等 {rating}</span>}</span>{(() => {
+                    <div class="sub row" style={{ gap: "8px" }}><StopEdit p={p} stops={etf.stops} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap" }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setEditDraft({ code: p.code, n: Date.now() }); }} data-testid={`edit-btn-${p.code}`}>修改</button>{rating && <span class={`pill ${rating === "買入" ? "buy" : rating === "離場" ? "exit" : "hold"}`} style={{ fontSize: "11px" }} onClick={(e) => { e.stopPropagation(); window.alert(`App 評等：${rating}。這是金雷達依規則給這檔的評等（買入＝動能籌碼仍強、觀望＝中性、離場＝轉弱），只是標示，不是下單按鈕。要加買請按「加買」，要賣請按「賣出」。`); }}>評等 {rating}</span>}</span>{(() => {
                       const tp = takeProfitSignal(p.avgCost, px, closesBy[p.code] ?? [], taipeiToday());
                       // 停損價高於均價（跌到那裡還是賺）＝停利價：跌破時也算「達標離場」，和 5 日線條件併成一顆紅燈（11/16 使用者選）
                       const { stop } = stopOf(p, etf.stops);
@@ -2515,6 +2564,7 @@ function RealEtfScreen() {
         {st.apiKey && <BalanceHint />}
         <ProReview disabled={!st.twReady} review={pos.length > 0} />
         <PhotoImport suggested={new Set([...(parsed?.items ?? []), ...(proParsed?.items ?? [])].map((x) => x.code))} planKey={fillKey} />
+        <EditPosition draft={editDraft} cash={v.cash} />
         <ManualTrade draft={sellDraft} />
       </div>
 

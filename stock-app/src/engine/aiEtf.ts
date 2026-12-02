@@ -12,6 +12,7 @@ export interface EtfTrade {
   benchPrice: number; // 當天 0050 價格（用來模擬「同樣的錢買 0050」）
   hidden?: boolean; // 只從成交紀錄列表隱藏；持股、現金、損益仍照這筆計算
   offList?: boolean; // 買進當下不在 App 選股「買入」清單裡（只警告，不阻擋）
+  adj?: boolean; // 12/2「修改持股」產生的對帳用成交（成交紀錄上標「修改持股」；計算上和一般成交完全一樣）
 }
 export interface NavPoint { date: string; nav: number; bench: number }
 /** 配息入帳（選用：沒有這個欄位的組合，算出來的數字和以前完全一樣）。date 是除息日；amount = 除息日前一天收盤持有的股數 × 每股配息 */
@@ -55,6 +56,22 @@ export const emptyEtf = (budget = 100_000): AiEtf => ({ budget, trades: [], nav:
 export function cashFlow(t: Pick<EtfTrade, "side" | "shares" | "price"> & { code?: string }): number {
   const amt = t.shares * t.price;
   return t.side === "buy" ? -(amt + amt * FEE) : amt - amt * FEE - amt * (isEtfCode(t.code) ? TAX_ETF : TAX);
+}
+
+/**
+ * 修改持股（12/2 使用者：每檔持股要能直接改股數和均價）：用兩筆對帳用的成交，不動其他計算——
+ * ①把目前這檔「整筆按原均價賣掉」（賣出價反推：扣掉手續費與證交稅後剛好等於原成本 → 已實現損益 0）；
+ * ②再「按新股數、新均價買進」（買進價反推：含手續費的均價剛好等於你填的均價）。
+ * 結果：這檔的股數與均價精確等於你填的；現金會變動「舊成本 − 新成本」（要對上券商的現金，用資金水位的「改現金」）。
+ */
+export function editPositionTrades(cur: { shares: number; avgCost: number }, code: string, name: string, shares: number, avgCost: number, date: string): Omit<EtfTrade, "id" | "benchPrice">[] {
+  if (!(cur.shares > 0) || !(cur.avgCost > 0) || !(shares > 0) || !(avgCost > 0)) return [];
+  if (shares === cur.shares && Math.abs(avgCost - cur.avgCost) < 1e-9) return [];
+  const sellRate = 1 - FEE - (isEtfCode(code) ? TAX_ETF : TAX);
+  return [
+    { date, code, name, side: "sell", shares: cur.shares, price: cur.avgCost / sellRate, adj: true },
+    { date, code, name, side: "buy", shares, price: avgCost / (1 + FEE), adj: true },
+  ];
 }
 
 export interface Position { code: string; name: string; shares: number; avgCost: number; realized: number }

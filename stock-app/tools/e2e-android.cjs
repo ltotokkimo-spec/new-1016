@@ -1383,6 +1383,23 @@ function check(ok, name, detail = "") {
   const tpKeys = Object.keys(tpv.tp);
   check(tpKeys.length > 0 && tpKeys.every((k) => tpv.tp[k].bars >= 5) && tpKeys.every((k) => { const t = tpv.tp[k]; const want = t.gain >= 0.1 && t.price < t.ma5; const lock = t.stop > t.avgCost && Number.isFinite(t.price) && t.price <= t.stop; return want === t.hit && tpv.lights.includes(k) === (t.hit || lock); }), "我的實單「達標離場」紅燈：獲利 ≥ +10% 且跌破 5 日線，或跌破高於均價的停利價才亮，每檔都和條件一致", JSON.stringify(Object.fromEntries(tpKeys.map((k) => [k, { g: Math.round(tpv.tp[k].gain * 1000) / 10, ma5: tpv.tp[k].ma5, px: tpv.tp[k].price, hit: tpv.tp[k].hit }]))).slice(0, 400));
   check(tpKeys.length > 0 && tpKeys.every((k) => { const t = tpv.tp[k]; const want = Number.isFinite(t.price) && t.price <= t.stop && !(t.stop > t.avgCost); return tpv.stops.includes(k) === want; }), "我的實單「跌破停損」綠燈：現價 ≤ 停損價（停損價不高於均價）才亮，每檔都和條件一致", JSON.stringify(Object.fromEntries(tpKeys.map((k) => [k, { px: tpv.tp[k].price, stop: tpv.tp[k].stop, on: tpv.stops.includes(k) }]))).slice(0, 400));
+  { // 12/2 使用者：持股列每一檔有「修改」，可以改股數與均價（只開表單看預覽、不真的儲存，免得影響後面的檢查）
+    const eb = await page.$('[data-testid^="edit-btn-"]');
+    check(!!eb, "我的實單每一檔持股有「修改」按鈕", String(!!eb));
+    if (eb) {
+      await eb.click({ timeout: 8000 }).catch(() => eb.evaluate((e) => e.click()));
+      await page.waitForSelector('[data-testid="pos-edit-form"]', { timeout: 10000 }).catch(() => {});
+      const st = () => page.evaluate(() => ({ shares: document.querySelector('[data-testid="pos-edit-shares"]')?.value, avg: document.querySelector('[data-testid="pos-edit-avg"]')?.value, saveOff: document.querySelector('[data-testid="pos-edit-save"]')?.disabled, prev: (document.querySelector('[data-testid="pos-edit-preview"]')?.innerText || "").replace(/\s+/g, " ") }));
+      const b0 = await st();
+      check(/^\d+$/.test(b0.shares || "") && Number(b0.avg) > 0 && b0.saveOff === true && /目前 [\d,]+ 股・均價/.test(b0.prev), "持股「修改」：打開後帶入目前的股數與均價，沒改之前不能儲存", JSON.stringify(b0));
+      await page.fill('[data-testid="pos-edit-shares"]', "500");
+      await page.fill('[data-testid="pos-edit-avg"]', "2100");
+      const b1 = await st();
+      check(b1.saveOff === false && /改成 500 股・均價 2,100/.test(b1.prev) && /(現金會(增加|減少)|現金不變)/.test(b1.prev), "持股「修改」：改了之後預覽新股數、均價與現金變動，可以儲存", JSON.stringify(b1));
+      await page.click('[data-testid="pos-edit-cancel"]');
+      check(!(await page.$('[data-testid="pos-edit-form"]')), "持股「修改」：按取消表單關閉，不改任何資料");
+    }
+  }
   const posItem = await page.$('[data-testid="real-pos-item"] .name');
   // 12/1：模擬器跑到這裡記憶體很吃緊，打開個股頁時 WebView 程序常被系統關掉（11/30～12/1 共 5 次，都在這一步）；
   // 頁面被關掉就記一行、略過這項，交給下面的 recoverReal 重新連線（必要時重開 App）再繼續，其他錯誤照常失敗

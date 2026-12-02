@@ -30,7 +30,7 @@ import { twHistory } from "./data/history";
 import { setAlertWatch, type AlertWatchItem } from "./lib/alerts";
 import { parseRevenue, revenueUrls, type Revenue } from "./data/revenue";
 import { DUAL_REAL } from "./engine/dualReal";
-import { emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
+import { editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
 
 // Claude 每個交易日收盤後更新的虛擬自組 ETF（存在 GitHub 分支上，App 只讀取顯示）
 export const WEEKLY_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/WEEKLY.md"; // 週報（11/28：每週六檢視）
@@ -1290,6 +1290,18 @@ export async function addEtfTrades(trades: Omit<EtfTrade, "id" | "benchPrice">[]
   const add = trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: bench, ...(t.side === "buy" ? { offList: offListNow(t.code) } : {}) }));
   const etf = state.aiEtf;
   await saveAiEtf({ ...etf, trades: [...etf.trades, ...add], appliedKey: fromPlan ?? etf.appliedKey, ...(planDay ? { appliedDay: planDay } : {}), stops: { ...etf.stops, ...stops } });
+  await snapshotEtfNav();
+}
+
+/** 修改持股的股數與均價（12/2 使用者）：加兩筆對帳用的成交，見 engine/aiEtf.ts editPositionTrades；現金變動「舊成本 − 新成本」 */
+export async function editEtfPosition(code: string, shares: number, avgCost: number) {
+  const etf = state.aiEtf;
+  const cur = etfPositions(etf.trades).find((p) => p.code === code && p.shares > 0);
+  if (!cur) return;
+  const add = editPositionTrades(cur, code, cur.name, Math.round(shares), avgCost, taipeiToday());
+  if (!add.length) return;
+  const bench = etfPrice("0050") ?? NaN;
+  await saveAiEtf({ ...etf, trades: [...etf.trades, ...add.map((t, i) => ({ ...t, id: `${Date.now()}-adj${i}-${code}`, benchPrice: bench }))] });
   await snapshotEtfNav();
 }
 

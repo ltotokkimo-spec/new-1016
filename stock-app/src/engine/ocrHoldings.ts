@@ -208,10 +208,68 @@ function parseBySemantics(ls: OcrLine[], codeOfName: (name: string) => string | 
   return out;
 }
 
+/**
+ * 美股算術備援（12/2 使用者手機 1.0.577 仍讀不到口袋「美股（台幣戶）庫存」，看不到手機實際的座標 → 不靠表頭與欄位位置）：
+ * 每一檔的數字有固定關係——市值（台幣）＝股價（美元）×股數×匯率、總成本（台幣）＝成交均價（美元）×股數×匯率，兩個匯率要一樣（約 30，若切到美元顯示就是 1），
+ * 市值 − 總成本 ＝ 累積損益 當加分。只要代號行（全大寫英文）讀得到、旁邊的數字讀得到就能用。
+ */
+function solveUs(pts: { v: number; x: number; y: number }[]): { shares: number; cost: number } | undefined {
+  const nums = pts.map((p) => p.v);
+  let best: { shares: number; cost: number; score: number } | undefined;
+  const fxOk = (f: number) => (f >= 20 && f <= 45) || Math.abs(f - 1) < 0.01;
+  for (let is = 0; is < nums.length; is++) {
+    const s = nums[is];
+    if (!(Number.isInteger(s) && s >= 1 && s <= 1e7)) continue;
+    for (let ip = 0; ip < nums.length; ip++) for (let im = 0; im < nums.length; im++) {
+      if (ip === is || im === is || ip === im || !(nums[ip] > 0) || !(nums[im] > 0)) continue;
+      const f1 = nums[im] / (nums[ip] * s);
+      if (!fxOk(f1)) continue;
+      for (let ia = 0; ia < nums.length; ia++) for (let it = 0; it < nums.length; it++) {
+        if ([is, ip, im].includes(ia) || [is, ip, im, ia].includes(it) || !(nums[ia] > 0) || !(nums[it] > 0)) continue;
+        const f2 = nums[it] / (nums[ia] * s);
+        if (Math.abs(f1 / f2 - 1) > 0.004) continue;
+        const pnl = nums[im] - nums[it];
+        const hasPnl = nums.some((x, i) => ![is, ip, im, ia, it].includes(i) && Math.abs(x - pnl) <= Math.max(2, Math.abs(pnl) * 0.01));
+        const score = 1 + (hasPnl ? 3 : 0) + (pts[ip].x < pts[ia].x ? 1 : 0) + (pts[im].y < pts[it].y ? 1 : 0);
+        if (!best || score > best.score) best = { shares: s, cost: nums[ia], score };
+      }
+    }
+  }
+  return best ? { shares: best.shares, cost: best.cost } : undefined;
+}
+
+function parseBySemanticsUs(ls: OcrLine[]): Row[] {
+  if (!ls.length) return [];
+  const W = Math.max(...ls.map((l) => l.x + l.w));
+  const hs = ls.map((l) => l.h).sort((a, b) => a - b), mh = hs[hs.length >> 1] || 20;
+  const left = ls.filter((l) => cx(l) < W * 0.4 && l.x < W * 0.3 && !LABEL_ONLY.test(norm(l.text)));
+  const tickers: OcrLine[] = [];
+  for (const l of [...left].sort((a, b) => a.y - b.y)) {
+    if (!US_TICKER.test(stripBadge(l.text))) continue;
+    if (tickers.length && l.y - tickers[tickers.length - 1].y < mh * 5) continue; // 同一檔的第二、三行（英文名稱）
+    tickers.push(l);
+  }
+  if (!tickers.length) return [];
+  const gaps = tickers.slice(1).map((c, i) => c.y - tickers[i].y).sort((a, b) => a - b);
+  const span = gaps.length ? gaps[gaps.length >> 1] * 1.3 : mh * 9;
+  const out: Row[] = [];
+  tickers.forEach((c, i) => {
+    const top = c.y - mh * 0.5, bottom = Math.min(i + 1 < tickers.length ? tickers[i + 1].y - mh * 0.5 : Infinity, c.y + span);
+    const band = ls.filter((l) => cy(l) >= top && l.y < bottom);
+    const nums = band.filter((l) => cx(l) > W * 0.2 && l.x > c.x + c.w * 0.5).flatMap(numbersIn);
+    const sol = solveUs(nums);
+    if (!sol) return;
+    const name = band.filter((l) => l !== c && left.includes(l)).map((l) => stripBadge(l.text)).filter((t) => t && !LABEL_ONLY.test(t) && !/^\d/.test(t)).join("");
+    const code = stripBadge(c.text);
+    out.push({ code, name: name || code, market: "US", shares: sol.shares, cost: sol.cost, y: c.y });
+  });
+  return out;
+}
+
 export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) => string | undefined = () => undefined): OcrHolding[] {
   const ls = splitLines(lines.filter((l) => l.text.trim()));
   const byCol = parseByColumns(ls, codeOfName);
-  const bySem = parseBySemantics(ls, codeOfName);
+  const bySem = [...parseBySemantics(ls, codeOfName), ...parseBySemanticsUs(ls)];
   // 欄位法優先；欄位法讀不到的代號，用算術備援補上
   const rows: Row[] = [...byCol, ...bySem.filter((h) => !byCol.some((x) => (x.code && x.code === h.code) || (!x.code && x.name === h.name)))].sort((a, b) => a.y - b.y);
   const seen = new Set<string>();

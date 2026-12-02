@@ -876,7 +876,7 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
     const { rows, empty } = parseOcrShots(shots, lookup);
     if (!rows.length) {
       const lines = shots.flat();
-      setOcrSeen([...lines].sort((a, b) => a.y - b.y || a.x - b.x).map((l) => l.text.trim()).filter(Boolean));
+      setOcrSeen([...lines].sort((a, b) => a.y - b.y || a.x - b.x).filter((l) => l.text.trim()).map((l) => `${l.text.trim()}@${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.w)}`));
       setErr("截圖裡沒有辨識到持股（要有「股數」和「均價」欄位的庫存畫面）。可以改用下面的「用 Claude App 辨識」。");
       return;
     }

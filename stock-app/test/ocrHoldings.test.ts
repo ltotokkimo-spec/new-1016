@@ -199,4 +199,21 @@ describe("口袋美股庫存（代號是英文字母）", () => {
   it("台股截圖不受影響（仍是 TW）", () => {
     expect(parseOcrHoldings(pocket, lookup).every((h) => h.market === "TW")).toBe(true);
   });
+  it("表頭整行讀壞或沒讀到也行：用「市值＝股價×股數×匯率、總成本＝均價×股數×匯率」算術備援", () => {
+    const noHead = pocketUs.filter((l) => l.y < 1370 || l.y > 1440);
+    const r = parseOcrHoldings(noHead, lookup);
+    expect(r.map((h) => [h.code, h.market, h.shares, h.cost])).toEqual([["AAOI", "US", 35, 80.87], ["AXTI", "US", 32, 56.03]]);
+  });
+  it("表頭不認得的字（股價欄被讀成亂碼）＋只有代號行：備援也讀得到", () => {
+    const garbled = pocketUs.map((l) => (/^(成交均價ト|持有股數|庫存股令|市值▲|總成本|累積損益>)$/.test(l.text) ? { ...l, text: "◆◆" } : l));
+    const r = parseOcrHoldings(garbled, lookup);
+    expect(r.map((h) => [h.code, h.shares, h.cost])).toEqual([["AAOI", 35, 80.87], ["AXTI", 32, 56.03]]);
+  });
+  it("美元顯示（市值、總成本也是美元）也算得出", () => {
+    const usd: OcrLine[] = [
+      L("AAOI", 47, 1473, 66), L("43.8", 243, 1507, 63), L("80.87", 378, 1507, 90), L("1,533", 538, 1500, 96), L("-1,297", 712, 1507, 105),
+      L("4.09%", 240, 1540, 66), L("35", 442, 1540, 26), L("2,830", 538, 1539, 96), L("-45.84%", 712, 1540, 105),
+    ];
+    expect(parseOcrHoldings(usd, lookup).map((h) => [h.code, h.shares, h.cost])).toEqual([["AAOI", 35, 80.87]]);
+  });
 });

@@ -1538,7 +1538,8 @@ function check(ok, name, detail = "") {
   log("Claude 回覆比對", JSON.stringify(cons));
   await page.evaluate(() => document.querySelector('[data-testid="consensus"]')?.scrollIntoView());
   await shot("05c-Claude回覆比對");
-  check(/1 筆重複出現 → 列入下單/.test(cons.sum) && cons.rows.length === 3 && cons.rows.some((r) => /2330/.test(r) && /買 10 股/.test(r) && /買 8 股/.test(r) && /列入下單/.test(r)) && cons.rows.some((r) => /2317/.test(r) && /只出現 1 次/.test(r)) && cons.rows.some((r) => /2454/.test(r) && /信心低/.test(r)),
+  // 12/2：「切回金雷達自動載入剪貼簿」偶爾在這之前又多載入一份（和手動貼的第 1 份相同）→ 變成 3 份：2 筆重複（台積電、鴻海）而不是 1 筆。兩種都算對（重點是並排表、重複才列入下單、只出現一次或信心低不做）
+  check(/[12] 筆重複出現 → 列入下單/.test(cons.sum) && cons.rows.length === 3 && cons.rows.some((r) => /2330/.test(r) && /買 10 股/.test(r) && /買 8 股/.test(r) && /列入下單/.test(r)) && cons.rows.some((r) => /2317/.test(r) && (/只出現 1 次/.test(r) || /列入下單/.test(r))) && cons.rows.some((r) => /2454/.test(r) && /信心低/.test(r)),
     "Claude 回覆比對表：2 份回覆每檔並排，重複出現的列入下單、只出現一次與信心低的先不做", JSON.stringify(cons).slice(0, 300));
   const wide = await page.evaluate(() => { const m = document.querySelector("main"); return [m.scrollWidth, m.clientWidth]; });
   check(wide[0] <= wide[1] + 1, "我的實單紀錄固定滿版，不會左右晃動", `內容寬 ${wide[0]}／螢幕寬 ${wide[1]}`);

@@ -6,7 +6,7 @@ import {
   LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnV2, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
-import { nameLookup, parseOcrHoldings } from "../engine/ocrHoldings";
+import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
 import { turnRealPlan } from "../engine/turnReal";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import type { Scored } from "../engine/score";
@@ -1324,33 +1324,42 @@ function PhotoImport({ suggested, planKey }: { suggested: Set<string>; planKey?:
   const [rows, setRows] = useState<(PhotoRow & { keep: boolean; sharesText: string; priceText: string })[] | null>(null);
   const [note, setNote] = useState("");
 
-  const recognize = async (b64: string) => {
+  // 12/2 使用者：可一次選多張（台股、美股分開截圖）；各張各自辨識再合併，同一檔只留第一張的
+  const recognize = async (b64s: string[]) => {
     setBusy(true); setErr(""); setRows(null);
     try {
       const st = getState();
       const lookup = nameLookup([...positions(st.aiEtf.trades), ...st.holdings, ...st.tw.scored, ...st.etf.scored, ...Object.entries(st.prices).map(([code, p]) => ({ code, name: p?.name ?? "" }))]);
-      const tw = parseOcrHoldings(await recognizeText(b64), lookup).filter((h) => h.code);
+      const shots: OcrLine[][] = [];
+      for (const b64 of b64s) shots.push(await recognizeText(b64));
+      const merged = parseOcrShots(shots, lookup);
+      const tw = merged.rows.filter((h) => h.code);
       if (!tw.length) return setErr("截圖裡沒有辨識到持股（要有「股數」和「均價」欄位的庫存畫面），請換一張清楚的庫存截圖");
       const diff = reconcilePhoto(getState().aiEtf, tw, etfPrice, suggested);
       if (!diff.length) return setErr("截圖和自組 ETF 的持股一樣，不用補記");
       setRows(diff.map((d) => ({ ...d, keep: d.suggested, sharesText: String(d.shares), priceText: d.price ? String(d.price) : "" })));
-      setNote(tw.length ? `辨識到 ${tw.length} 檔：${tw.map((h) => `${h.name || h.code} ${h.shares.toLocaleString()} 股`).join("、")}` : "");
+      setNote(`${b64s.length > 1 ? `${b64s.length} 張截圖合併，` : ""}辨識到 ${tw.length} 檔：${tw.map((h) => `${h.name || h.code} ${h.shares.toLocaleString()} 股`).join("、")}${merged.empty.length ? `（第 ${merged.empty.join("、")} 張沒有辨識到持股，已略過）` : ""}`);
     } catch (e) { setErr(explainError(e)); }
     finally { setBusy(false); }
   };
   // 自動測試用：把產生的截圖直接送進同一套流程
   useEffect(() => {
-    (window as any).__srEtfImportBase64 = (b64: string) => recognize(b64);
-    return () => { delete (window as any).__srEtfImportBase64; };
+    (window as any).__srEtfImportBase64 = (b64: string) => recognize([b64]);
+    (window as any).__srEtfImportBase64s = (l: string[]) => recognize(l);
+    return () => { delete (window as any).__srEtfImportBase64; delete (window as any).__srEtfImportBase64s; };
   });
   const onPhoto = async (e: Event) => {
     const input = e.target as HTMLInputElement;
-    const file = input.files?.[0];
+    const files = [...(input.files ?? [])];
     input.value = "";
-    if (!file) return;
-    const b64 = await fileToBase64(file).catch(() => null);
-    if (!b64) return setErr("讀不到這張照片，請再試一次");
-    await recognize(b64);
+    if (!files.length) return;
+    const b64s: string[] = [];
+    for (const f of files) {
+      const b64 = await fileToBase64(f).catch(() => null);
+      if (!b64) return setErr("讀不到這張照片，請再試一次");
+      b64s.push(b64);
+    }
+    await recognize(b64s);
   };
   const upd = (i: number, p: Partial<NonNullable<typeof rows>[number]>) => setRows(rows!.map((r, j) => (j === i ? { ...r, ...p } : r)));
   const save = async () => {
@@ -1366,8 +1375,8 @@ function PhotoImport({ suggested, planKey }: { suggested: Set<string>; planKey?:
   return (
     <>
       <label class="btn secondary block" aria-disabled={busy} data-testid="etf-photo-btn">
-        {busy ? "辨識中…" : "截圖匯入成交（手機辨識・免費）"}
-        <input type="file" accept="image/*" hidden disabled={busy} onChange={onPhoto} data-testid="etf-photo" />
+        {busy ? "辨識中…" : "截圖匯入成交（手機辨識・免費，可多選）"}
+        <input type="file" accept="image/*" multiple hidden disabled={busy} onChange={onPhoto} data-testid="etf-photo" />
       </label>
       {err && <div class="error">{err}</div>}
       {rows && (

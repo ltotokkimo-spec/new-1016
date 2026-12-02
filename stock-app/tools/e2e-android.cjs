@@ -1637,6 +1637,25 @@ function check(ok, name, detail = "") {
   check(/手機辨識・免費/.test(etfOcrBtn) && !/付費/.test(etfOcrBtn) && etfOcr.rows.some((r) => /買進/.test(r) && /1101/.test(r) && /\|2000\|\d+(\.\d+)?$/.test(r)), "自組 ETF 截圖匯入成交改用手機辨識（免費）：辨識出台泥 2,000 股，列為要補記的買進（成交價由均價推算，和現價差太多時用現價）", JSON.stringify({ etfOcrBtn, ...etfOcr }).slice(0, 500));
   await page.click('[data-testid="etf-photo-review"] button:has-text("取消")').catch(() => {});
   await page.waitForTimeout(300);
+  // 12/2 使用者：自組ETF 截圖匯入成交也要能一次選多張 → 再畫一張（另一檔 2882）和上一張一起送，兩檔都要列出
+  const etfOcrB64b = await page.evaluate(() => {
+    const c = document.createElement("canvas"); c.width = 1080; c.height = 600;
+    const g = c.getContext("2d");
+    g.fillStyle = "#fff"; g.fillRect(0, 0, 1080, 600);
+    g.fillStyle = "#111"; g.font = "38px sans-serif";
+    ["股票", "庫存股數", "成本均價", "現價"].forEach((h, i) => g.fillText(h, 40 + i * 260, 120));
+    [["2882 國泰金", "1,000", "61.20", "62.00"]].forEach((r, j) => r.forEach((t, i) => g.fillText(t, 40 + i * 260, 240 + j * 150)));
+    return c.toDataURL("image/png").split(",")[1];
+  });
+  const etfMultiAttr = await page.$eval('[data-testid="etf-photo"]', (e) => e.multiple).catch(() => false);
+  if (await page.evaluate(() => typeof window.__srEtfImportBase64s === "function")) await page.evaluate((l) => window.__srEtfImportBase64s(l), [etfOcrB64, etfOcrB64b]);
+  await page.waitForSelector('[data-testid="etf-photo-review"]', { timeout: 60000 }).catch(() => {});
+  const etfMulti = await page.evaluate(() => ({ rows: [...document.querySelectorAll('[data-testid="etf-photo-review"] .import-row')].map((r) => r.innerText.replace(/\s+/g, " ")), note: document.querySelector('[data-testid="etf-photo-review"]')?.innerText.replace(/\s+/g, " ") || "" }));
+  log("自組ETF 多張截圖匯入成交", JSON.stringify({ etfMultiAttr, ...etfMulti }).slice(0, 900));
+  await shot("05b2-自組ETF多張截圖");
+  check(etfMultiAttr && etfMulti.rows.some((r) => /1101/.test(r)) && etfMulti.rows.some((r) => /2882/.test(r)) && /2 張截圖合併/.test(etfMulti.note), "自組 ETF 截圖匯入成交可一次選多張：兩張截圖的台泥、國泰金都列出來", JSON.stringify({ etfMultiAttr, ...etfMulti }).slice(0, 500));
+  await page.click('[data-testid="etf-photo-review"] button:has-text("取消")').catch(() => {});
+  await page.waitForTimeout(300);
   // 免費停損提醒：把停損價設在現價之上，應該馬上出現提醒與分頁紅點
   // 剛買進不會跌破預設停損（成本 −10%）；但台積電當天若被評為離場，會有離場提醒，這是正確的
   const before = await page.$eval('[data-testid="etf-alerts"]', (e) => e.innerText).catch(() => "");

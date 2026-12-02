@@ -2211,7 +2211,9 @@ function check(ok, name, detail = "") {
     if (net) log("判斷為網路問題（連不到證交所或下載逾時），交給外層等一下重試");
     // 12/1：模擬器的 WebView 被系統關掉（頁面中斷）→ 結束碼 76，外層不清資料、馬上重跑一次
     // 12/1 晚：第 3 台只測 3 項（剛按完免責聲明）就 page.click 逾時 30 秒、沒被當成模擬器問題（也就沒重試）→ 剛開機的 App 還沒好的啟動階段逾時，也算模擬器／啟動不穩
-    const early = !net && results.length <= 6 && /Timeout \d+ms exceeded/.test(String(e.message));
+    // 12/2：元素找得到（locator resolved）卻 30 秒點不下去（attempting click action）＝畫面卡死（WebView 沒回應），是模擬器問題；元素根本找不到才是程式問題
+    const hung = !net && /locator resolved to/.test(String(e.message)) && /Timeout \d+ms exceeded/.test(String(e.message));
+    const early = !net && (hung || (results.length <= 6 && /Timeout \d+ms exceeded/.test(String(e.message))));
     const crash = !net && (early || /Target page, context or browser has been closed|Target closed|WebView 一直中斷|App 畫面一直中斷|disconnected|Device is closed/i.test(String(e.message)));
     if (crash) log("判斷為模擬器 WebView 被關掉，交給外層馬上重跑");
     if (crash && section) { try { fs.writeFileSync("e2e-crash-section.txt", section); } catch {} }

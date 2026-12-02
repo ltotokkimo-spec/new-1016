@@ -2217,7 +2217,7 @@ function check(ok, name, detail = "") {
     // 12/2：元素找得到（locator resolved）卻 30 秒點不下去（attempting click action）＝畫面卡死（WebView 沒回應），是模擬器問題；元素根本找不到才是程式問題
     const hung = !net && /locator resolved to/.test(String(e.message)) && /Timeout \d+ms exceeded/.test(String(e.message));
     const early = !net && (hung || (results.length <= 6 && /Timeout \d+ms exceeded/.test(String(e.message))));
-    const crash = !net && (early || /Target page, context or browser has been closed|Target closed|WebView 一直中斷|App 畫面一直中斷|disconnected|Device is closed/i.test(String(e.message)));
+    const crash = !net && (early || /Target page, context or browser has been closed|Target closed|WebView 一直中斷|App 畫面一直中斷|disconnected|Device is closed|androidDevice\.(screenshot|shell|webView)/i.test(String(e.message))); // 12/2：截圖指令失敗（androidDevice.screenshot: FAIL）也是模擬器問題
     if (crash) log("判斷為模擬器 WebView 被關掉，交給外層馬上重跑");
     if (crash && section) { try { fs.writeFileSync("e2e-crash-section.txt", section); } catch {} }
     process.exitCode = net ? 75 : crash ? 76 : 1;

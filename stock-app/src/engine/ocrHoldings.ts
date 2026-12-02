@@ -24,7 +24,7 @@ const cx = (l: OcrLine) => l.x + l.w / 2;
 const cy = (l: OcrLine) => l.y + l.h / 2;
 const norm = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
 
-interface Col { x: number; level: 0 | 1; key: "cost" | "shares" | "lots" | "other"; g: number }
+interface Col { x: number; x0: number; x1: number; level: 0 | 1; key: "cost" | "shares" | "lots" | "other"; g: number }
 
 /** 表頭：含「均價」的那一行附近（上下兩層）的文字都是表頭；每個表頭字的左右位置就是一欄，上下分成第 0、1 層 */
 function findHeader(lines: OcrLine[]): { cols: Col[]; bottom: number } | undefined {
@@ -38,7 +38,7 @@ function findHeader(lines: OcrLine[]): { cols: Col[]; bottom: number } | undefin
     const level: 0 | 1 = sameX.some((o) => cy(o) < cy(l) - h * 0.5) ? 1 : 0;
     const t = l.text;
     const key = COST_KEY.test(t) ? "cost" : LOTS_KEY.test(t) ? "lots" : SHARES_KEY.test(t) && !NOT_SHARES.test(t) ? "shares" : "other";
-    return { x: cx(l), level, key, g: -1 };
+    return { x: cx(l), x0: l.x, x1: l.x + l.w, level, key, g: -1 };
   });
   // 同一欄（上下兩層表頭）的併成一組，數字對到最近的那一組，再依上下順序取第幾層
   let g = 0;
@@ -48,12 +48,16 @@ function findHeader(lines: OcrLine[]): { cols: Col[]; bottom: number } | undefin
 }
 
 /** 一行文字裡的數字（含估計的左右位置），百分比與時間不算 */
-function numbersIn(l: OcrLine): { v: number; x: number; y: number }[] {
+function numbersIn(l: OcrLine): { v: number; x: number; x0: number; x1: number; y: number }[] {
   if (/\d+:\d+/.test(l.text)) return [];
   const parts = [...l.text.matchAll(NUM_RE)].filter((m) => l.text[(m.index ?? 0) + m[0].length] !== "%");
+  const len = Math.max(1, l.text.length);
   return parts.map((m) => ({
     v: num(m[0]),
-    x: parts.length > 1 ? l.x + (l.w * ((m.index ?? 0) + m[0].length / 2)) / Math.max(1, l.text.length) : cx(l),
+    x: parts.length > 1 ? l.x + (l.w * ((m.index ?? 0) + m[0].length / 2)) / len : cx(l),
+    // 左右範圍（12/2：數字靠右對齊、表頭置中，光比中心點在均價很寬、股數很短的那一檔會被分到隔壁欄）
+    x0: parts.length > 1 ? l.x + (l.w * (m.index ?? 0)) / len : l.x,
+    x1: parts.length > 1 ? l.x + (l.w * ((m.index ?? 0) + m[0].length)) / len : l.x + l.w,
     y: cy(l),
   }));
 }
@@ -95,8 +99,12 @@ export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) =>
     else if (isAnchor(a)) blocks.push([a]);
   }
   const allNums = body.flatMap(numbersIn).filter((n) => n.x > firstNumX - mh * 3);
-  const groups = [...new Set(hd.cols.map((c) => c.g))].map((gi) => { const cs = hd.cols.filter((c) => c.g === gi); return { g: gi, x: cs.reduce((a, c) => a + c.x, 0) / cs.length }; });
-  const nearestGroup = (x: number) => groups.reduce((b, c) => (Math.abs(c.x - x) < Math.abs(b.x - x) ? c : b)).g;
+  const groups = [...new Set(hd.cols.map((c) => c.g))].map((gi) => { const cs = hd.cols.filter((c) => c.g === gi); return { g: gi, x: cs.reduce((a, c) => a + c.x, 0) / cs.length, x0: Math.min(...cs.map((c) => c.x0)), x1: Math.max(...cs.map((c) => c.x1)) }; });
+  // 數字歸到「左右範圍和表頭範圍重疊或最近」的那一欄；範圍距離一樣（例如都重疊）再比中心點
+  const nearestGroup = (n: { x: number; x0: number; x1: number }) => {
+    const gap = (g: { x0: number; x1: number }) => (n.x1 < g.x0 ? g.x0 - n.x1 : n.x0 > g.x1 ? n.x0 - g.x1 : 0);
+    return groups.reduce((b, c) => { const dc = gap(c), db = gap(b); return dc < db - 1 || (Math.abs(dc - db) <= 1 && Math.abs(c.x - n.x) < Math.abs(b.x - n.x)) ? c : b; }).g;
+  };
   const out: OcrHolding[] = [];
   blocks.forEach((blk, i) => {
     const top = blk[0].y - mh * 0.6;
@@ -105,7 +113,7 @@ export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) =>
     const pick = (key: Col["key"]) => {
       const col = hd.cols.find((c) => c.key === key);
       if (!col) return undefined;
-      const mine = nums.filter((n) => nearestGroup(n.x) === col.g).sort((a, b) => a.y - b.y);
+      const mine = nums.filter((n) => nearestGroup(n) === col.g).sort((a, b) => a.y - b.y);
       return mine[col.level]?.v ?? (col.level === 1 ? undefined : mine[0]?.v);
     };
     const lots = pick("lots");

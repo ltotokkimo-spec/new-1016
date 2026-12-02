@@ -2,7 +2,7 @@ import { NewsPane } from "./news";
 import { ActiveTag } from "./activeTag";
 import { DayTradeRank } from "./dayTrade";
 import { ProfilePanel } from "./profile";
-import { nameLookup, parseOcrHoldings, soldByOmission, type OcrLine } from "../engine/ocrHoldings";
+import { nameLookup, parseOcrShots, soldByOmission, type OcrLine } from "../engine/ocrHoldings";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
@@ -868,27 +868,43 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
 
   // 用 Claude App 辨識截圖（免費，11/12 使用者要求拿掉付費的照片匯入）：複製提問、打開 Claude App，回覆貼回來整理成持股
   // 手機內建辨識（11/12 使用者：不用 Claude App，截圖直接在手機上辨識；免費、離線）
-  const ocrToHoldings = (lines: OcrLine[]) => {
+  // 12/2 使用者：台股、美股要分開截圖，一次只能選一張太麻煩 → 可一次選多張，每張各自辨識，再合併成同一份確認清單
+  // （各張分開解析：不同截圖的座標不能混在一起；同一檔出現在多張，例如捲動截圖重疊，只留第一張的）
+  const ocrToHoldings = (shots: OcrLine[][]) => {
     const st = getState();
     const lookup = nameLookup([...st.holdings, ...st.tw.scored, ...st.etf.scored, ...Object.entries(st.prices).map(([code, p]) => ({ code, name: p?.name ?? "" }))]);
-    const rows = parseOcrHoldings(lines, lookup);
-    if (!rows.length) { setOcrSeen([...lines].sort((a, b) => a.y - b.y || a.x - b.x).map((l) => l.text.trim()).filter(Boolean)); setErr("截圖裡沒有辨識到持股（要有「股數」和「均價」欄位的庫存畫面）。可以改用下面的「用 Claude App 辨識」。"); return; }
-    setOcrSeen(null); setErr(""); setImporting({ rows, note: rows.some((r) => !r.code) ? "有幾檔只辨識到名稱、對不到代號，請補上代號" : "" });
+    const { rows, empty } = parseOcrShots(shots, lookup);
+    if (!rows.length) {
+      const lines = shots.flat();
+      setOcrSeen([...lines].sort((a, b) => a.y - b.y || a.x - b.x).map((l) => l.text.trim()).filter(Boolean));
+      setErr("截圖裡沒有辨識到持股（要有「股數」和「均價」欄位的庫存畫面）。可以改用下面的「用 Claude App 辨識」。");
+      return;
+    }
+    const notes: string[] = [];
+    if (shots.length > 1) notes.push(`${shots.length} 張截圖合併辨識出 ${rows.length} 檔`);
+    if (empty.length) notes.push(`第 ${empty.join("、")} 張沒有辨識到持股（已略過）`);
+    if (rows.some((r) => !r.code)) notes.push("有幾檔只辨識到名稱、對不到代號，請補上代號");
+    setOcrSeen(null); setErr(""); setImporting({ rows, note: notes.join("；") });
   };
   const onOcr = async (e: Event) => {
     const input = e.target as HTMLInputElement;
-    const file = input.files?.[0];
+    const files = [...(input.files ?? [])];
     input.value = "";
-    if (!file) return;
+    if (!files.length) return;
     setBusy(true); setErr("");
-    try { ocrToHoldings(await recognizeText(await fileToBase64(file))); }
+    try {
+      const shots: OcrLine[][] = [];
+      for (const f of files) shots.push(await recognizeText(await fileToBase64(f)));
+      ocrToHoldings(shots);
+    }
     catch (e2: any) { setErr(`手機辨識失敗：${e2?.message ?? e2}。可以改用「用 Claude App 辨識」。`); }
     finally { setBusy(false); }
   };
   // 自動測試用：把合成的庫存截圖送進同一套手機辨識流程
   useEffect(() => {
-    (window as any).__srOcrBase64 = async (b64: string) => { setBusy(true); try { ocrToHoldings(await recognizeText(b64)); } catch (e2: any) { setErr(String(e2?.message ?? e2)); } finally { setBusy(false); } };
-    return () => { delete (window as any).__srOcrBase64; };
+    (window as any).__srOcrBase64 = async (b64: string) => { setBusy(true); try { ocrToHoldings([await recognizeText(b64)]); } catch (e2: any) { setErr(String(e2?.message ?? e2)); } finally { setBusy(false); } };
+    (window as any).__srOcrBase64s = async (list: string[]) => { setBusy(true); try { const shots: OcrLine[][] = []; for (const b of list) shots.push(await recognizeText(b)); ocrToHoldings(shots); } catch (e2: any) { setErr(String(e2?.message ?? e2)); } finally { setBusy(false); } };
+    return () => { delete (window as any).__srOcrBase64; delete (window as any).__srOcrBase64s; };
   }, [broker]);
   const [appOpen, setAppOpen] = useState(false);
   const [appText, setAppText] = useState("");
@@ -943,11 +959,11 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
       {tab !== "stats" && <><div class="row" style={{ marginTop: "12px" }}>
         <label class="btn" style={{ flex: 1 }} aria-disabled={busy} data-testid="ocr-import">
           {busy ? "辨識中…" : <><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>截圖匯入（免費）</>}
-          <input type="file" accept="image/*" hidden disabled={busy} onChange={onOcr} data-testid="ocr-input" />
+          <input type="file" accept="image/*" multiple hidden disabled={busy} onChange={onOcr} data-testid="ocr-input" />
         </label>
         <button class="btn secondary" onClick={() => setAdding(true)}>手動新增</button>
       </div>
-      <div class="muted" style={{ fontSize: "12px", marginTop: "6px", lineHeight: 1.6 }}>選一張{brokerLabel}證券 App 的「庫存」截圖，手機直接辨識（不用網路、不花錢）；截圖上沒有的{brokerLabel}持股會當作已賣出。辨識不準時可以
+      <div class="muted" style={{ fontSize: "12px", marginTop: "6px", lineHeight: 1.6 }}>選{brokerLabel}證券 App 的「庫存」截圖（台股、美股可以一次選好幾張），手機直接辨識（不用網路、不花錢）；截圖上沒有的{brokerLabel}持股會當作已賣出。辨識不準時可以
         <button class="linkbtn" style={{ fontSize: "12px" }} onClick={() => setAppOpen(!appOpen)} data-testid="app-import-toggle">改用 Claude App 辨識</button>。</div>
       {appOpen && (
         <div class="card stack" style={{ marginTop: "10px" }} data-testid="app-import">
@@ -1250,7 +1266,9 @@ function ImportReview({ data, onDone, broker }: { data: { rows: ImportedHolding[
   const [err, setErr] = useState("");
   const upd = (i: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   // 這家券商原本有、截圖上沒有的持股：預設視為已賣出（11/12 使用者），用最新價估算已實現損益；不想移除可取消勾選
-  const mine = holdings.filter((h) => brokerOf(h) === broker);
+  // 12/2 使用者：台股、美股分開截圖。這次截圖只有台股，美股持股就不能被當成「截圖上沒有＝已賣出」（反之亦然）→ 只比對這次截圖有涵蓋到的市場
+  const shotMk = new Set(rows.filter((r) => r.keep).map((r) => (r.market ?? marketOf(r.code.trim().toUpperCase(), r.market)) === "US" ? "US" : "TW"));
+  const mine = holdings.filter((h) => brokerOf(h) === broker && shotMk.has(h.market === "US" ? "US" : "TW"));
   const gone = soldByOmission(mine, rows.filter((r) => r.keep), (c) => getState().live[c]?.price ?? getState().prices[c]?.close ?? findScored(c)?.close);
   const [drop, setDrop] = useState<Record<string, boolean>>(() => Object.fromEntries(gone.map((g) => [g.id, true])));
   const dropped = gone.filter((g) => drop[g.id] !== false);

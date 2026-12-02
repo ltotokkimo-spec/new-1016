@@ -201,6 +201,17 @@ export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) =>
   return rows.filter((h) => { const k = h.code || h.name; if (seen.has(k)) return false; seen.add(k); return true; }).map(({ y: _y, ...h }) => h);
 }
 
+/** 多張截圖（例如台股一張、美股一張）：每張各自辨識再合併；同一檔出現在多張（捲動截圖重疊）只留第一張的。empty＝沒辨識到持股的是第幾張（從 1 起） */
+export function parseOcrShots(shots: OcrLine[][], codeOfName: (name: string) => string | undefined = () => undefined): { rows: OcrHolding[]; empty: number[] } {
+  const rows: OcrHolding[] = [], seen = new Set<string>(), empty: number[] = [];
+  shots.forEach((lines, i) => {
+    const got = parseOcrHoldings(lines, codeOfName);
+    if (!got.length) empty.push(i + 1);
+    for (const h of got) { const k = `${h.market}:${h.code || h.name}`; if (seen.has(k)) continue; seen.add(k); rows.push(h); }
+  });
+  return { rows, empty };
+}
+
 /** 名稱對代號：去空白、全形轉半形後完全相同優先，其次前綴相同（截圖名稱被截斷） */
 export function nameLookup(list: { code: string; name: string }[]): (name: string) => string | undefined {
   const m = new Map<string, string>();

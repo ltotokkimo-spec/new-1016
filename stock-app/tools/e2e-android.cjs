@@ -1911,6 +1911,18 @@ function check(ok, name, detail = "") {
     await shot("06c3-元大深色庫存辨識");
     check(["00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => yRows.includes(x)), "元大深色「庫存」畫面（兩層表頭、名稱換行、現股列）辨識出 4 檔的代號、股數、均價", JSON.stringify({ yRows, yErr }).slice(0, 400));
     if (yRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
+    // 12/2 使用者：台股、美股要分開截圖，一次只能選一張太麻煩 → 截圖匯入可一次選多張，各張辨識後合併成同一份確認清單
+    const multiAttr = await page.$eval('[data-testid="ocr-input"]', (e) => e.multiple).catch(() => false);
+    await page.evaluate((l) => window.__srOcrBase64s(l), [ocrB64, yB64]);
+    await page.waitForSelector(".import-row, .error", { timeout: 60000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const mRows = await page.$$eval(".import-row", (rs) => rs.map((r) => [...r.querySelectorAll("input:not([type=checkbox])")].map((i) => i.value).join("|"))).catch(() => []);
+    const mNote = await page.$eval(".sheet", (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+    log("多張截圖匯入", JSON.stringify({ multiAttr, mRows, mNote: mNote.slice(0, 300) }));
+    await shot("06c4-多張截圖匯入");
+    check(multiAttr && ["2317|3000|198.5", "2603|2000|210", "2882|5000|61.2", "00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5"].every((x) => mRows.includes(x)) && !mRows.includes("2603|1000|210") && /2 張截圖合併辨識出 6 檔/.test(mNote),
+      "截圖匯入可一次選多張：兩張庫存截圖合併成一份確認清單，重複的 2603 只留第一張的", JSON.stringify({ multiAttr, mRows, mNote: mNote.slice(0, 200) }));
+    if (mRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     await shot("06c-元大持股");
     await page.click('[data-testid="hold-tab-stats"]');
     await page.waitForSelector('[data-testid="broker-stats"]', { timeout: 5000 }).catch(() => {});

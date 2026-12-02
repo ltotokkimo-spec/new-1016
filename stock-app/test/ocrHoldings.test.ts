@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { nameLookup, parseOcrHoldings, soldByOmission, type OcrLine } from "../src/engine/ocrHoldings";
+import { nameLookup, parseOcrHoldings, parseOcrShots, soldByOmission, type OcrLine } from "../src/engine/ocrHoldings";
 
 // 依兩家券商庫存畫面的「版面」（寬 882 的螢幕座標）排出 ML Kit 會讀到的文字行；股票與數字都是虛構的，不是使用者的持股
 const L = (text: string, x: number, y: number, w: number, h = 34): OcrLine => ({ text, x, y, w, h });
@@ -150,5 +150,26 @@ describe("元大深色庫存畫面（11/13 使用者回報辨識失敗；股票�
     const r = parseOcrHoldings(body, look);
     expect(r.map((h) => [h.code, h.shares, h.cost])).toEqual(want);
     expect(r.map((h) => h.name)).toEqual(["測試高息", "測試乙", "測試丙"]); // 「股」「現」小標記要拿掉
+  });
+});
+
+describe("多張截圖一次匯入（12/2：台股、美股分開截圖）", () => {
+  it("每張各自辨識再合併：兩張不同的庫存畫面 → 兩張的持股都在", () => {
+    const r = parseOcrShots([yuanta, pocket], lookup);
+    expect(r.empty).toEqual([]);
+    expect(r.rows.map((h) => h.code)).toEqual(expect.arrayContaining(["00999A", "00998L", "2330", "2317", "0056", "0050"]));
+    expect(new Set(r.rows.map((h) => h.code)).size).toBe(r.rows.length);
+  });
+  it("同一檔出現在兩張（捲動截圖重疊）只留第一張的", () => {
+    const r = parseOcrShots([pocket, pocket], lookup);
+    expect(r.rows.map((h) => h.code)).toEqual(parseOcrHoldings(pocket, lookup).map((h) => h.code));
+  });
+  it("其中一張讀不到持股：記下是第幾張，其他張照常", () => {
+    const r = parseOcrShots([[L("沒有庫存", 10, 10, 100)], pocket], lookup);
+    expect(r.empty).toEqual([1]);
+    expect(r.rows.length).toBe(parseOcrHoldings(pocket, lookup).length);
+  });
+  it("全部讀不到 → rows 為空", () => {
+    expect(parseOcrShots([[L("abc", 1, 1, 10)], []], lookup)).toEqual({ rows: [], empty: [1, 2] });
   });
 });

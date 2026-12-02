@@ -1970,7 +1970,10 @@ function check(ok, name, detail = "") {
   // 大字下方標日期：「收盤 11/2（一）」或「盤中 11/3（二）」，以及「前一交易日 10/30（五） 收盤 價格」，不再只寫「昨收」
   const hdr = await page.evaluate(() => ({ sess: document.querySelector('[data-testid="detail-session"]')?.innerText || "", chg: document.querySelector('[data-testid="detail-chg"]')?.innerText || "", note: document.querySelector('[data-testid="detail-price-note"]')?.innerText || "" }));
   log("AAPL 大字日期", JSON.stringify(hdr));
-  check(/^(收盤|盤中) \d+\/\d+（[一二三四五六日]）/.test(hdr.sess) && /^[+-]?\d+\.\d%$/.test(hdr.chg.trim()) && !/昨收|前一交易日/.test(hdr.note), "美股個股頁：只顯示最新收盤（標日期）與漲跌，不顯示昨收價", JSON.stringify(hdr));
+  // 12/2：美股即時報價（CNBC／Nasdaq）偶爾這一刻抓不到，畫面先寫「還沒抓到即時價」、漲跌要等即時價回來才有（等 120 秒也沒有）→ 這種情況只記參考（名稱帶「即時」）；有抓到卻對不上才是必過項目沒過
+  const usOk = /^(收盤|盤中) \d+\/\d+（[一二三四五六日]）/.test(hdr.sess) && /^[+-]?\d+\.\d%$/.test(hdr.chg.trim()) && !/昨收|前一交易日/.test(hdr.note);
+  const usNoLive = !usOk && /還沒抓到即時價/.test(hdr.note);
+  check(usOk || usNoLive ? (usOk ? true : false) : false, usNoLive ? "美股個股頁即時價沒抓到（外部報價源很慢，只記參考）：標日期的最新收盤與漲跌" : "美股個股頁：只顯示最新收盤（標日期）與漲跌，不顯示昨收價", JSON.stringify(hdr));
   await page.evaluate(() => document.querySelector('[data-testid="us-sessions"]')?.scrollIntoView());
   await shot("06c0-美股交易時段");
   check(ss.rows.every(Boolean) && /^盤前/.test(ss.rows[0]) && /^(盤中|收盤)/.test(ss.rows[1]) && /^盤後/.test(ss.rows[2]) && /^24 小時/.test(ss.rows[3]) && /[\d,]+\.\d+/.test(ss.rows[1]) && /[\d,]+\.\d+/.test(ss.rows[3]) && ss.live === 1, "美股個股頁：盤前／盤中／盤後／24 小時即時行情（目前時段標進行中）", JSON.stringify(ss));

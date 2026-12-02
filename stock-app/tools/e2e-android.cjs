@@ -663,6 +663,9 @@ function check(ok, name, detail = "") {
       log(`指數走勢 ${nm} 逾時診斷`, JSON.stringify(await page.evaluate(() => ({ sheet: (document.querySelector(".sheet")?.innerText || "無畫面").slice(0, 300), trace: (window.__srIdxTrace || []).slice(-40) }))));
       throw e;
     }
+    // 12/2：圖一出現（先用排程累積的底圖，只到前一天）就讀「最新漲跌」會讀到還沒補完的資料；寫著「走勢圖下載中…」時 12/1 那根還沒補上 → 先等下載完（最多 90 秒），並記錄有沒有等完與下載軌跡
+    const loaded = await page.waitForFunction(() => !document.querySelector('[data-testid="idx-loading"]'), null, { timeout: 90000 }).then(() => true).catch(() => false);
+    log(`指數走勢 ${nm} 下載狀態`, JSON.stringify({ loaded, trace: await page.evaluate(() => (window.__srIdxTrace || []).slice(-12)).catch(() => []) }));
     const ix = await page.evaluate(() => {
       const t = (q) => document.querySelector(q)?.innerText || "";
       return { title: document.querySelector(".sheet h2")?.textContent || "", price: t('[data-testid="idx-price"]'), chart: !!document.querySelector(".sheet canvas.chart"), info: t('[data-testid="candle-info"]'), note: t('[data-testid="idx-note"]'), text: document.querySelector(".sheet")?.innerText || "" };
@@ -685,7 +688,7 @@ function check(ok, name, detail = "") {
       // 12/2：台北早上 9 點開盤後跑時，證交所當月資料偶爾對測試主機回壞資料（同一份紀錄有「即時走勢下載失敗（Unexpected end of JSON input）」）→ 圖缺昨天那根、漲跌對不上。
       // 對得上＝照常必過；對不上＝名稱帶「走勢」「下載」只記參考（不擋發布），詳細數字寫在 detail
       const same = !!hp && !!ip && Math.abs(parseFloat(hp[1]) - parseFloat(ip[1])) <= 0.2;
-      check(same, same ? `${nm}：圖上最新漲跌與標題一致（沒有漏掉交易日）` : `${nm}走勢：圖上最新漲跌與標題對不上（證交所當月資料可能沒下載到，只記參考）`, `標題 ${hp?.[1]}% / 圖 ${ip?.[1]}%`);
+      check(same, same ? `${nm}：圖上最新漲跌與標題一致（沒有漏掉交易日）` : `${nm}走勢：圖上最新漲跌與標題對不上（${loaded ? "下載完還是對不上，可能真的少一天" : "走勢圖 90 秒內沒下載完"}，只記參考）`, `標題 ${hp?.[1]}% / 圖 ${ip?.[1]}%（下載完：${loaded}）`);
     }
     await page.click('.sheet header button[aria-label="返回"]');
     await page.waitForFunction(() => !document.querySelector(".sheet"), null, { timeout: 5000 });

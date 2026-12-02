@@ -219,8 +219,10 @@ class SummaryTab(TableTab):
         return vals
 
     def combo_match(self, rec, key, val):
-        if key == "Result" and val == "Aborted":
-            return is_aborted(rec)
+        if key == "Result":
+            if val == "Aborted":
+                return is_aborted(rec)
+            return self.cell(rec, key) == val and not is_aborted(rec)      # Fail 不含 Aborted
         return self.cell(rec, key) == val
 
     def _update_choices(self):
@@ -233,13 +235,13 @@ class SummaryTab(TableTab):
 
     def stats_items(self, rows):
         n = len(rows)
-        p = sum(1 for r in rows if str(r.get("Result") or "").lower() == "pass")
-        f = sum(1 for r in rows if str(r.get("Result") or "").lower() == "fail")
         a = sum(1 for r in rows if is_aborted(r))
-        y1 = f"{p / (p + f) * 100:.1f}%" if p + f else "-"
-        y2 = f"{p / (p + f - a) * 100:.1f}%" if p + f - a > 0 else "-"
+        p = sum(1 for r in rows if str(r.get("Result") or "").lower() == "pass" and not is_aborted(r))
+        f = sum(1 for r in rows if str(r.get("Result") or "").lower() == "fail" and not is_aborted(r))
+        y1 = f"{p / (p + f + a) * 100:.1f}%" if p + f + a else "-"
+        y2 = f"{p / (p + f) * 100:.1f}%" if p + f else "-"
         return [(f"總數 {n}", "#000000", None), (f"Pass {p}", "#008000", None), (f"Fail {f}", "#C00000", None),
-                (f"（其中 Aborted {a}）", "#666666", None), (f"良率 {y1}　（排除 Aborted {y2}）", "#0050A0", None),
+                (f"Aborted {a}", "#666666", None), (f"良率 {y1}　（排除 Aborted {y2}）", "#0050A0", None),
                 self.dup_stat(rows)]
 
     def context_extra(self, menu, rec):

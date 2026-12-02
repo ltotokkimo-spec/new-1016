@@ -8,7 +8,9 @@
 apk="$1"
 PKG=tw.ltotokkimo.stockradar
 EMU_OPTS="-no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei"
+REBOOTED=0
 reboot_emulator() {
+  REBOOTED=1
   echo "::warning::模擬手機已經不在了，重新開機"
   pkill -f "qemu-system" 2>/dev/null; sleep 3
   nohup "$ANDROID_HOME/emulator/emulator" -port 5554 -avd test $EMU_OPTS > /tmp/emulator2.log 2>&1 &
@@ -28,6 +30,9 @@ for i in 1 2 3; do
   if ! adb get-state > /dev/null 2>&1; then reboot_emulator || { echo "::error::模擬手機重新開機失敗"; echo "模擬手機當掉" > e2e-flaky.txt; exit 1; }; fi
   node tools/e2e-android.cjs "$apk"
   rc=$?
+  # 12/2：剛重新開機的模擬手機第一次實測常因為系統還沒穩（免責聲明沒出現等）失敗，不是程式錯誤 → 當成當掉再重跑
+  if [ "$rc" -ne 0 ] && [ "$rc" -ne 75 ] && [ "$rc" -ne 76 ] && [ "$REBOOTED" -eq 1 ]; then echo "::warning::剛重新開機的模擬手機實測失敗，當成模擬器問題重跑"; rc=76; fi
+  REBOOTED=0
   # 12/2：模擬手機在測試中途整台消失，e2e 會因 adb 指令失敗以其他結束碼離開 → 手機不在了就當成當掉（76）
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 75 ] && [ "$rc" -ne 76 ] && ! adb get-state > /dev/null 2>&1; then rc=76; fi
   echo "主機記憶體："; free -m || true

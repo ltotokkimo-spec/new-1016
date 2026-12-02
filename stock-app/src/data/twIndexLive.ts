@@ -4,6 +4,7 @@ import { parseNum } from "./twLive";
 export interface IndexLive {
   name: string; value: number; prevClose: number; change: number; changePct: number;
   date: string; time: string; final: boolean;
+  preOpen?: boolean; // 12/2：還沒有任何成交（證交所開盤前 z 是「-」）→ value 只是昨收，漲跌 0.00% 不是真的「平盤」
   // 大盤量能（只有加權指數帶）：單位已用官方每日量值對準
   volShares?: number; // 累計成交量（股）
   trades?: number; // 累計成交筆數
@@ -32,6 +33,7 @@ export function parseIndexLive(json: any): Record<string, IndexLive> {
     if (!name) continue;
     const prev = parseNum(m.y);
     let value = parseNum(m.z);
+    const preOpen = !Number.isFinite(value);
     if (!Number.isFinite(value)) value = prev; // 開盤前沒有現值，先用昨收
     if (!Number.isFinite(value) || !Number.isFinite(prev)) continue;
     const time = String(m.t ?? "");
@@ -41,7 +43,7 @@ export function parseIndexLive(json: any): Record<string, IndexLive> {
     out[name] = {
       name, value, prevClose: prev, change: value - prev,
       changePct: prev > 0 ? (value / prev - 1) * 100 : NaN,
-      date: String(m.d ?? ""), time, final: time >= "13:30:00",
+      date: String(m.d ?? ""), time, final: time >= "13:30:00", ...(preOpen ? { preOpen: true } : {}),
       volShares: Number.isFinite(lots) && lots > 0 ? lots * 1000 : undefined,
       trades: Number.isFinite(tr) && tr > 0 ? tr : undefined,
       high: Number.isFinite(hi) && hi > 0 ? hi : undefined,

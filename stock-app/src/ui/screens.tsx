@@ -1773,15 +1773,23 @@ function IndexDetail({ name, label, onClose }: { name: string; label?: string; o
           <div class="muted" style={{ fontSize: "12px", textAlign: "right" }}>CNBC 報價</div>
         </div>
       )}
-      {lq && (
+      {lq && (() => {
+        // 12/2：開盤前（還沒有成交）MIS 只給昨收，漲跌是假的 0.00% → 改用最近兩個交易日的收盤算「昨天的漲跌」，和圖上最新一根一致
+        // （開盤前 MIS 的日期是上一個交易日、value 是它的收盤，圖上最新一根就是那一天，直接用圖的最後兩根才會和圖一致）
+        const bars = shown ?? [];
+        const last = bars.at(-1), before = bars.at(-2);
+        const pre = !!lq.preOpen && !!last && !!before && before.close > 0;
+        const chg = pre ? last!.close - before!.close : lq.change, pct = pre ? (last!.close / before!.close - 1) * 100 : lq.changePct;
+        return (
         <div class="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
           <div>
             <div class="big num" data-testid="idx-price">{lq.value.toLocaleString("zh-TW", { maximumFractionDigits: 2 })}</div>
-            <div class={`num ${cls(lq.change)}`}>{lq.change > 0 ? "+" : ""}{lq.change.toFixed(2)}（{lq.changePct > 0 ? "+" : ""}{lq.changePct.toFixed(2)}%）</div>
+            <div class={`num ${cls(chg)}`}>{chg > 0 ? "+" : ""}{chg.toFixed(2)}（{pct > 0 ? "+" : ""}{pct.toFixed(2)}%）</div>
           </div>
-          <div class="muted" style={{ fontSize: "12px", textAlign: "right" }}>{lq.final ? "收盤" : `盤中 ${lq.time.slice(0, 5)}`}</div>
+          <div class="muted" style={{ fontSize: "12px", textAlign: "right" }}>{lq.preOpen ? "今日尚未開盤（顯示昨天收盤）" : lq.final ? "收盤" : `盤中 ${lq.time.slice(0, 5)}`}</div>
         </div>
-      )}
+        );
+      })()}
       <div class="section-title"><span>走勢（日 K）</span></div>
       {err && !shown?.length && <div class="muted" data-testid="idx-err">{err}</div>}
       {!done && <div class="muted" data-testid="idx-loading" style={{ fontSize: "12px" }}>走勢圖下載中…（已有的先畫，其餘陸續補上）</div>}
@@ -1852,7 +1860,7 @@ function DataPane() {
         <>
           <div class="section-title" data-testid="tw-index-title"><span>台股{idxFinal ? "收盤" : idxTime ? `盤中 ${idxTime}` : ""}</span></div>
           <div class="grid2">
-            {liveIdx.map((i) => <div data-testid={`idx-card-${i.name}`} style={{ cursor: "pointer" }} onClick={() => setIdxOpen(i.name)}><Metric k={i.name.replace("發行量加權股價指數", "加權指數")} v={i.value.toLocaleString("zh-TW", { maximumFractionDigits: 2 })} c={cls(i.change)} d={`${i.change > 0 ? "+" : ""}${i.change.toFixed(2)}（${i.changePct > 0 ? "+" : ""}${i.changePct.toFixed(2)}%）`} /></div>)}
+            {liveIdx.map((i) => <div data-testid={`idx-card-${i.name}`} style={{ cursor: "pointer" }} onClick={() => setIdxOpen(i.name)}><Metric k={i.name.replace("發行量加權股價指數", "加權指數")} v={i.value.toLocaleString("zh-TW", { maximumFractionDigits: 2 })} c={i.preOpen ? "" : cls(i.change)} d={i.preOpen ? "今日尚未開盤（昨收）" : `${i.change > 0 ? "+" : ""}${i.change.toFixed(2)}（${i.changePct > 0 ? "+" : ""}${i.changePct.toFixed(2)}%）`} /></div>)}
             {(() => {
               const w = st.idxLive["加權指數"];
               if (!w) return null;

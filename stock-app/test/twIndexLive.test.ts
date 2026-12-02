@@ -43,3 +43,17 @@ describe("台股指數盤中即時（MIS）", () => {
     for (const c of ["tse_t00.tw", "tse_TW50.tw", "tse_t24.tw", "tse_t17.tw"]) expect(u).toContain(c);
   });
 });
+
+describe("開盤前（還沒有成交）", () => {
+  it("z 是「-」時標 preOpen，value 先用昨收（漲跌 0 不是真的平盤）", () => {
+    const r = parseIndexLive({ msgArray: [{ ex: "tse", ch: "t00.tw", y: "41540.04", z: "-", d: "20261201", t: "08:30:00" }] });
+    expect(r["加權指數"].preOpen).toBe(true);
+    expect(r["加權指數"].value).toBe(41540.04);
+    expect(r["加權指數"].change).toBe(0);
+  });
+  it("有成交價時不標 preOpen", () => {
+    const r = parseIndexLive({ msgArray: [{ ex: "tse", ch: "t00.tw", y: "41540.04", z: "41600.00", d: "20261202", t: "09:30:00" }] });
+    expect(r["加權指數"].preOpen).toBeUndefined();
+    expect(r["加權指數"].change).toBeCloseTo(59.96, 2);
+  });
+});

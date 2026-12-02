@@ -20,6 +20,9 @@ const HEAD_WORD = /(名稱|股票|庫存|持有|代號|商品|市價|股價|現�
 const LABEL_ONLY = /^([現现見][股殷服]|現|现|股|融資|融券|零股|下單|資|券|[>＞›〉v])$/; // 「現股」也會被讀成簡體「现股」
 
 const num = (s: string) => Number(s.replace(/,/g, ""));
+/** 「現／股」小標記常和旁邊的代號或名稱黏成一個字串（實機：現4749、股新應材、現元大台灣）：先拿掉再比對 */
+const stripBadge = (s: string) => s.normalize("NFKC").replace(/\s+/g, "").replace(/^([現现見][股殷服]?|股)(?=[\u4e00-\u9fffA-Za-z\d])/, "");
+const CODE_ONLY = /^(00\d{3,4}[A-Z]?|\d{4,5}[A-Z]?)$/;
 const cx = (l: OcrLine) => l.x + l.w / 2;
 const cy = (l: OcrLine) => l.y + l.h / 2;
 const norm = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
@@ -80,8 +83,10 @@ export function splitLines(lines: OcrLine[]): OcrLine[] {
   });
 }
 
-export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) => string | undefined = () => undefined): OcrHolding[] {
-  const ls = splitLines(lines.filter((l) => l.text.trim()));
+type Row = OcrHolding & { y: number };
+
+/** 欄位法：找表頭的欄位，數字依左右位置歸欄 */
+function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | undefined): Row[] {
   const hd = findHeader(ls);
   if (!hd) return [];
   const firstNumX = Math.min(...hd.cols.filter((c) => c.key !== "other").map((c) => c.x));
@@ -92,11 +97,17 @@ export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) =>
   const isAnchor = (l: OcrLine) => /[\u4e00-\u9fffA-Za-z]|^\d{4,5}[A-Z]?$|^00\d{3,4}[A-Z]?$/.test(norm(l.text));
   const isTail = (l: OcrLine) => /^\d{1,2}$/.test(norm(l.text)); // 名稱換行剩下的數字（元大台灣50正「2」、元大台灣「５０」）
   const anchors = body.filter((l) => leftSide(l) && (isAnchor(l) || isTail(l))).sort((a, b) => a.y - b.y);
-  const blocks: OcrLine[][] = [];
-  for (const a of anchors) {
-    const last = blocks[blocks.length - 1];
-    if (last && a.y - (last[last.length - 1].y + last[last.length - 1].h) < mh * 0.9) last.push(a);
-    else if (isAnchor(a)) blocks.push([a]);
+  let blocks: OcrLine[][] = [];
+  // 口袋：每檔最上面一行是代號。12/2 實機：第一行名稱沒讀到時，剩下的第二行名稱被當成新的一檔，把上一檔的數字範圍截斷 → 有 2 個以上的代號行時，一律用代號行切區塊，名稱歸到它上面最近的代號
+  const codeAnchors = anchors.filter((a) => CODE_ONLY.test(stripBadge(a.text)));
+  if (codeAnchors.length >= 2) {
+    blocks = codeAnchors.map((c, i) => [c, ...anchors.filter((a) => a !== c && !codeAnchors.includes(a) && a.y >= c.y && (i + 1 < codeAnchors.length ? a.y < codeAnchors[i + 1].y : true) && a.y - c.y < mh * 8)]);
+  } else {
+    for (const a of anchors) {
+      const last = blocks[blocks.length - 1];
+      if (last && a.y - (last[last.length - 1].y + last[last.length - 1].h) < mh * 0.9) last.push(a);
+      else if (isAnchor(a)) blocks.push([a]);
+    }
   }
   const allNums = body.flatMap(numbersIn).filter((n) => n.x > firstNumX - mh * 3);
   const groups = [...new Set(hd.cols.map((c) => c.g))].map((gi) => { const cs = hd.cols.filter((c) => c.g === gi); return { g: gi, x: cs.reduce((a, c) => a + c.x, 0) / cs.length, x0: Math.min(...cs.map((c) => c.x0)), x1: Math.max(...cs.map((c) => c.x1)) }; });
@@ -105,7 +116,7 @@ export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) =>
     const gap = (g: { x0: number; x1: number }) => (n.x1 < g.x0 ? g.x0 - n.x1 : n.x0 > g.x1 ? n.x0 - g.x1 : 0);
     return groups.reduce((b, c) => { const dc = gap(c), db = gap(b); return dc < db - 1 || (Math.abs(dc - db) <= 1 && Math.abs(c.x - n.x) < Math.abs(b.x - n.x)) ? c : b; }).g;
   };
-  const out: OcrHolding[] = [];
+  const out: Row[] = [];
   blocks.forEach((blk, i) => {
     const top = blk[0].y - mh * 0.6;
     const bottom = i + 1 < blocks.length ? blocks[i + 1][0].y - mh * 0.6 : Infinity;
@@ -119,15 +130,75 @@ export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) =>
     const lots = pick("lots");
     const shares = lots !== undefined ? lots * 1000 : pick("shares");
     const cost = pick("cost");
-    const text = blk.map((l) => l.text).join(" ");
+    const text = blk.map((l) => stripBadge(l.text)).join(" ");
     const codeM = norm(text).match(CODE_RE);
-    const name = norm(blk.filter((l) => !CODE_RE.test(norm(l.text)) || /[一-鿿]/.test(l.text)).map((l) => l.text).join("")).replace(CODE_RE, "").replace(/^(現股|現)/, "");
+    const name = stripBadge(blk.filter((l) => !CODE_RE.test(stripBadge(l.text)) || /[一-鿿]/.test(l.text)).map((l) => stripBadge(l.text)).join("")).replace(CODE_RE, "");
     const code = codeM?.[1] ?? codeOfName(name) ?? "";
     if (!(shares! > 0) || !(cost! > 0)) return;
-    out.push({ code, name: name || code, market: "TW", shares: Math.round(shares!), cost: cost! });
+    out.push({ code, name: name || code, market: "TW", shares: Math.round(shares!), cost: cost!, y: blk[0].y });
   });
+  return out;
+}
+
+/**
+ * 算術備援（12/2 使用者手機一檔都辨識不到、不知道哪一步斷掉）：口袋的每一檔，數字之間有固定關係——
+ * 股價 × 股數 ＝ 市值、成交均價 × 股數 ≈ 總成本（市值 − 總成本 ＝ 損益 當加分，配息 ETF 不成立）。表頭被讀錯、位置亂掉都沒關係：
+ * 用每個代號行底下那一帶的數字，找出同時滿足這幾個關係的股數與均價。只要代號行讀得到就能用。
+ */
+function solveShares(pts: { v: number; x: number; y: number }[]): { shares: number; cost: number } | undefined {
+  const nums = pts.map((p) => p.v);
+  const near = (a: number, b: number, rel: number, abs = 1) => Math.abs(a - b) <= Math.max(abs, Math.abs(b) * rel);
+  let best: { shares: number; cost: number; score: number } | undefined;
+  for (let is = 0; is < nums.length; is++) {
+    const s = nums[is];
+    if (!(Number.isInteger(s) && s >= 1 && s <= 1e7)) continue;
+    for (let ip = 0; ip < nums.length; ip++) for (let im = 0; im < nums.length; im++) {
+      if (ip === is || im === is || ip === im || !(nums[ip] > 0) || !(nums[im] > 0) || !near(nums[ip] * s, nums[im], 0.002)) continue;
+      for (let ia = 0; ia < nums.length; ia++) for (let it = 0; it < nums.length; it++) {
+        if ([is, ip, im].includes(ia) || [is, ip, im, ia].includes(it) || !(nums[ia] > 0) || !(nums[it] > 0) || !near(nums[ia] * s, nums[it], 0.006, 2)) continue;
+        const pnl = nums[im] - nums[it];
+        const hasPnl = nums.some((x, i) => ![is, ip, im, ia, it].includes(i) && near(x, pnl, 0.03, 2));
+        // 股價×股數＝市值、均價×股數＝總成本 兩組在股價和均價差不多時（差 1% 內）可以互換 → 用口袋的版面決勝：股價在均價左邊、市值在總成本上面
+        const score = 1 + (hasPnl ? 1 : 0) + (pts[ip].x < pts[ia].x ? 1 : 0) + (pts[im].y < pts[it].y ? 1 : 0);
+        if (!best || score > best.score) best = { shares: s, cost: nums[ia], score };
+      }
+    }
+  }
+  // 損益只當加分：配息的 ETF（0050、00406A）累積損益含已領股息，「市值 − 總成本 ＝ 損益」不成立；股價×股數＝市值、均價×股數≈總成本兩個關係同時成立就夠區分了
+  return best ? { shares: best.shares, cost: best.cost } : undefined;
+}
+
+function parseBySemantics(ls: OcrLine[], codeOfName: (name: string) => string | undefined): Row[] {
+  if (!ls.length) return [];
+  const W = Math.max(...ls.map((l) => l.x + l.w));
+  const hs = ls.map((l) => l.h).sort((a, b) => a - b), mh = hs[hs.length >> 1] || 20;
+  const left = ls.filter((l) => cx(l) < W * 0.4 && l.x < W * 0.3 && !LABEL_ONLY.test(norm(l.text)));
+  const codes = left.filter((l) => CODE_ONLY.test(stripBadge(l.text))).sort((a, b) => a.y - b.y);
+  if (!codes.length) return [];
+  const gaps = codes.slice(1).map((c, i) => c.y - codes[i].y).sort((a, b) => a - b);
+  const span = gaps.length ? gaps[gaps.length >> 1] * 1.3 : mh * 7;
+  const out: Row[] = [];
+  codes.forEach((c, i) => {
+    const top = c.y - mh * 0.5, bottom = Math.min(i + 1 < codes.length ? codes[i + 1].y - mh * 0.5 : Infinity, c.y + span);
+    const band = ls.filter((l) => cy(l) >= top && l.y < bottom);
+    const nums = band.filter((l) => cx(l) > W * 0.2 && l.x > c.x + c.w * 0.5).flatMap(numbersIn);
+    const sol = solveShares(nums);
+    if (!sol) return;
+    const nameText = stripBadge(band.filter((l) => l !== c && left.includes(l) && !CODE_ONLY.test(stripBadge(l.text)) && /[\u4e00-\u9fff]/.test(l.text)).map((l) => stripBadge(l.text)).join(""));
+    const code = stripBadge(c.text);
+    out.push({ code, name: nameText || code, market: "TW", shares: sol.shares, cost: sol.cost, y: c.y });
+  });
+  return out;
+}
+
+export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) => string | undefined = () => undefined): OcrHolding[] {
+  const ls = splitLines(lines.filter((l) => l.text.trim()));
+  const byCol = parseByColumns(ls, codeOfName);
+  const bySem = parseBySemantics(ls, codeOfName);
+  // 欄位法優先；欄位法讀不到的代號，用算術備援補上
+  const rows: Row[] = [...byCol, ...bySem.filter((h) => !byCol.some((x) => (x.code && x.code === h.code) || (!x.code && x.name === h.name)))].sort((a, b) => a.y - b.y);
   const seen = new Set<string>();
-  return out.filter((h) => { const k = h.code || h.name; if (seen.has(k)) return false; seen.add(k); return true; });
+  return rows.filter((h) => { const k = h.code || h.name; if (seen.has(k)) return false; seen.add(k); return true; }).map(({ y: _y, ...h }) => h);
 }
 
 /** 名稱對代號：去空白、全形轉半形後完全相同優先，其次前綴相同（截圖名稱被截斷） */

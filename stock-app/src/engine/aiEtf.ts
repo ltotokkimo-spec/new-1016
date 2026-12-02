@@ -204,6 +204,55 @@ export function oversold(trades: EtfTrade[]): Record<string, number> {
   return out;
 }
 
+// ---------- 損益表（12/2 使用者：每個自組 ETF 頁面可切換看本日／本月／本季／本年損益）----------
+export type PnlPeriod = "day" | "month" | "quarter" | "year";
+
+/** 這個期間從哪一天開始（YYYYMMDD，含）：本日＝今天、本月＝1 號、本季＝1／4／7／10 月 1 號、本年＝1 月 1 號 */
+export function pnlPeriodStart(period: PnlPeriod, today: string): string {
+  const y = today.slice(0, 4), m = Number(today.slice(4, 6));
+  if (period === "day") return today;
+  if (period === "month") return `${y}${String(m).padStart(2, "0")}01`;
+  if (period === "quarter") return `${y}${String(Math.floor((m - 1) / 3) * 3 + 1).padStart(2, "0")}01`;
+  return `${y}0101`;
+}
+
+/** 期間內賣出的已實現損益（from 含）：賣出實收（已扣手續費與證交稅）減去當時的平均成本 × 股數 */
+export function realizedSince(trades: EtfTrade[], from: string): number {
+  const pn = tradePnls(trades, () => undefined); // 賣出的損益和現價無關
+  return trades.reduce((a, t) => a + (t.side === "sell" && t.date >= from ? pn[t.id] ?? 0 : 0), 0);
+}
+
+export interface PnlStatement {
+  period: PnlPeriod; from: string; fromInception: boolean; // fromInception：這個期間開始之前還沒有淨值紀錄 → 期初用起始資金，從組合開始算起
+  baseNav: number; flows: number; endNav: number; // 期初淨值、期間存入（＋）／提領（－）、期末淨值
+  pnl: number; ret: number; // 期間損益＝期末 − 期初 − 存提款；報酬率＝損益 ÷（期初＋存提款）
+  realized: number; dividends: number; unrealized: number; // 損益拆成：賣出已實現、股息入帳、持股漲跌（未實現變動，含買進手續費）
+  baseBench: number; endBench: number; benchPnl: number; benchRet: number; // 同樣的錢買 0050 的對照
+}
+
+/**
+ * 損益表：期初淨值＝期間開始前最後一筆淨值紀錄（沒有就用起始資金）；期末淨值用現在這一刻的淨值。
+ * 期間損益 ＝ 期末 − 期初 − 期間存提款；拆成「賣出已實現 ＋ 股息 ＋ 持股漲跌」，三項加起來剛好等於損益。
+ */
+export function pnlStatement(etf: AiEtf, endNav: number, endBench: number, period: PnlPeriod, today: string): PnlStatement {
+  const from = pnlPeriodStart(period, today);
+  const before = [...etf.nav].filter((x) => x.date < from).sort((a, b) => a.date.localeCompare(b.date)).at(-1);
+  const fromInception = !before;
+  const eff = fromInception ? "00000000" : from;
+  const baseNav = before?.nav ?? etf.budget, baseBench = before?.bench ?? etf.budget;
+  const flows = (etf.flows ?? []).filter((f) => f.date >= eff).reduce((a, f) => a + f.amount, 0);
+  const dividends = (etf.dividends ?? []).filter((d) => d.date >= eff).reduce((a, d) => a + d.amount, 0);
+  const realized = realizedSince(etf.trades, eff);
+  const pnl = endNav - baseNav - flows;
+  const benchPnl = endBench - baseBench - flows;
+  const base = baseNav + flows, bbase = baseBench + flows;
+  return {
+    period, from, fromInception, baseNav, flows, endNav, pnl, ret: base > 0 ? pnl / base : 0,
+    realized, dividends, unrealized: pnl - realized - dividends,
+    baseBench, endBench, benchPnl, benchRet: bbase > 0 ? benchPnl / bbase : 0,
+  };
+}
+
 /** 用目前價格算淨值；0050 對照組：每次買賣都用同樣金額買賣 0050 */
 export function valuate(etf: AiEtf, price: (code: string) => number | undefined): Valuation {
   let cash = etf.budget, bCash = etf.budget, bUnits = 0, lastBench = NaN;

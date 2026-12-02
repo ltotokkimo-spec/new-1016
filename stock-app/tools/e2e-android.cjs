@@ -934,6 +934,22 @@ function check(ok, name, detail = "") {
     await page.waitForSelector("nav.tabs", { timeout: 60000 });
     log("重開完成，繼續測");
   };
+  // 12/2 使用者：每個自組 ETF 頁面有損益表（本日／本月／本季／本年）；逐一切換，標題與損益數字都要出來
+  const checkPnl = async (tid, label) => {
+    const has = await page.waitForSelector(`[data-testid="${tid}-card"]`, { timeout: 10000 }).then(() => true).catch(() => false);
+    if (!has) return check(false, `${label}：有損益表卡片`, "找不到");
+    await page.evaluate((id) => document.querySelector(`[data-testid="${id}-card"]`)?.scrollIntoView({ block: "center" }), tid);
+    const seen = {};
+    for (const p of ["day", "month", "quarter", "year"]) {
+      await page.evaluate((id) => document.querySelector(`[data-testid="${id}"]`)?.click(), `${tid}-${p}`);
+      await sleep(250);
+      seen[p] = await page.evaluate((id) => ({ range: document.querySelector(`[data-testid="${id}-range"]`)?.innerText || "", total: (document.querySelector(`[data-testid="${id}-total"]`)?.innerText || "").replace(/\s+/g, ""), real: document.querySelector(`[data-testid="${id}-realized"]`)?.innerText || "", bench: document.querySelector(`[data-testid="${id}-bench"]`)?.innerText.replace(/\s+/g, " ") || "" }), tid);
+    }
+    log(`${label} 損益表`, JSON.stringify(seen));
+    const ok = /本日/.test(seen.day.range) && /本月/.test(seen.month.range) && /本季/.test(seen.quarter.range) && /本年/.test(seen.year.range) && Object.values(seen).every((x) => /[+-]?[\d,]+.*（[+-]?\d+\.\d\d%）/.test(x.total) && /[\d,-]/.test(x.real) && /同樣的錢買 0050/.test(x.bench));
+    check(ok, `${label}：損益表可切換本日／本月／本季／本年，各有損益、賣出已實現與 0050 對照`, JSON.stringify(seen).slice(0, 300));
+    await page.evaluate((id) => document.querySelector(`[data-testid="${id}-day"]`)?.click(), tid);
+  };
   if (PART === "1") {
     const jsErr1 = errors.filter((e) => !/Failed to load resource|favicon|code: \w*Exception/.test(e));
     check(jsErr1.length === 0, "沒有 JavaScript 程式錯誤", jsErr1.join(" | "));
@@ -984,6 +1000,7 @@ function check(ok, name, detail = "") {
   const dailyV = await page.$eval('[data-testid="daily-today"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(/組合 [+-]?[\d,]+ 元（[+-]?\d+\.\d\d%）・0050 [+-]?[\d,]+ 元/.test(dailyV), "Claude 虛擬操作也顯示每日損益 vs 0050", dailyV.slice(0, 160));
   await shot("05a-Claude虛擬操作");
+  await checkPnl("pnl", "Claude 虛擬");
   {
     const us = await page.$$eval('[data-testid="update-stamp"]', (es) => es.map((e) => e.innerText.replace(/\s+/g, " ")));
     log("更新時間（Claude 虛擬）", JSON.stringify(us));
@@ -1164,6 +1181,7 @@ function check(ok, name, detail = "") {
   log("雙引擎實單", drTxt.slice(0, 600), "下單筆數", drOrders);
   check(/雙引擎實單（照「雙引擎＋」/.test(drTxt) && /資金水位/.test(drTxt) && /投入 50\.0 萬/.test(drTxt) && (drOrders > 0 || /今天不用下單|還沒有目標配置/.test(drTxt)), "自組ETF 有「雙引擎實單」：本金 50 萬，依雙引擎目標配置列出要下的單", drTxt.slice(drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0, (drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0) + 120) + " … " + drTxt.slice(-260));
   await shot("05d6-雙引擎實單");
+  { const rt = await page.$eval('[data-testid="dualreal-realized-today"]', (e) => e.innerText.replace(/\s+/g, "")).catch(() => ""); check(/^[+-]?[\d,]+/.test(rt), "雙引擎實單資金水位有「今日已實現」", rt); }
   { // 12/1 晚新版：輕量——沒有流光／光暈動畫，不自動輪詢；記下畫面上跑著幾個動畫，方便之後比較
     const lite = await page.evaluate(() => ({ fx: document.querySelectorAll('[data-testid="dualreal"] .wb-cost, [data-testid="dualreal"] .wb-cash, [data-testid="dualreal"] .wb-halo, [data-testid="dualreal"] .wb-seg').length, bar: !!document.querySelector('[data-testid="dualreal-bar"]'), anim: document.getAnimations?.().length ?? -1 }));
     log("雙引擎實單輕量檢查", JSON.stringify(lite));
@@ -1383,6 +1401,8 @@ function check(ok, name, detail = "") {
   const tpKeys = Object.keys(tpv.tp);
   check(tpKeys.length > 0 && tpKeys.every((k) => tpv.tp[k].bars >= 5) && tpKeys.every((k) => { const t = tpv.tp[k]; const want = t.gain >= 0.1 && t.price < t.ma5; const lock = t.stop > t.avgCost && Number.isFinite(t.price) && t.price <= t.stop; return want === t.hit && tpv.lights.includes(k) === (t.hit || lock); }), "我的實單「達標離場」紅燈：獲利 ≥ +10% 且跌破 5 日線，或跌破高於均價的停利價才亮，每檔都和條件一致", JSON.stringify(Object.fromEntries(tpKeys.map((k) => [k, { g: Math.round(tpv.tp[k].gain * 1000) / 10, ma5: tpv.tp[k].ma5, px: tpv.tp[k].price, hit: tpv.tp[k].hit }]))).slice(0, 400));
   check(tpKeys.length > 0 && tpKeys.every((k) => { const t = tpv.tp[k]; const want = Number.isFinite(t.price) && t.price <= t.stop && !(t.stop > t.avgCost); return tpv.stops.includes(k) === want; }), "我的實單「跌破停損」綠燈：現價 ≤ 停損價（停損價不高於均價）才亮，每檔都和條件一致", JSON.stringify(Object.fromEntries(tpKeys.map((k) => [k, { px: tpv.tp[k].price, stop: tpv.tp[k].stop, on: tpv.stops.includes(k) }]))).slice(0, 400));
+  await checkPnl("real-pnl", "我的實單");
+  { const rt = await page.$eval('[data-testid="real-realized-today"]', (e) => e.innerText.replace(/\s+/g, "")).catch(() => ""); check(/^[+-]?[\d,]+/.test(rt), "我的實單資金水位有「今日已實現」", rt); }
   { // 12/2 使用者：持股列每一檔有「修改」，可以改股數與均價（只開表單看預覽、不真的儲存，免得影響後面的檢查）
     const eb = await page.$('[data-testid^="edit-btn-"]');
     check(!!eb, "我的實單每一檔持股有「修改」按鈕", String(!!eb));

@@ -17,7 +17,7 @@ import { onAppResume, readClipboard } from "../lib/clip";
 import { DUAL_REAL, dualExitOrders, dualOrders, fullTargets, soldSinceDecision, waterLevel, type DualOrder, type WaterLevel } from "../engine/dualReal";
 import { limitFromChg } from "../lib/limit";
 import { isEtf } from "../data/tw";
-import { emptyEtf, type AiEtf, type Valuation } from "../engine/aiEtf";
+import { emptyEtf, pnlStatement, realizedSince, type AiEtf, type PnlPeriod, type Valuation } from "../engine/aiEtf";
 import { addWeekdays, isWeekday, nextWeekday, openedOn, orderDay, pretty, prettyW, taipeiClock, taipeiHour, taipeiToday } from "../lib/dates";
 import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan } from "../engine/virtualEtf";
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
@@ -66,6 +66,54 @@ function TradeLine({ t, pnl, over }: { t: EtfTrade; pnl?: number; over?: number 
 const TRADE_HINT = "賣出的損益是這筆已實現的賺賠（已扣手續費與證交稅）；買進的損益用現價計算，這檔賣光後就不顯示。";
 
 /** 報酬走勢：兩條線（我的組合 vs 0050，報酬率 %）＋重點數字＋逐日表，看得出「到底賺賠多少、贏不贏 0050」 */
+/** 損益表（12/2 使用者：每個自組 ETF 頁面可選看本日／本月／本季／本年損益）：期初淨值、期間存提款、期末淨值 → 期間損益，拆成賣出已實現、股息、持股漲跌，並和同樣的錢買 0050 比 */
+const PNL_LABEL: Record<PnlPeriod, string> = { day: "本日", month: "本月", quarter: "本季", year: "本年" };
+function PnlCard({ etf, nav, bench, tid = "pnl" }: { etf: AiEtf; nav: number; bench: number; tid?: string }) {
+  const [period, setPeriod] = useState<PnlPeriod>(() => { try { const x = localStorage.getItem("pnlPeriod"); return x === "month" || x === "quarter" || x === "year" ? x : "day"; } catch { return "day"; } });
+  const pick = (p: PnlPeriod) => { setPeriod(p); try { localStorage.setItem("pnlPeriod", p); } catch { /* 不重要 */ } };
+  if (!etf.trades.length && !etf.nav.length) return null; // 還沒有任何成交與淨值，沒有可看的損益
+  const today = taipeiToday();
+  const r = pnlStatement(etf, nav, bench, period, today);
+  const row = (k: string, v: number, opts: { sign?: boolean; bold?: boolean; muted?: boolean; id?: string } = {}) => (
+    <div class="row" style={{ justifyContent: "space-between", gap: "8px", padding: "3px 0", fontSize: opts.bold ? "15px" : "13.5px", flexWrap: "nowrap" }}>
+      <span class={opts.muted ? "muted" : ""} style={{ fontWeight: opts.bold ? 700 : 400 }}>{k}</span>
+      <span class={`num ${opts.sign ? cls(v) : ""}`} style={{ fontWeight: opts.bold ? 700 : 400, whiteSpace: "nowrap" }} data-testid={opts.id}>{opts.sign ? signedMoney(v) : fmtMoney(v)}</span>
+    </div>
+  );
+  const rel = r.pnl - r.benchPnl;
+  return (
+    <div class="card stack" data-testid={`${tid}-card`}>
+      <div class="row" style={{ justifyContent: "space-between", alignItems: "baseline" }}>
+        <b>損益表</b>
+        <span class="muted" style={{ fontSize: "12px" }} data-testid={`${tid}-range`}>{PNL_LABEL[period]}：{r.fromInception ? "從組合開始" : pretty(r.from)}起</span>
+      </div>
+      <div class="seg" role="group">
+        {(["day", "month", "quarter", "year"] as PnlPeriod[]).map((p) => <button key={p} aria-pressed={period === p} onClick={() => pick(p)} data-testid={`${tid}-${p}`}>{PNL_LABEL[p]}</button>)}
+      </div>
+      <div style={{ borderTop: "1px solid var(--line)", paddingTop: "4px" }}>
+        {row(r.fromInception ? "期初（起始資金）" : "期初淨值", r.baseNav, { muted: true })}
+        {r.flows !== 0 && row(r.flows > 0 ? "＋ 期間存入" : "－ 期間提領", Math.abs(r.flows), { muted: true })}
+        {row("期末淨值（現在）", r.endNav, { muted: true })}
+      </div>
+      <div style={{ borderTop: "1px solid var(--line)", paddingTop: "4px" }}>
+        <div class="row" style={{ justifyContent: "space-between", alignItems: "baseline", flexWrap: "nowrap" }}>
+          <b style={{ fontSize: "15px" }}>{PNL_LABEL[period]}損益</b>
+          <span class={`num ${cls(r.pnl)}`} style={{ fontWeight: 700, fontSize: "18px", whiteSpace: "nowrap" }} data-testid={`${tid}-total`}>{signedMoney(r.pnl)}（{fmtPct(r.ret, 2)}）</span>
+        </div>
+        <div style={{ paddingLeft: "10px" }}>
+          {row("賣出已實現（扣手續費與證交稅）", r.realized, { sign: true, id: `${tid}-realized` })}
+          {r.dividends !== 0 && row("股息入帳", r.dividends, { sign: true })}
+          {row("持股漲跌（未實現變動，含買進手續費）", r.unrealized, { sign: true })}
+        </div>
+      </div>
+      <div class="muted num" style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid={`${tid}-bench`}>
+        同樣的錢買 0050：<span class={cls(r.benchPnl)}>{signedMoney(r.benchPnl)}（{fmtPct(r.benchRet, 2)}）</span>・{rel >= 0 ? <span class="up">你多賺 {fmtMoney(rel)}</span> : <span class="down">你少賺 {fmtMoney(-rel)}</span>}
+      </div>
+      <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6 }}>期初淨值＝這個期間開始前最後一筆收盤淨值；期間損益 ＝ 期末 − 期初 − 存提款（存入、提領的錢不算賺賠）；賣出已實現＋股息＋持股漲跌，三項加起來剛好等於損益。「本日」在盤中用即時價，收盤後用收盤價。</div>
+    </div>
+  );
+}
+
 /** 我的實單：中途存入／提領資金（記在目前的資料日；提領不能超過現金，要先賣股票） */
 function FlowEditor({ cash, flows, nav, bench }: { cash: number; flows: EtfFlow[]; nav: number; bench: number }) {
   const [open, setOpen] = useState(false);
@@ -827,7 +875,10 @@ function DualWater({ etf, v, price, tid = "dualreal", onFlow = addDualFlow, onRe
       <div style={{ fontSize: "13px", lineHeight: 1.7 }}>
         <div class="row" style={{ justifyContent: "space-between", gap: "8px" }}>
           <span>{w.reserve > 0 && <span class="muted" data-testid={`${tid}-keep-note`}>保留現金 {moneyU(w.reserve)}　</span>}<button style={{ ...link, ...(edit === "cash" ? { textDecoration: "underline" } : {}) }} onClick={() => open("cash")} data-testid={`${tid}-cash-edit`}>✎ 改現金</button>　<button style={{ ...link, ...(edit === "add" ? { textDecoration: "underline" } : {}) }} onClick={() => open("add")} data-testid={`${tid}-add`}>＋再投入</button>　<button style={{ ...link, ...(edit === "keep" ? { textDecoration: "underline" } : {}) }} onClick={() => open("keep")} data-testid={`${tid}-keep`}>🛡 保留現金</button></span>
-          {w.realized !== 0 && <span class="muted" style={{ whiteSpace: "nowrap" }}>已實現 <span class={`num ${cls(w.realized)}`}>{signedMoney(w.realized)}</span></span>}
+          <span class="muted" style={{ whiteSpace: "nowrap", textAlign: "right" }}>
+            {w.realized !== 0 && <>已實現 <span class={`num ${cls(w.realized)}`} data-testid={`${tid}-realized`}>{signedMoney(w.realized)}</span>・</>}
+            今日已實現 <span class={`num ${cls(realizedSince(etf.trades, taipeiToday()))}`} data-testid={`${tid}-realized-today`}>{signedMoney(realizedSince(etf.trades, taipeiToday()))}</span>
+          </span>
         </div>
       </div>
       {edit && (
@@ -973,6 +1024,7 @@ function DualRealScreen() {
         </div>
       </div>
       <DualWater etf={etf} v={v} price={nowPx} lite />
+      <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="dualreal-pnl" />
 
       {etf.nav.length >= 2 && <details open={navOpen} onToggle={(e) => setNavOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="dualreal-nav-box">
         <summary class="section-title" style={{ cursor: "pointer", listStyle: "none" }}><span>{navOpen ? "▾" : "▸"} 報酬走勢</span><span>{etf.nav.length} 天・點開看圖</span></summary>
@@ -2110,6 +2162,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
       {(isTurn || isTurnPlus || isTurnV2) && <TurnRules current={kind} />}
       {isWatch && <CashReserve v={v} nav={val.nav} marketValue={val.marketValue} kind={kind} price={px} />}
       <DailyCompare v={v} liveNav={intraday ? val.nav : undefined} liveBench={intraday ? val.bench : undefined} />
+      <PnlCard etf={v} nav={val.nav} bench={val.bench} tid="pnl" />
 
       {v.nav.length >= 2 && <><div class="section-title"><span>報酬走勢</span><span>{v.nav.length} 天</span></div><NavChart points={v.nav} budget={v.budget} mine={isTurnV2 ? "剛轉強 v2 組合" : isTurnPlus ? "剛轉強＋組合" : isKeep ? "實單＋續抱組合" : isFii ? "外資買超組合" : isBig ? "大型股組合" : isMom ? "強勢股組合" : isCons ? "共識股組合" : isPlus ? "雙引擎＋組合" : isDual ? "雙引擎組合" : isTurn ? "剛轉強組合" : isRule ? "實單規則組合" : isAi ? "AI 供應鏈組合" : isLead ? "權值強化組合" : isRegime ? "攻守輪動組合" : isWide ? "全個股組合" : isWatch ? "N5 觀察組合" : "Claude 虛擬組合"} /></>}
 
@@ -2480,6 +2533,8 @@ function RealEtfScreen() {
         if (etf.trades.length > 0) return <DualWater etf={etf} v={v} price={livePx} tid="real" showMetrics={false} onFlow={(d) => addEtfFlow(d, { nav: v.nav, bench: v.bench })} onReserve={setEtfReserve}>{gauge(true)}</DualWater>;
         return pos.length > 0 || v.cash < v.invested ? <CashGauge fx={{ etf, price: livePx, tid: "real-empty" }} plan={cashPlanMkt} nav={v.nav} marketValue={v.marketValue} note="目標和 Claude 虛擬組合用同一套規則，只是參考：要不要加碼由你決定。" /> : null;
       })()}
+
+      <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="real-pnl" />
 
       {etf.nav.length >= 2 && <><div class="section-title"><span>報酬走勢</span><span>{etf.nav.length} 天</span></div><NavChart points={etf.nav} budget={etf.budget} flows={etf.flows} /></>}
 

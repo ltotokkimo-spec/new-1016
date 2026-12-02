@@ -677,6 +677,13 @@ export async function installUpdate() {
   }
 }
 
+/** 重新打開已下載好的安裝畫面（12/2 使用者：下載完成卻沒有跳出更新選項——Android 14 會把「下載完自動跳出」的畫面擋掉，改由使用者點按再打開） */
+export async function reopenInstaller() {
+  const info = state.update.info;
+  try { await upd.installDownloaded(); set({ update: { status: "installing", info } }); }
+  catch (e: any) { set({ update: { status: "error", info, error: `打不開安裝畫面：${e?.message ?? e}` } }); }
+}
+
 /** 自動測試用：假裝有新版，測試下載與安裝流程（手機上一般不會用到） */
 (globalThis as any).__srForceUpdate = () =>
   set({ update: { status: "ready", info: { current: state.update.info?.current, latest: { versionCode: 999999, versionName: "測試版", notes: "測試下載流程" }, available: true } } });

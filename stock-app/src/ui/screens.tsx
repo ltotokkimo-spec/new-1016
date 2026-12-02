@@ -10,7 +10,7 @@ import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   LIVE_MS,
   findScored, getFetcher, getKv, getState, holdingViews, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
-  saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate,
+  saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
   addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshActiveEtf, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
@@ -1983,7 +1983,13 @@ function UpdateBody({ compact }: { compact?: boolean }) {
       <div class="bar"><i style={{ width: `${pct}%` }} /></div>
     </div>
   );
-  if (u.status === "installing") return <div>下載完成，請在跳出的畫面按「更新」。資料和持股都會保留。</div>;
+  if (u.status === "installing") return (
+    <div class="stack">
+      <div>下載完成，請在跳出的畫面按「更新」。資料和持股都會保留。</div>
+      <div class="muted" style={{ fontSize: "12.5px", lineHeight: 1.6 }}>如果沒有跳出安裝畫面（下載時切去別的畫面，系統有時會把它擋掉），按下面的按鈕重新打開。</div>
+      <button class="btn block" onClick={reopenInstaller} data-testid="install-again">重新打開安裝畫面</button>
+    </div>
+  );
   if (u.status === "needPermission") return (
     <div class="stack">
       <div>第一次更新需要允許：請在剛打開的設定頁開啟「允許安裝這個來源的應用程式」，回到 App 再按一次「立即更新」。</div>

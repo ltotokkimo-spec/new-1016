@@ -2215,6 +2215,10 @@ function check(ok, name, detail = "") {
   check(/packageinstaller/i.test(f2) || firstPublish, "從 GitHub 下載新版並打開 Android 安裝畫面", firstPublish ? `新下載位置第一次發布，還沒有 APK（${f2.slice(0, 60)}）` : f2);
   await sleep(1500);
   await shot("13-更新-安裝畫面");
+  { // 12/2 使用者：下載完成卻沒有跳出更新選項（Android 14 會擋掉背景啟動的安裝畫面）→ 下載完成的狀態要有「重新打開安裝畫面」按鈕可以手動再開
+    const again = await page2.evaluate(() => !!document.querySelector('[data-testid="install-again"]')).catch(() => false);
+    check(again || firstPublish, "更新：下載完成後有「重新打開安裝畫面」按鈕（系統擋掉自動跳出時可以手動再開）", String(again));
+  }
   await device.shell("input keyevent 4");
   await sleep(1000);
 

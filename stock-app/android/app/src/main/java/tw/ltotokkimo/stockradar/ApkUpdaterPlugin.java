@@ -1,5 +1,6 @@
 package tw.ltotokkimo.stockradar;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
@@ -56,6 +57,47 @@ public class ApkUpdaterPlugin extends Plugin {
         call.resolve();
     }
 
+    private File apkFile() { return new File(new File(getContext().getCacheDir(), "updates"), "stock-radar.apk"); }
+
+    /** 打開 Android 安裝畫面；回傳有沒有成功送出（不代表使用者已按更新） */
+    private boolean launchInstaller(File apk) {
+        try {
+            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            final Activity a = getActivity();
+            if (a != null) {
+                final boolean[] ok = { false };
+                final Object lock = new Object();
+                a.runOnUiThread(() -> {
+                    try { a.startActivity(i); ok[0] = true; } catch (Exception e) { ok[0] = false; }
+                    synchronized (lock) { lock.notifyAll(); }
+                });
+                synchronized (lock) { try { lock.wait(3000); } catch (InterruptedException ignored) { } }
+                if (ok[0]) return true;
+            }
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** 已經下載好的安裝檔，再打開一次安裝畫面（前端「重新打開安裝畫面」按鈕用；從使用者點按呼叫，在前景不會被系統擋） */
+    @PluginMethod
+    public void installDownloaded(PluginCall call) {
+        File apk = apkFile();
+        if (!apk.exists() || apk.length() < 1_000_000) { call.reject("找不到已下載的安裝檔，請再按一次「立即更新」重新下載"); return; }
+        if (Build.VERSION.SDK_INT >= 26 && !getContext().getPackageManager().canRequestPackageInstalls()) { call.reject("還沒允許安裝這個來源的應用程式"); return; }
+        final boolean started = launchInstaller(apk);
+        if (!started) { call.reject("打不開安裝畫面"); return; }
+        JSObject r = new JSObject();
+        r.put("started", true);
+        call.resolve(r);
+    }
+
     @PluginMethod
     public void downloadAndInstall(PluginCall call) {
         String url = call.getString("url");
@@ -108,13 +150,12 @@ public class ApkUpdaterPlugin extends Plugin {
                 if (apk.exists()) apk.delete();
                 if (!part.renameTo(apk)) throw new Exception("無法儲存安裝檔");
 
-                Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".fileprovider", apk);
-                Intent i = new Intent(Intent.ACTION_VIEW);
-                i.setDataAndType(uri, "application/vnd.android.package-archive");
-                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-                getContext().startActivity(i);
+                // 12/2：原本在下載執行緒用 Context 直接 startActivity。Android 14 對「從背景啟動畫面」很嚴，下載（約 48 MB）期間使用者切去別的畫面，
+                // 下載完系統會悄悄擋掉安裝畫面，App 卻顯示「下載完成」。改成：優先用前景 Activity、在主執行緒啟動；仍然被擋時，前端有「重新打開安裝畫面」按鈕（使用者點按＝前景，不會被擋）
+                boolean started = launchInstaller(apk);
                 JSObject r = new JSObject();
                 r.put("bytes", apk.length());
+                r.put("started", started);
                 call.resolve(r);
             } catch (Exception e) {
                 call.reject(e.getMessage() == null ? e.toString() : e.getMessage());

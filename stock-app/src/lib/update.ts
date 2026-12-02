@@ -6,7 +6,8 @@ interface ApkUpdater {
   getVersion(): Promise<{ versionCode: number; versionName: string }>;
   canInstall(): Promise<{ allowed: boolean }>;
   openInstallSettings(): Promise<void>;
-  downloadAndInstall(o: { url: string }): Promise<{ bytes: number }>;
+  downloadAndInstall(o: { url: string }): Promise<{ bytes: number; started?: boolean }>;
+  installDownloaded(): Promise<{ started: boolean }>;
   addListener(e: "progress", f: (p: { done: number; total: number }) => void): Promise<PluginListenerHandle>;
 }
 const Updater = registerPlugin<ApkUpdater>("ApkUpdater");
@@ -48,3 +49,6 @@ export async function downloadAndInstall(onProgress: (done: number, total: numbe
   try { return await Updater.downloadAndInstall({ url: APK_URL }); }
   finally { await h.remove(); }
 }
+
+/** 重新打開已下載好的安裝畫面（12/2：Android 14 偶爾把下載完自動跳出的安裝畫面擋掉，讓使用者自己按一下） */
+export async function installDownloaded() { return Updater.installDownloaded(); }

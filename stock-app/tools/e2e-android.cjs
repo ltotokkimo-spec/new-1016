@@ -1942,6 +1942,40 @@ function check(ok, name, detail = "") {
     check(multiAttr && ["2317|3000|198.5", "2603|2000|210", "2882|5000|61.2", "00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5"].every((x) => mRows.includes(x)) && !mRows.includes("2603|1000|210") && /2 張截圖合併辨識出 6 檔/.test(mNote),
       "截圖匯入可一次選多張：兩張庫存截圖合併成一份確認清單，重複的 2603 只留第一張的", JSON.stringify({ multiAttr, mRows, mNote: mNote.slice(0, 200) }));
     if (mRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
+    // 12/2 使用者：口袋「美股（台幣戶）庫存」讀不到。照同樣版面畫一張（代號在名稱上面、成交均價美元、市值總成本台幣、第二檔名稱是英文），用真的 ML Kit 辨識
+    const usB64 = await page.evaluate(() => {
+      const W = 1080, H = 1500, c = document.createElement("canvas"); c.width = W; c.height = H;
+      const g = c.getContext("2d"), k = W / 882;
+      g.fillStyle = "#1c1c1e"; g.fillRect(0, 0, W, H);
+      const t = (s, x, y, size, color = "#ffffff", align = "left") => { g.font = `${Math.round(size * k)}px sans-serif`; g.fillStyle = color; g.textAlign = align; g.fillText(s, x * k, y * k); };
+      t("庫存分析", 60, 80, 40); t("美股（台幣戶）庫存", 60, 150, 34); t("幣別：台幣", 60, 215, 28, "#aaaaaa");
+      t("庫存市值", 800, 270, 40, "#cccccc", "right"); t("92,695", 800, 340, 70, "#ffffff", "right");
+      t("累積損益", 100, 440, 34, "#cccccc"); t("成本", 475, 440, 34, "#cccccc");
+      g.fillStyle = "#2a2a2c"; g.fillRect(0, 600 * k, W, 110 * k);
+      t("庫存股", 47, 645, 32, "#cccccc"); t("股價", 287, 645, 30, "#cccccc", "right"); t("漲跌幅", 287, 690, 30, "#cccccc", "right");
+      t("成交均價", 465, 645, 30, "#cccccc", "right"); t("持有股數", 465, 690, 30, "#cccccc", "right");
+      t("市值", 648, 645, 30, "#cccccc", "right"); t("總成本", 648, 690, 30, "#cccccc", "right");
+      t("累積損益", 823, 645, 30, "#cccccc", "right"); t("報酬率", 823, 690, 30, "#cccccc", "right");
+      const rows = [["AAOI", "祥茂光電", "43.8", "4.09%", "80.87", "35", "50,499", "93,238", "-42,739", "-45.84%"], ["AXTI", "AXT", "40.03", "5.45%", "56.03", "32", "42,196", "59,063", "-16,866", "-28.56%"]];
+      rows.forEach((r, j) => {
+        const y0 = 740 + j * 250;
+        t(r[0], 47, y0 + 20, 40); t(r[1], 47, y0 + 70, 40);
+        t(r[2], 306, y0 + 40, 40, "#ef4444", "right"); t(r[3], 306, y0 + 85, 30, "#ef4444", "right");
+        t(r[4], 468, y0 + 40, 40, "#ffffff", "right"); t(r[5], 468, y0 + 85, 30, "#bbbbbb", "right");
+        t(r[6], 633, y0 + 40, 40, "#ffffff", "right"); t(r[7], 633, y0 + 85, 30, "#bbbbbb", "right");
+        t(r[8], 817, y0 + 40, 40, "#22c55e", "right"); t(r[9], 817, y0 + 85, 30, "#22c55e", "right");
+      });
+      return c.toDataURL("image/png").split(",")[1];
+    });
+    await page.evaluate((b) => window.__srOcrBase64(b), usB64);
+    await page.waitForSelector(".import-row, .error", { timeout: 30000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const uRows = await page.$$eval(".import-row", (rs) => rs.map((r) => [...r.querySelectorAll("input:not([type=checkbox])")].map((i) => i.value).join("|"))).catch(() => []);
+    const uRaw = await page.evaluate(() => window.__srOcrLast || []).catch(() => []);
+    log("口袋美股庫存辨識", JSON.stringify({ uRows, uRaw }).slice(0, 3000));
+    await shot("06c5-口袋美股庫存辨識");
+    check(["AAOI|35|80.87", "AXTI|32|56.03"].every((x) => uRows.includes(x)), "口袋「美股（台幣戶）庫存」畫面（英文代號在名稱上面、均價美元）辨識出 AAOI、AXTI 的股數與均價", JSON.stringify({ uRows, uRaw }).slice(0, 600));
+    if (uRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     await shot("06c-元大持股");
     await page.click('[data-testid="hold-tab-stats"]');
     await page.waitForSelector('[data-testid="broker-stats"]', { timeout: 5000 }).catch(() => {});

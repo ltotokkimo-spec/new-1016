@@ -23,6 +23,8 @@ const num = (s: string) => Number(s.replace(/,/g, ""));
 /** 「現／股」小標記常和旁邊的代號或名稱黏成一個字串（實機：現4749、股新應材、現元大台灣）：先拿掉再比對 */
 const stripBadge = (s: string) => s.normalize("NFKC").replace(/\s+/g, "").replace(/^([現现見][股殷服]?|股)(?=[\u4e00-\u9fffA-Za-z\d])/, "");
 const CODE_ONLY = /^(00\d{3,4}[A-Z]?|\d{4,5}[A-Z]?)$/;
+/** 美股代號：全大寫英文 1～5 碼（AAOI、AXTI）。口袋美股庫存的代號在名稱上面，名稱可能是中文（祥茂光電）或英文（AXT） */
+const US_TICKER = /^[A-Z]{1,5}$/;
 const cx = (l: OcrLine) => l.x + l.w / 2;
 const cy = (l: OcrLine) => l.y + l.h / 2;
 const norm = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
@@ -99,8 +101,16 @@ function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | un
   const anchors = body.filter((l) => leftSide(l) && (isAnchor(l) || isTail(l))).sort((a, b) => a.y - b.y);
   let blocks: OcrLine[][] = [];
   // 口袋：每檔最上面一行是代號。12/2 實機：第一行名稱沒讀到時，剩下的第二行名稱被當成新的一檔，把上一檔的數字範圍截斷 → 有 2 個以上的代號行時，一律用代號行切區塊，名稱歸到它上面最近的代號
-  const codeAnchors = anchors.filter((a) => CODE_ONLY.test(stripBadge(a.text)));
-  if (codeAnchors.length >= 2) {
+  let codeAnchors = anchors.filter((a) => CODE_ONLY.test(stripBadge(a.text)));
+  // 12/2 使用者：口袋「美股（台幣戶）庫存」讀不到。美股代號是全大寫英文（AAOI），名稱可能也是英文（AXT）：沒有任何台股代號行時，
+  // 把全大寫英文行當代號，但距離上一個已認定的代號太近（同一檔的第二、三行）就當名稱
+  let usMode = false;
+  if (!codeAnchors.length) {
+    const acc: OcrLine[] = [];
+    for (const a of anchors) if (US_TICKER.test(stripBadge(a.text)) && !(acc.length && a.y - acc[acc.length - 1].y < mh * 5)) acc.push(a);
+    if (acc.length) { codeAnchors = acc; usMode = true; }
+  }
+  if (codeAnchors.length >= (usMode ? 1 : 2)) {
     blocks = codeAnchors.map((c, i) => [c, ...anchors.filter((a) => a !== c && !codeAnchors.includes(a) && a.y >= c.y && (i + 1 < codeAnchors.length ? a.y < codeAnchors[i + 1].y : true) && a.y - c.y < mh * 8)]);
   } else {
     for (const a of anchors) {
@@ -130,6 +140,13 @@ function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | un
     const lots = pick("lots");
     const shares = lots !== undefined ? lots * 1000 : pick("shares");
     const cost = pick("cost");
+    if (usMode) {
+      const ticker = stripBadge(blk[0].text);
+      const uname = blk.slice(1).map((l) => stripBadge(l.text)).join("");
+      if (!(shares! > 0) || !(cost! > 0)) return;
+      out.push({ code: ticker, name: uname || ticker, market: "US", shares: Math.round(shares!), cost: cost!, y: blk[0].y });
+      return;
+    }
     const text = blk.map((l) => stripBadge(l.text)).join(" ");
     const codeM = norm(text).match(CODE_RE);
     const name = stripBadge(blk.filter((l) => !CODE_RE.test(stripBadge(l.text)) || /[一-鿿]/.test(l.text)).map((l) => stripBadge(l.text)).join("")).replace(CODE_RE, "");

@@ -1062,6 +1062,10 @@ function check(ok, name, detail = "") {
     await page.waitForSelector('[data-testid="turnacct-pos-item"]', { timeout: 20000 }).catch(() => {});
     const ta = await page.evaluate(() => ({ pos: [...document.querySelectorAll('[data-testid="turnacct-pos-item"]')].map((e) => e.innerText.replace(/\s+/g, " ")), stop: document.querySelector('[data-testid="turnacct-stop"]')?.innerText.replace(/\s+/g, " ") || "", water: document.querySelector('[data-testid="turnacct-water"]')?.innerText.replace(/\s+/g, " ") || document.querySelector('[data-testid="turnacct"]')?.innerText.replace(/\s+/g, " ").slice(0, 400) || "" }));
     log("剛轉強實單", JSON.stringify(ta).slice(0, 600));
+    // 12/3 使用者：剛轉強實單的水位條沒有秀出來。原因：水位條（簡易版）的軌道被加上 position:relative，蓋掉樣式裡的 absolute＋inset:0，高度變 0、整條看不到 → 檢查水位條實際有高度、有色塊
+    const bar = await page.evaluate(() => { const t = document.querySelector('[data-testid="turnacct-bar"] .wb-track'); const r = t?.getBoundingClientRect(); return { h: r?.height ?? -1, w: r?.width ?? -1, segs: t ? [...t.children].filter((c) => c.getBoundingClientRect().width > 0).length : 0 }; });
+    log("剛轉強實單水位條", JSON.stringify(bar));
+    check(bar.h >= 10 && bar.w > 50 && bar.segs >= 2, "剛轉強實單的資金水位條有顯示（有高度、至少兩個色塊：股票成本與現金）", JSON.stringify(bar));
     await shot("05d5-剛轉強實單");
     // 均價 2000×1.001425＝2002.85，停損＝均價 × 0.92＝1842.62
     check(ta.pos.some((r) => /2330/.test(r) && /10 股/.test(r)) && /停損 1,842\.6/.test(ta.stop), "剛轉強實單：手動記一筆台積電買進後，目前持股出現、停損價＝均價 × 0.92", JSON.stringify(ta).slice(0, 300));

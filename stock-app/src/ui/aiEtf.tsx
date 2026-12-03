@@ -825,7 +825,7 @@ function LiteBar({ w, tid }: { w: WaterLevel; tid: string }) {
   const part = (left: number, width: number, background: string) => (width > 0 ? <div style={{ position: "absolute", top: 0, bottom: 0, left: `${left}%`, width: `${width}%`, background }} /> : null);
   return (
     <div class="wb" data-testid={`${tid}-bar`}>
-      <div class="wb-track" style={{ position: "relative" }}>
+      <div class="wb-track">
         {part(0, w.bar.stock, WATER.cost)}{part(w.bar.stock, w.bar.gain, WATER.gain)}{part(w.bar.stock, w.bar.loss, WATER.loss)}{part(w.bar.stock + w.bar.gain + w.bar.loss, w.bar.cash, WATER.cash)}
       </div>
     </div>

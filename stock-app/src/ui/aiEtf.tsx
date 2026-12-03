@@ -7,7 +7,7 @@ import {
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
-import { turnRealPlan } from "../engine/turnReal";
+import { turnRealPlan, TURN_REAL } from "../engine/turnReal";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import type { Scored } from "../engine/score";
 import type { VirtualEtf } from "../engine/virtualEtf";
@@ -2208,7 +2208,14 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
                     <div class="name">{p.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{p.code}</span> <span class="muted" style={{ fontWeight: 400 }}>›</span></div>
                     <div class="sub num" style={{ whiteSpace: "normal" }} data-testid="virtual-pos-line">{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・<TwdPnl shares={p.shares} avgCost={p.avgCost} price={c} /><span style={{ whiteSpace: "nowrap" }}>佔 {c ? `${((p.shares * c / val.nav) * 100).toFixed(1)}%` : "—"}</span></div>
                     <CostValue shares={p.shares} avgCost={p.avgCost} price={c} />
-                    {v.stops?.[p.code] && <div class="sub num">停損 {fmtPrice(v.stops[p.code])}</div>}
+                    {(() => {
+                      // 12/3 使用者：剛轉強的個股要標停損價。原版與剛轉強＋沒有逐檔的停損價欄位，規則是「收盤跌破買進價 8% 就賣」→ 停損價＝均價 × 0.92；
+                      // v2 是移動停損（從買進後最高收盤往下 12%），資料裡已有逐檔停損價
+                      const st = v.stops?.[p.code] ?? (isTurn || isTurnPlus ? Math.round(p.avgCost * (1 - TURN_REAL.stop) * 100) / 100 : undefined);
+                      if (!st) return null;
+                      const note = isTurnV2 ? "移動停損：買進後最高收盤往下 12%，收盤跌破隔天賣" : isTurn || isTurnPlus ? "買進價 −8%：收盤跌破隔天賣；滿 20 天後跌破 20 日線也賣" : "";
+                      return <div class="sub num" style={{ whiteSpace: "normal" }} data-testid="virtual-pos-stop">停損 <b>{fmtPrice(st)}</b>{c ? <>（現價距停損 {fmtPct(c / st - 1)}）</> : null}{note && <span class="muted">・{note}</span>}</div>;
+                    })()}
                   </div>
                   <div class="px">
                     <div class="p num" data-testid="virtual-price"><span class="lbl">{label}</span><LimitPx s={q?.limit}>{c ? fmtPrice(c) : "—"}</LimitPx></div>

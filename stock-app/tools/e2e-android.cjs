@@ -1044,6 +1044,12 @@ function check(ok, name, detail = "") {
   const turnTxt = await page.waitForFunction(() => { const t = document.querySelector('[data-testid="virtual-view"]')?.innerText || ""; return /剛轉強觀察組合/.test(t) && /虛擬資金 50\.0 萬/.test(t) ? t.replace(/\s+/g, " ") : null; }, null, { timeout: 60000 }).then((h) => h.jsonValue()).catch(async () => (await page.$eval('[data-testid="aietf"], body', (e) => e.innerText.replace(/\s+/g, " "))).slice(0, 300));
   log("剛轉強觀察組合", String(turnTxt).slice(0, 260));
   check(/剛轉強觀察組合/.test(turnTxt) && /虛擬資金 50\.0 萬/.test(turnTxt) && /滿 20 個交易日後/.test(turnTxt), "剛轉強觀察組合顯示（虛擬 50 萬、出場規則說明）", String(turnTxt).slice(0, 200));
+  { // 12/3 使用者：剛轉強的個股要標停損價（買進價 −8%，收盤跌破隔天賣）：每檔持股都要有「停損」，且等於均價 × 0.92
+    const sp = await page.$$eval('[data-testid="pos-item"]', (xs) => xs.map((e) => ({ avg: (/均價 ([\d,.]+)/.exec(e.innerText) || [])[1], stop: (e.querySelector('[data-testid="virtual-pos-stop"]')?.innerText || "").replace(/\s+/g, " ") })));
+    log("剛轉強持股停損價", JSON.stringify(sp).slice(0, 600));
+    const okStop = sp.every((r) => { const m = /停損 ([\d,.]+)/.exec(r.stop); const avg = Number((r.avg || "").replace(/,/g, "")), st = m ? Number(m[1].replace(/,/g, "")) : NaN; return Number.isFinite(st) && Number.isFinite(avg) && Math.abs(st - avg * 0.92) <= Math.max(0.06, avg * 0.001); });
+    check(okStop, sp.length ? "剛轉強觀察組合每檔持股都標停損價（買進價 −8%）" : "剛轉強觀察組合目前沒有持股（停損價標示沒東西可檢查）", JSON.stringify(sp).slice(0, 300));
+  }
   { // 12/1 使用者：剛轉強分頁「照剛轉強下單試算」：輸入金額按確定，算出要買的股票、股數與金額（加總不超過投入金額）
     // 12/1 晚：f36283a 第 2 台連 3 次打開剛轉強後就卡死（輸入金額前畫面已沒回應）→ 先記下畫面有沒有回應、花多久，方便查原因
     { const t0 = Date.now(); const r = await withTimeout(page.evaluate(() => ({ n: document.querySelectorAll("*").length, anim: document.getAnimations?.().length ?? -1, input: !!document.querySelector('[data-testid="turnreal-input"]') })), 20_000, "剛轉強畫面探活").catch((e) => ({ err: String(e?.message ?? e).slice(0, 80) })); log("剛轉強畫面探活", Date.now() - t0, "ms", JSON.stringify(r)); }

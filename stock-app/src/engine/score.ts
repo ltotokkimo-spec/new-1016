@@ -187,9 +187,14 @@ export function scoreStocks(stocks: StockInput[], keep?: Set<string>, w: ScoreWe
     const foreignOk = isUS ? !!s.aboveMa50 : (s.foreign5 ?? 0) > 0;
     const foreignBad = isUS ? !s.aboveMa50 : (s.foreign5 ?? 0) < 0;
     let rating: Rating = "觀望";
-    if (score >= 70 && foreignOk && s.ret1w < 0.2) rating = "買入";
+    // 12/3 推薦績效檢討（台股「買入」753 筆，11/6～12/3）：近 1 週漲超過 15% 的 10 日平均 −15%、95% 碰停損；近 1 月或近 3 月為負的（還在跌）勝率只有 15～16%。
+    // 所以台股改成：一週漲幅上限 20%→15%，且近 1 月、近 3 月都要不是負的才給買入（美股維持原樣，美股推薦績效沒有這個問題）。
+    const chaseLimit = isUS ? 0.2 : 0.15;
+    const stillFalling = !isUS && (s.ret1m < 0 || s.ret3m < 0);
+    if (score >= 70 && foreignOk && s.ret1w < chaseLimit && !stillFalling) rating = "買入";
     else if (score < 40 || (s.ret1m < -0.1 && foreignBad)) rating = "離場";
-    if (score >= 70 && s.ret1w >= 0.2) reasons.push("短線一週漲幅超過 20%，追高風險大，先觀望");
+    if (score >= 70 && s.ret1w >= chaseLimit) reasons.push(`短線一週漲幅超過 ${Math.round(chaseLimit * 100)}%，追高風險大，先觀望`);
+    else if (score >= 70 && foreignOk && stillFalling) reasons.push(`近${s.ret1m < 0 ? "1" : "3"}月還在下跌（推薦績效檢討：這種買入勝率只有約 15%），先觀望`);
     if (rating === "離場" && s.ret1m < -0.1 && foreignBad) reasons.push(isUS ? "近1月跌逾 10% 且跌破均線" : "近1月跌逾 10% 且外資賣超");
     const rebound = !isUS && rating === "離場" && isReboundR1(s);
     if (rebound) reasons.push(`反彈中：今天漲 ${pct(s.chg1d!)}、外資近 5 日買超。回測過去約 2 年同樣情況，之後 20 日平均比大盤多約 2%，但 5 日內常回檔、前半段期間不穩定，所以評等仍是離場`);

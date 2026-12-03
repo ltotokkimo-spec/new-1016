@@ -119,7 +119,7 @@ export function freeReport(p: { s: Scored; bars: FreeBar[]; revenue?: Revenue; h
   if (Number.isFinite(hi)) out.push(`- 壓力：近半年高點 ${px(hi, us)}${close >= hi * 0.97 ? "（正在挑戰，突破後才確認續強）" : ""}。`);
   if (!ref) {
     if (s.rating === "買入") out.push(`- 什麼情況要降級：${us ? "跌破 50 日均線" : "外資轉為賣超"}，或收盤跌破 20 日線 ${px(ma20, us)}。`);
-    else if (s.rating === "觀望") out.push(`- 什麼情況會轉買入：分數升到 70 以上${us ? "" : "、外資轉為買超"}，且一週漲幅不超過 20%。`);
+    else if (s.rating === "觀望") out.push(`- 什麼情況會轉買入：分數升到 70 以上${us ? "" : "、外資轉為買超"}，且一週漲幅不超過 ${us ? 20 : 15}%${us ? "" : "、近 1 月與近 3 月都不是負的"}。`);
     else out.push("- 什麼情況會轉觀望：分數回到 40 以上，且近一個月不再大跌、外資停止賣超。");
   }
 

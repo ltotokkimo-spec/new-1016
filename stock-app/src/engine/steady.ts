@@ -553,12 +553,13 @@ export const STOP_VARIANTS: { key: string; label: string; exit: "fix" | "trail" 
 export const TURNV2 = { regimeMa: 40, trail: 0.12, perDay: 4 } as const;
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
-export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail" | "fix" | "lock" | "tp"; lockGain?: number; hold?: number; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): Picker {
+export type TurnPicker = Picker & { held: () => Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }> };
+export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail" | "fix" | "lock" | "tp"; lockGain?: number; hold?: number; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): TurnPicker {
   const ind = new Map<string, Indicators>();
   const get = (code: string) => { let x = ind.get(code); if (!x) { const s = c.series.get(code); if (!s) return undefined; x = indicators(s.adj); ind.set(code, x); } return x; };
   const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>();
   const bench = c.series.get(BENCH);
-  return (j) => {
+  const pick = ((j: number) => {
     // 1. 出場
     for (const [code, h] of [...held]) {
       const s = c.series.get(code), x = get(code); if (!s || !x) { held.delete(code); continue; }
@@ -629,7 +630,9 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
       }
     }
     return new Map([...held].map(([code, h]) => [code, h.half ? TURN2.weight / 2 : TURN2.weight]));
-  };
+  }) as TurnPicker;
+  pick.held = () => held;
+  return pick;
 }
  // 目標權重（合計 ≤ 1，其餘現金）
 /**

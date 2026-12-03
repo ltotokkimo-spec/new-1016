@@ -31,6 +31,36 @@ describe("虛擬自組 ETF", () => {
     expect(next.trades.at(-1)).toMatchObject({ side: "sell", price: 45.5 });
   });
 
+  it("移動停損 12%（12/3）：創新高就把停損價往上拉（最高收盤 × 0.88），回跌不降；跌破才排隔天賣出", () => {
+    // 2480 買進 180、原停損 170；收盤漲到 220 → 停損拉到 193.6
+    let v = closeDay(filled, "20261019", { "2027": q(50.7), "2480": q(220), "0050": q(108) });
+    expect(v.stops!["2480"]).toBe(193.6);
+    expect(v.trailed!["2480"]).toBe(220);
+    expect(v.pending.filter((o) => o.code === "2480")).toEqual([]);
+    // 回跌到 200（仍高於 193.6）：停損不降、不賣
+    v = closeDay(v, "20261020", { "2027": q(50.7), "2480": q(200), "0050": q(108) });
+    expect(v.stops!["2480"]).toBe(193.6);
+    expect(v.pending.filter((o) => o.code === "2480")).toEqual([]);
+    // 再跌破 193.6：排隔天開盤賣
+    v = closeDay(v, "20261021", { "2027": q(50.7), "2480": q(190), "0050": q(108) });
+    expect(v.pending.filter((o) => o.code === "2480")).toMatchObject([{ side: "sell", shares: 90 }]);
+  });
+  it("移動停損：最高價不夠高時，停損價維持原本設的（不會被往下調）", () => {
+    const v = closeDay(filled, "20261019", { "2027": q(50.7), "2480": q(185), "0050": q(108) }); // 185×0.88＝162.8 < 170
+    expect(v.stops!["2480"]).toBe(170);
+  });
+  it("賣光後停損與最高價都清掉；重新買進的最高價從買進價起算", () => {
+    let v = closeDay(filled, "20261019", { "2027": q(50.7), "2480": q(220), "0050": q(108) });
+    v = placeOrders(v, "20261019", [{ code: "2480", name: "敦陽科", side: "sell", shares: 90, reason: "x" }]);
+    v = fillPending(v, "20261020", { "2480": q(215), "0050": q(108) });
+    expect(v.stops!["2480"]).toBeUndefined();
+    expect(v.trailed!["2480"]).toBeUndefined();
+    v = placeOrders(v, "20261020", [{ code: "2480", name: "敦陽科", side: "buy", shares: 10, stop: 190, reason: "y" }]);
+    v = fillPending(v, "20261021", { "2480": q(200), "0050": q(108) });
+    expect(v.trailed!["2480"]).toBe(200);
+    expect(v.stops!["2480"]).toBe(190);
+  });
+
   it("現金不夠時自動減少股數，不會變成負的", () => {
     const big = placeOrders(newVirtual("20261019"), "20261018", [{ code: "2603", name: "長榮", side: "buy", shares: 1000, reason: "x" }]);
     const f = fillPending(big, "20261019", { "2603": q(263.5), "0050": q(107) });

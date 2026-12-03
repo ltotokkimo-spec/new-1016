@@ -30,8 +30,8 @@ import { twHistory } from "./data/history";
 import { setAlertWatch, type AlertWatchItem } from "./lib/alerts";
 import { parseRevenue, revenueUrls, type Revenue } from "./data/revenue";
 import { DUAL_REAL } from "./engine/dualReal";
-import { TURN_ACCT, holdSince, posSignal, turnAcctStop } from "./engine/turnRealAcct";
-import { editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
+import { TURN_ACCT, holdSince, turnAcctStop, turnAcctStopNow } from "./engine/turnRealAcct";
+import { applyTrail, editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, trailPeak, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
 
 // Claude 每個交易日收盤後更新的虛擬自組 ETF（存在 GitHub 分支上，App 只讀取顯示）
 export const WEEKLY_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/WEEKLY.md"; // 週報（11/28：每週六檢視）
@@ -1294,7 +1294,39 @@ async function saveAiEtf(etf: AiEtf) {
 
 /** 持股警示推播（11/23）：把「我的實單」「雙引擎實單」的持股交給手機背景檢查（見 lib/alerts.ts） */
 let alertSyncKey = "", alertTimer: ReturnType<typeof setTimeout> | undefined;
+/** 移動停損 12%（12/3 使用者：我的實單、雙引擎實單、剛轉強實單都一樣）：依買進後最高價（日 K 收盤加即時價）把停損價往上拉，只升不降 */
+let trailBusy = false;
+export async function applyTrailing() {
+  if (trailBusy) return;
+  trailBusy = true;
+  try {
+    const accts: ["aiEtf" | "dualReal" | "turnAcct", AiEtf | undefined][] = [["aiEtf", state.aiEtf], ["dualReal", state.dualReal], ["turnAcct", state.turnAcct]];
+    for (const [key, etf] of accts) {
+      if (!etf?.trades.length) continue;
+      const peaks: Record<string, number | undefined> = {};
+      for (const p of etfPositions(etf.trades)) {
+        if (p.shares <= 0 || !/^\d{4,6}[A-Z]?$/.test(p.code)) continue;
+        const entry = holdSince(etf.trades, p.code);
+        if (!entry) continue;
+        const s = state.tw.scored.find((x) => x.code === p.code) ?? state.etf.scored.find((x) => x.code === p.code);
+        let bars: { date: string; close: number }[] = [];
+        try { bars = await twHistory(fetcher, kv, p.code, s?.market === "TPEX" ? "TPEX" : "TWSE", 6, Date.now(), undefined, true); } catch { /* 抓不到日 K：只用即時價與買進價 */ }
+        const q = state.live[p.code];
+        const live = q && q.date === taipeiToday() && Number.isFinite(q.price) ? q.price : undefined;
+        peaks[p.code] = trailPeak(bars.map((b) => ({ date: b.date, close: b.close })), entry, live ?? p.avgCost);
+      }
+      const cur = key === "aiEtf" ? state.aiEtf : key === "dualReal" ? state.dualReal : state.turnAcct;
+      if (!cur) continue;
+      const r = applyTrail(cur, peaks, key === "turnAcct" ? (p) => turnAcctStop(p.avgCost) : undefined);
+      if (!r) continue;
+      const next = { ...cur, ...r };
+      if (key === "aiEtf") await saveAiEtf(next); else if (key === "dualReal") await saveDualReal(next); else await saveTurnAcct(next);
+    }
+  } finally { trailBusy = false; }
+}
+
 export async function syncAlertWatch() {
+  await applyTrailing().catch(() => undefined); // 先把移動停損拉到最新，背景通知才用新的停損價
   const accts: [AlertWatchItem["acct"], AiEtf | undefined][] = [["real", state.aiEtf], ["dual", state.dualReal], ["turn", state.turnAcct]];
   const items: AlertWatchItem[] = [];
   const today = taipeiToday();
@@ -1305,21 +1337,20 @@ export async function syncAlertWatch() {
       if (p.shares <= 0 || !/^\d{4,6}[A-Z]?$/.test(p.code)) continue;
       const s = state.tw.scored.find((x) => x.code === p.code) ?? state.etf.scored.find((x) => x.code === p.code);
       const mkt = s?.market === "TPEX" ? "TPEX" : "TWSE";
-      let ma4: number | undefined, ma20: number | undefined, age: number | undefined;
+      let ma4: number | undefined;
       try {
         const bars = await twHistory(fetcher, kv, p.code, mkt, 2, Date.now(), undefined, true);
         const past = bars.filter((b) => b.date < today && Number.isFinite(b.close)).slice(-4).map((b) => b.close);
         if (past.length === 4) ma4 = past.reduce((a, b) => a + b, 0) / 4;
-        if (acct === "turn") { const sg = posSignal(bars.map((b) => ({ date: b.date, close: b.close })), holdSince(etf.trades, p.code)); ma20 = sg.ma20; age = sg.age; }
       } catch { /* 沒有日 K 就只盯停損 */ }
-      // 剛轉強實單的停損＝買進價 −8%（不看 stops）；其餘帳戶是自己設的停損價或預設成本 −10%
-      items.push({ code: p.code, name: p.name, acct, ex: mkt === "TPEX" ? "otc" : "tse", avg: p.avgCost, stop: acct === "turn" ? turnAcctStop(p.avgCost) : stopOf(p, etf.stops).stop, ...(acct === "turn" ? { ma20, age } : { ma4 }) });
+      // 停損價含移動停損 12%（applyTrailing 已把 etf.stops 往上拉）；剛轉強實單的起始停損是買進價 −8%，其餘帳戶是自己設的或預設成本 −10%
+      items.push({ code: p.code, name: p.name, acct, ex: mkt === "TPEX" ? "otc" : "tse", avg: p.avgCost, stop: acct === "turn" ? turnAcctStopNow(p.avgCost, etf.stops, p.code) : stopOf(p, etf.stops).stop, ...(acct === "turn" ? {} : { ma4 }) });
     }
   }
   await setAlertWatch(items);
 }
 function scheduleAlertSync() {
-  const key = [state.settings.holdingAlerts !== false, state.aiEtf.trades.length, JSON.stringify(state.aiEtf.stops ?? {}), state.dualReal?.trades.length ?? 0, JSON.stringify(state.dualReal?.stops ?? {}), state.turnAcct?.trades.length ?? 0, state.tw.asOf ?? "", state.tw.scored.length > 0].join("|");
+  const key = [state.settings.holdingAlerts !== false, state.aiEtf.trades.length, JSON.stringify(state.aiEtf.stops ?? {}), state.dualReal?.trades.length ?? 0, JSON.stringify(state.dualReal?.stops ?? {}), state.turnAcct?.trades.length ?? 0, JSON.stringify(state.turnAcct?.stops ?? {}), state.tw.asOf ?? "", state.tw.scored.length > 0].join("|");
   if (key === alertSyncKey) return;
   alertSyncKey = key;
   clearTimeout(alertTimer);

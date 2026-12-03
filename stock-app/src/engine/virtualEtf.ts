@@ -1,7 +1,7 @@
 // Claude 虛擬操作的自組 ETF：每個交易日收盤後由 Claude 排程任務更新（tools/virtual-etf.ts），
 // 結果發布到 GitHub Release，App 只負責顯示。這裡是純計算，App、排程與單元測試共用。
 // 注意：這個檔案也會被 Node 直接執行（--experimental-strip-types），所以 import 要寫副檔名。
-import { BENCH, cashFlow, positions, recordNav, sharesBefore, valuate, type AiEtf, type EtfTrade } from "./aiEtf.ts";
+import { BENCH, cashFlow, positions, recordNav, sharesBefore, trailStopPx, valuate, type AiEtf, type EtfTrade } from "./aiEtf.ts";
 
 export interface Quote { name?: string; open: number; high: number; low: number; close: number }
 export interface PendingOrder { code: string; name: string; side: "buy" | "sell"; shares: number; limit?: number; stop?: number; reason: string; placed: string }
@@ -89,6 +89,7 @@ export function fillPending(v: VirtualEtf, date: string, q: Record<string, Quote
   const trades: EtfTrade[] = [...v.trades];
   const cancelled = [...(v.cancelled ?? [])];
   const stops = { ...v.stops };
+  const peaks = { ...v.trailed }; // 移動停損 12%（12/3）：每檔買進後的最高收盤
   const bench = q["0050"]?.open ?? NaN;
   let cash = valuate(v, () => undefined).cash;
   // 先賣後買，賣出的錢可以拿來買
@@ -120,8 +121,10 @@ export function fillPending(v: VirtualEtf, date: string, q: Record<string, Quote
     if (o.side === "buy" && o.stop) stops[o.code] = o.stop;
     // 賣光了、或空手重新買進卻沒給新的停損價：舊停損價不能留著（否則一買進隔天就被自動賣出）
     else if (after <= 0 || (o.side === "buy" && before <= 0)) delete stops[o.code];
+    if (after <= 0) delete peaks[o.code];
+    else if (o.side === "buy" && before <= 0) peaks[o.code] = px; // 重新買進：最高價從買進價起算
   }
-  return { ...v, trades, cancelled: cancelled.slice(-100), stops, pending: v.pending.filter((o) => o.placed >= date) };
+  return { ...v, trades, cancelled: cancelled.slice(-100), stops, trailed: peaks, pending: v.pending.filter((o) => o.placed >= date) };
 }
 
 /** 收盤後：更新收盤價、記錄淨值；收盤跌破停損價的持股，自動排入隔天開盤賣出 */
@@ -134,6 +137,18 @@ export function closeDay(v: VirtualEtf, date: string, q: Record<string, Quote>):
   const pending = [...out.pending];
   const watch = { ...(out.stopWatch ?? {}) };
   const held = new Set<string>();
+  // 移動停損 12%（12/3 使用者）：每檔記買進後最高收盤（舊持股沒記過，從 max（買進均價，今天收盤）起算），停損價＝max（原停損，最高收盤 ×（1 − 12%）），只升不降
+  const peaks = { ...out.trailed }, stopsNow = { ...out.stops };
+  for (const p of positions(out.trades)) {
+    if (p.shares <= 0) continue;
+    const px0 = last[p.code]?.close;
+    if (!(px0 > 0)) continue;
+    peaks[p.code] = Math.max(peaks[p.code] ?? p.avgCost, px0);
+    const t = trailStopPx(peaks[p.code]);
+    if (t > (stopsNow[p.code] ?? 0)) stopsNow[p.code] = t;
+  }
+  for (const k of Object.keys(peaks)) if (!positions(out.trades).some((p) => p.code === k && p.shares > 0)) delete peaks[k];
+  out = { ...out, stops: stopsNow, trailed: peaks };
   for (const p of positions(out.trades)) {
     if (p.shares <= 0) continue;
     held.add(p.code);

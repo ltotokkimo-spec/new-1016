@@ -22,13 +22,18 @@ describe("剛轉強實單：要下的單", () => {
     expect(r.orders).toHaveLength(1);
     expect(r.orders[0]).toMatchObject({ code: "2603", side: "sell", shares: 100, kind: "stop" });
   });
-  it("持有滿 20 個交易日後跌破 20 日線才賣；未滿 20 天跌破 20 日線不賣", () => {
+  it("移動停損（12/3）：stops 裡被拉高的停損價比買進價 −8% 高時，以拉高的為準；沒跌破不賣、跌破才賣", () => {
+    const e: AiEtf = { ...acct([T("1", "20261101", "2603", "buy", 100, 100)]), stops: { "2603": 117.04 } }; // 最高 133 × 0.88
+    const hold = turnAcctOrders({ etf: e, newBuys: [], price: () => 120, weak: false, name: nm });
+    expect(hold.orders).toHaveLength(0);
+    const hit = turnAcctOrders({ etf: e, newBuys: [], price: () => 117, weak: false, name: nm });
+    expect(hit.orders[0]).toMatchObject({ code: "2603", side: "sell", kind: "stop" });
+    expect(hit.orders[0].reason).toContain("移動停損");
+  });
+  it("不再有「滿 20 天後跌破 20 日線」賣出：持有很久、跌破 20 日線但還在停損之上不賣", () => {
     const e = acct([T("1", "20261101", "2603", "buy", 100, 100)]);
-    const base = { etf: e, newBuys: [], price: () => 98, weak: false, name: nm };
-    expect(turnAcctOrders({ ...base, signal: () => ({ age: 12, ma20: 100 }) }).orders).toHaveLength(0);
-    const r = turnAcctOrders({ ...base, signal: () => ({ age: 20, ma20: 100 }) });
-    expect(r.orders[0]).toMatchObject({ side: "sell", kind: "trend" });
-    expect(turnAcctOrders({ ...base, signal: () => ({ age: 25, ma20: 95 }) }).orders).toHaveLength(0); // 還在 20 日線上續抱
+    const r = turnAcctOrders({ etf: e, newBuys: [], price: () => 98, signal: () => ({ age: 30, ma20: 105 }), weak: false, name: nm });
+    expect(r.orders).toHaveLength(0);
   });
   it("已持有的新訊號不重複買；滿 10 檔不再買；賣出回收的現金可以拿去買新訊號", () => {
     const held = acct([T("1", "20261101", "2603", "buy", 100, 100)], 20_000);

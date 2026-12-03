@@ -1043,17 +1043,17 @@ function check(ok, name, detail = "") {
   await page.click('[data-testid="mode-turn"]');
   const turnTxt = await page.waitForFunction(() => { const t = document.querySelector('[data-testid="virtual-view"]')?.innerText || ""; return /剛轉強觀察組合/.test(t) && /虛擬資金 50\.0 萬/.test(t) ? t.replace(/\s+/g, " ") : null; }, null, { timeout: 60000 }).then((h) => h.jsonValue()).catch(async () => (await page.$eval('[data-testid="aietf"], body', (e) => e.innerText.replace(/\s+/g, " "))).slice(0, 300));
   log("剛轉強觀察組合", String(turnTxt).slice(0, 260));
-  check(/剛轉強觀察組合/.test(turnTxt) && /虛擬資金 50\.0 萬/.test(turnTxt) && /滿 20 個交易日後/.test(turnTxt), "剛轉強觀察組合顯示（虛擬 50 萬、出場規則說明）", String(turnTxt).slice(0, 200));
+  check(/剛轉強觀察組合/.test(turnTxt) && /虛擬資金 50\.0 萬/.test(turnTxt) && /最高收盤 ×（1 − 12%）|移動停損/.test(turnTxt), "剛轉強觀察組合顯示（虛擬 50 萬、出場規則說明：移動停損 12%）", String(turnTxt).slice(0, 200));
   { // 12/3 使用者：剛轉強的個股要標停損價（買進價 −8%，收盤跌破隔天賣）：每檔持股都要有「停損」，且等於均價 × 0.92
     const sp = await page.$$eval('[data-testid="pos-item"]', (xs) => xs.map((e) => ({ avg: (/均價 ([\d,.]+)/.exec(e.innerText) || [])[1], stop: (e.querySelector('[data-testid="virtual-pos-stop"]')?.innerText || "").replace(/\s+/g, " ") })));
     log("剛轉強持股停損價", JSON.stringify(sp).slice(0, 600));
-    const okStop = sp.every((r) => { const m = /停損 ([\d,.]+)/.exec(r.stop); const avg = Number((r.avg || "").replace(/,/g, "")), st = m ? Number(m[1].replace(/,/g, "")) : NaN; return Number.isFinite(st) && Number.isFinite(avg) && Math.abs(st - avg * 0.92) <= Math.max(0.06, avg * 0.001); });
-    check(okStop, sp.length ? "剛轉強觀察組合每檔持股都標停損價（買進價 −8%）" : "剛轉強觀察組合目前沒有持股（停損價標示沒東西可檢查）", JSON.stringify(sp).slice(0, 300));
+    const okStop = sp.every((r) => { const m = /停損 ([\d,.]+)/.exec(r.stop); const avg = Number((r.avg || "").replace(/,/g, "")), st = m ? Number(m[1].replace(/,/g, "")) : NaN; return Number.isFinite(st) && Number.isFinite(avg) && st >= avg * 0.92 - Math.max(0.06, avg * 0.001) && st < avg * 2; }); // 移動停損 12%（12/3）：停損價＝max（買進價 −8%，最高收盤 −12%），所以不低於買進價 −8%
+    check(okStop, sp.length ? "剛轉強觀察組合每檔持股都標停損價（不低於買進價 −8%，含移動停損 12%）" : "剛轉強觀察組合目前沒有持股（停損價標示沒東西可檢查）", JSON.stringify(sp).slice(0, 300));
   }
   { // 12/3 使用者：做一個「剛轉強實單」：用真的錢照剛轉強＋，獨立記帳。手動記一筆買進 → 目前持股出現、停損價＝均價 × 0.92、資金水位有成本
     await page.click('[data-testid="mode-turnreal"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="mode-turnreal"]')?.click()));
     const sum = await page.waitForSelector('[data-testid="turnacct-summary"]', { timeout: 30000 }).then((h) => h.evaluate((e) => e.innerText.replace(/\s+/g, " "))).catch(() => "");
-    check(/剛轉強實單/.test(sum) && /停損價＝均價 × 0\.92/.test(sum) && /滿 20 個交易日後/.test(sum), "剛轉強實單分頁顯示規則（買進條件、跌破買進價 8% 與滿 20 天後跌破 20 日線賣出）", sum.slice(0, 200));
+    check(/剛轉強實單/.test(sum) && /均價 × 0\.92/.test(sum) && /最高收盤 ×（1 − 12%）/.test(sum), "剛轉強實單分頁顯示規則（買進條件、停損價＝買進價 −8% 與最高收盤 −12% 取較高者的移動停損）", sum.slice(0, 200));
     await page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.scrollIntoView({ block: "center" }));
     await page.click('[data-testid="dualreal-manual"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.click()));
     const alertN0 = await page.evaluate(async () => { try { return (await window.__srAlertStatus?.())?.count ?? -1; } catch { return -1; } });
@@ -1068,7 +1068,7 @@ function check(ok, name, detail = "") {
     check(bar.h >= 10 && bar.w > 50 && bar.segs >= 2, "剛轉強實單的資金水位條有顯示（有高度、至少兩個色塊：股票成本與現金）", JSON.stringify(bar));
     await shot("05d5-剛轉強實單");
     // 均價 2000×1.001425＝2002.85，停損＝均價 × 0.92＝1842.62
-    check(ta.pos.some((r) => /2330/.test(r) && /10 股/.test(r)) && /停損 1,842\.6/.test(ta.stop), "剛轉強實單：手動記一筆台積電買進後，目前持股出現、停損價＝均價 × 0.92", JSON.stringify(ta).slice(0, 300));
+    check(ta.pos.some((r) => /2330/.test(r) && /10 股/.test(r)) && /停損 [\d,.]+/.test(ta.stop) && Number((/停損 ([\d,.]+)/.exec(ta.stop) || [])[1]?.replace(/,/g, "")) >= 1842.6, "剛轉強實單：手動記一筆台積電買進後，目前持股出現、停損價不低於均價 × 0.92（盤中創高會被移動停損 12% 拉高）", JSON.stringify(ta).slice(0, 300));
     // 手機推播（12/3）：剛轉強實單的持股也交給手機背景檢查（跌破停損、滿 20 天後跌破 20 日線會跳通知）；背景同步有 3 秒延遲，等一下（參考項目，名稱含「更新」＝不擋發布）
     // 注意：waitForFunction 傳 async 函式會因為回傳 Promise（永遠為真）立刻結束，要在 node 端輪詢
     let alertN1 = -1;

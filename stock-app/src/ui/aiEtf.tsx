@@ -2,13 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
 import {
-  addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
+  addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
   LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnV2, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
 import { turnRealPlan, TURN_REAL } from "../engine/turnReal";
-import { holdSince, posSignal, turnAcctOrders, turnAcctStop, TURN_ACCT, type PosSignal } from "../engine/turnRealAcct";
+import { holdSince, posSignal, turnAcctOrders, turnAcctStop, turnAcctStopNow, TURN_ACCT, type PosSignal } from "../engine/turnRealAcct";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import type { Scored } from "../engine/score";
 import type { VirtualEtf } from "../engine/virtualEtf";
@@ -18,7 +18,7 @@ import { onAppResume, readClipboard } from "../lib/clip";
 import { DUAL_REAL, dualExitOrders, dualOrders, fullTargets, soldSinceDecision, waterLevel, type DualOrder, type WaterLevel } from "../engine/dualReal";
 import { limitFromChg } from "../lib/limit";
 import { isEtf } from "../data/tw";
-import { emptyEtf, pnlStatement, realizedSince, type AiEtf, type PnlPeriod, type Valuation } from "../engine/aiEtf";
+import { emptyEtf, pnlStatement, realizedSince, TRAIL, trailStopPx, type AiEtf, type PnlPeriod, type Valuation } from "../engine/aiEtf";
 import { addWeekdays, isWeekday, nextWeekday, openedOn, orderDay, pretty, prettyW, taipeiClock, taipeiHour, taipeiToday } from "../lib/dates";
 import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan } from "../engine/virtualEtf";
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
@@ -353,12 +353,23 @@ function AlertCard({ alerts, onAsk, canAsk, asOf }: { alerts: EtfAlert[]; onAsk:
   );
 }
 
+/** 移動停損 12%（12/3）：打開實單分頁、價格創高時，把停損價往上拉（只升不降）；沒畫面，只觸發計算 */
+function TrailSync() {
+  const live = useStore((s) => s.live);
+  const n = useStore((s) => [s.aiEtf.trades.length, s.dualReal?.trades.length ?? 0, s.turnAcct?.trades.length ?? 0].join(","));
+  const codes = [...new Set([getState().aiEtf, getState().dualReal, getState().turnAcct].flatMap((e) => (e ? positions(e.trades).filter((p) => p.shares > 0).map((p) => p.code) : [])))];
+  const key = n + "|" + codes.map((c) => live[c]?.price ?? "").join(",");
+  useEffect(() => { void applyTrailing(); }, [key]);
+  return null;
+}
+
 /** 持股列上的停損價：點一下可以修改 */
-function StopEdit({ p, stops }: { p: Position; stops?: Record<string, number> }) {
+function StopEdit({ p, stops, peak }: { p: Position; stops?: Record<string, number>; peak?: number }) {
   const { stop, isDefault } = stopOf(p, stops);
+  const trailing = peak !== undefined && Math.abs(trailStopPx(peak) - stop) < 0.006; // 這個停損價是移動停損拉上來的
   const [edit, setEdit] = useState(false);
   const [text, setText] = useState("");
-  if (!edit) return <button class="linkbtn num" onClick={() => { setText(isDefault ? "" : String(stop)); setEdit(true); }} data-testid="stop-edit">停損 {fmtPrice(stop)}{isDefault ? "（預設）" : ""} ✎</button>;
+  if (!edit) return <button class="linkbtn num" onClick={() => { setText(isDefault ? "" : String(stop)); setEdit(true); }} data-testid="stop-edit">停損 {fmtPrice(stop)}{trailing ? `（移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%）` : isDefault ? "（預設）" : ""} ✎</button>;
   const save = async () => { await setEtfStop(p.code, Number(text) > 0 ? Number(text) : undefined); setEdit(false); };
   return (
     <span class="row" style={{ gap: "6px", flexWrap: "nowrap" }}>
@@ -929,7 +940,7 @@ function PxPill({ code, q, close, tid = "dualreal-pxpill" }: { code: string; q?:
 
 /**
  * 剛轉強實單（使用者 12/3）：用真的錢照「剛轉強＋」下單，和我的實單、雙引擎實單分開記帳（資料只存手機本機）。
- * 買：剛轉強＋明天要買的新訊號（每檔 9%、最多 10 檔、0050 在 40 日線之下減半）；賣：收盤跌破買進價 8%，或持有滿 20 個交易日後跌破 20 日線。
+ * 買：剛轉強＋明天要買的新訊號（每檔 9%、最多 10 檔、0050 在 40 日線之下減半）；賣：收盤跌破停損價（買進價 −8% 與最高收盤 −12% 取較高者，移動停損）。
  */
 function TurnAcctScreen() {
   const ta = useStore((s) => s.turnAcct), plusG = useStore((s) => s.turnPlus);
@@ -972,7 +983,7 @@ function TurnAcctScreen() {
   const newBuys = (d?.pending ?? []).filter((o) => o.side === "buy").map((o) => ({ code: o.code, name: o.name }));
   const b40 = d?.plan?.bench40;
   const weak = !!b40 && !b40.above;
-  const plan = twReady ? turnAcctOrders({ etf, newBuys, price: orderPx, signal: (c) => sigs[c], weak, name }) : { orders: [], skipped: [] };
+  const plan = twReady ? turnAcctOrders({ etf, newBuys, price: orderPx, weak, name }) : { orders: [], skipped: [] };
   const orders: DualOrder[] = plan.orders.map((o) => ({ code: o.code, name: o.name, side: o.side, shares: o.shares, price: o.price, target: 0, now: 0, reason: o.reason }));
   const flags: Record<string, string> = {};
   for (const o of orders) {
@@ -1006,7 +1017,7 @@ function TurnAcctScreen() {
         <b>剛轉強實單（照「剛轉強＋」用真的錢下單）</b>
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
           買：剛轉強＋明天要買的新訊號（站上 20 日線 0～5%、MACD 5 天內翻正、RSI&lt;70、外資＋投信 5 日買超；Claude 查過新聞、被否決的不買），每檔約淨值 9%、最多 10 檔，零股。
-          賣：①收盤跌破你的買進價 8%（停損價＝均價 × 0.92）②持有滿 20 個交易日後，收盤跌破 20 日線；滿 20 天還在 20 日線上就續抱。
+          賣：收盤跌破停損價就賣。停損價＝max（買進價 −8%〔均價 × 0.92〕，買進後最高收盤 ×（1 − 12%）），只升不降：價格創高、停損價自動往上拉（移動停損 12%，12/3 起和各組一樣）。
           大盤濾網：0050 收盤在 40 日線之下時，每檔只買一半。本金預設 {TURN_ACCT.budget.toLocaleString()} 元，到下面「資金水位」改。資料只存在這支手機。
         </div>
         {b40 ? <div class={b40.above ? "muted" : "notice"} style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="turnacct-regime">{b40.above ? `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之上，每檔買足 9%。` : `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之下，每檔只買一半（約 4.5%）。`}</div> : null}
@@ -1026,7 +1037,7 @@ function TurnAcctScreen() {
       {orders.length > 0 ? <DualFill key={orders.map((o) => `${o.side}${o.code}${o.shares}`).join(",")} orders={orders} flags={flags} targetsDate={d?.asOf} acct="turn" />
         : !d ? <div class="card muted" style={{ fontSize: "13px" }}>還沒有下載到剛轉強＋的資料，請確認網路後到「剛轉強＋」分頁按重新下載。</div>
         : !twReady ? <div class="card muted" style={{ fontSize: "13px" }}>等台股收盤價下載完才能估算股數…</div>
-        : <div class="card" style={{ fontSize: "13.5px" }} data-testid="turnacct-noorder">今天不用下單：剛轉強＋沒有新的買進訊號（或持股已滿 {TURN_REAL.maxN} 檔、現金不夠），持股也沒有跌破停損或滿 20 天後跌破 20 日線。</div>}
+        : <div class="card" style={{ fontSize: "13.5px" }} data-testid="turnacct-noorder">今天不用下單：剛轉強＋沒有新的買進訊號（或持股已滿 {TURN_REAL.maxN} 檔、現金不夠），持股也沒有跌破停損價。</div>}
       {plan.skipped.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.7, marginTop: "6px" }} data-testid="turnacct-skipped">沒列進清單：{plan.skipped.map((x) => `${x.name} ${x.code}（${x.why}）`).join("、")}</div>}
 
       {pos.length > 0 && <>
@@ -1035,14 +1046,14 @@ function TurnAcctScreen() {
           {pos.sort((a, b) => (nowPx(b.code) ?? 0) * b.shares - (nowPx(a.code) ?? 0) * a.shares).map((p) => {
             const px = nowPx(p.code), val = (px ?? 0) * p.shares, w = v.nav > 0 ? val / v.nav : 0;
             const r = px ? px / p.avgCost - 1 : NaN;
-            const stop = turnAcctStop(p.avgCost), sg = sigs[p.code];
+            const stop = turnAcctStopNow(p.avgCost, etf.stops, p.code), sg = sigs[p.code];
+            const peak = etf.trailed?.[p.code], trailing = peak !== undefined && Math.abs(trailStopPx(peak) - stop) < 0.006;
             const day = sg?.age !== undefined ? `持有第 ${sg.age} 天` : "";
-            const trend = sg?.age !== undefined && sg.age >= TURN_ACCT.holdDays && sg.ma20 ? `・滿 20 天，20 日線 ${fmtPrice(sg.ma20)}` : sg?.age !== undefined ? `・滿 20 天前不看 20 日線` : "";
             return (
               <div class="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap", gap: "8px", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }} data-testid="turnacct-pos-item">
                 <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} tid="turnacct-pxpill" /><br />
                   <span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・佔 {(w * 100).toFixed(1)}%</span><br />
-                  <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}<span class="muted">{day ? `・${day}` : ""}{trend}</span></span></span>
+                  <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}<span class="muted">{trailing ? `・移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%` : "・買進價 −8%"}{day ? `・${day}` : ""}</span></span></span>
                 <span class={`num ${cls(r)}`} style={{ textAlign: "right", whiteSpace: "nowrap", flex: "none" }}>{Number.isFinite(r) ? <>報酬 {fmtPct(r, 1)}</> : "—"}<br /><span style={{ fontSize: "12px" }}>{px ? <>損益 {signedMoney((px - p.avgCost) * p.shares)} 元</> : ""}</span></span>
               </div>
             );
@@ -1202,7 +1213,7 @@ function DualRealScreen() {
             const r = px ? px / p.avgCost - 1 : NaN;
             return (
               <div class="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap", gap: "8px", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }}>
-                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><GroupTag groups={d?.groups} code={p.code} /><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} /><br /><span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)} 元・佔 {(w * 100).toFixed(1)}%（目標 {(tw * 100).toFixed(1)}%）</span></span>
+                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><GroupTag groups={d?.groups} code={p.code} /><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} /><br /><span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)} 元・佔 {(w * 100).toFixed(1)}%（目標 {(tw * 100).toFixed(1)}%）</span><br />{(() => { const st = stopOf(p, etf.stops).stop, pk = etf.trailed?.[p.code]; return <span class="num" style={{ fontSize: "12px" }} data-testid="dualreal-stop">停損 <b>{fmtPrice(st)}</b><span class="muted">{pk !== undefined && Math.abs(trailStopPx(pk) - st) < 0.006 ? `・移動：最高 ${fmtPrice(pk)} −${TRAIL * 100}%` : "・預設成本 −10%"}</span></span>; })()}</span>
                 <span class={`num ${cls(r)}`} style={{ textAlign: "right", whiteSpace: "nowrap", flex: "none" }}>{Number.isFinite(r) ? <>報酬 {fmtPct(r, 1)}</> : "—"}<br /><span style={{ fontSize: "12px" }}>{px ? <>損益 {signedMoney((px - p.avgCost) * p.shares)} 元</> : ""}</span></span>
               </div>
             );
@@ -1680,6 +1691,7 @@ export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => v
         <button aria-pressed={mode === "turnReal"} onClick={() => pick("turnReal")} data-testid="mode-turnreal">剛轉強實單</button>
       </div>
       {(mode === "real" || mode === "dualReal") && <ReviewExport />}
+      {(mode === "real" || mode === "dualReal" || mode === "turnReal") && <TrailSync />}
       {mode === "real" ? <RealEtfScreen /> : mode === "dualReal" ? <DualRealScreen /> : mode === "turnReal" ? <TurnAcctScreen /> : mode === "compare" ? <CompareView /> : mode === "weekly" ? <WeeklyView /> : <VirtualView key={mode} kind={mode} />}
     </div>
   );
@@ -1905,7 +1917,7 @@ function CompareView() {
     { key: "ai", label: "AI 供應鏈（Claude 設計，不放 0050）", short: "AI 供應鏈", v: aiG?.data, bt: "AI5_min1" },
     { key: "rule", label: "實單規則（我的實單的選股規則）", short: "實單規則", v: ruleG?.data, bt: "U1_real" },
     { key: "realkeep", label: "實單規則＋續抱（換股時賺錢且在 60 日線上的留著，11/30 新增）", short: "實單＋續抱", v: keepG?.data, bt: undefined as string | undefined },
-    { key: "turn", label: "剛轉強（跌 8% 停損、滿 20 天後在 20 日線上續抱）", short: "剛轉強", v: turnG?.data, bt: "T1_hybrid" },
+    { key: "turn", label: "剛轉強（買進價 −8% 停損＋最高價 −12% 移動停損，12/3 起）", short: "剛轉強", v: turnG?.data, bt: "S1_trail12" },
     { key: "turnplus", label: "剛轉強＋Claude 否決（同規則，Claude 查新聞否決的新股票不買，11/30 新增）", short: "剛轉強＋", v: turnPlusG?.data, bt: undefined as string | undefined },
     { key: "turnv2", label: "剛轉強 v2（40 日線濾網＋移動停損 12%＋每天最多 4 檔，11/30 新增）", short: "剛轉強 v2", v: turnV2G?.data, bt: "T4_turnV2" },
     { key: "dual", label: "雙引擎（成長組五成＋低波動組五成，11/13 起算）", short: "雙引擎", v: dualG?.data, bt: "D1_dual" },
@@ -2121,7 +2133,7 @@ function TurnRealCalc({ v }: { v: VirtualEtf }) {
           </div>)}
         </div> : <div class="muted" style={{ fontSize: "13px" }} data-testid="turnreal-empty">目前沒有可以買的：剛轉強明天沒有新訊號，持有中的也都已經漲遠或接近停損。錢先放著，等有新訊號再按一次「確定」。</div>}
         {plan.skipped.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="turnreal-skipped">不買：{plan.skipped.map((x) => `${x.name}（${x.why}）`).join("、")}</div>}
-        <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6 }}>買了之後照剛轉強的規則出場：跌破自己的買進價 8% 就賣；剛轉強賣出的（滿 20 天後跌破 20 日線）也跟著賣。實際成交記在「我的實單」。不是投資建議。</div>
+        <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6 }}>買了之後照剛轉強的規則出場：停損價＝max（買進價 −8%，買進後最高收盤 ×（1 − 12%）），收盤跌破就賣，價格創高停損價自動往上拉（12/3 起各組都一樣）。實際成交記在「剛轉強實單」或「我的實單」。不是投資建議。</div>
       </>}
     </div>
   );
@@ -2134,7 +2146,7 @@ function TurnRules({ current }: { current: string }) {
   const ret = (v?: VirtualEtf) => { const n = v?.nav.at(-1); return n && v ? { r: n.nav / v.budget - 1, b: n.bench / v.budget - 1, trades: v.trades.length } : undefined; };
   const bt = (key: string) => steady?.data.strategies.find((x) => x.key === key);
   const cols = [
-    { key: "turn", name: "剛轉強", live: ret(turnG?.data), bt: bt("T1_hybrid") },
+    { key: "turn", name: "剛轉強", live: ret(turnG?.data), bt: bt("S1_trail12") },
     { key: "turnplus", name: "剛轉強＋", live: ret(plusG?.data), bt: undefined },
     { key: "turnv2", name: "剛轉強 v2", live: ret(v2G?.data), bt: bt("T4_turnV2") },
   ];
@@ -2147,7 +2159,7 @@ function TurnRules({ current }: { current: string }) {
     ["大盤濾網", "無", "無", "0050 跌破 40 日線不買新的"],
     ["Claude 新聞否決", "無", "有：每天 16:40 查明天要買的，有明確重大利空就跳過、改買下一檔", "無"],
     ["停損", "買進價 −8%", "買進價 −8%", "買進價 −8%"],
-    ["其他出場", "滿 20 個交易日後收盤跌破 20 日線", "同剛轉強", "移動停損：從買進後最高收盤跌 12%"],
+    ["其他出場", "移動停損：從買進後最高收盤跌 12%（12/3 起）", "同剛轉強", "移動停損：從買進後最高收盤跌 12%"],
     ["誰判斷", "規則自動", "規則＋Claude 只擋新買進", "規則自動"],
     ["加入日期", "11/04", "11/30", "11/30"],
   ];
@@ -2272,7 +2284,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
           {v.asOf ? <>資料日 {prettyW(v.asOf)} 收盤・</> : <>今天收盤後第一次更新・</>}{isTurnV2
             ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。選股訊號和「剛轉強」一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超），改三條：① 大盤濾網：0050 收盤跌破 40 日線時不買新的（持股照停損出場）；② 出場改成移動停損：從買進後最高收盤價跌 12% 才賣（漲多了等於自動停利），買進價 −8% 照樣停損，不再看「滿 20 天跌破 20 日線」；③ 每天最多新增 4 檔（原版 2 檔）。每檔 9%、最多 10 檔、每產業最多 3 檔，其餘現金。11/30 條件搜尋（2025/7～2026/11）：總報酬 +208% 對原版 +73%、0050 +79%，最大回檔 −8% 對原版 −23%，前後兩段都贏；這兩條（濾網＋移動停損）在停損 6～10%、每天 2～4 檔都贏原版，不是剛好調到的數字。但條件是看過資料才挑的、只有 1.4 年、以多頭為主，實際多半會比回測差。和其他組一樣 10/23 起算，11/30 以前是回填。"
             : isTurnPlus
-            ? "由規則自動計算，加上 Claude 每天查新聞。買賣規則和「剛轉強」完全一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超；跌破買進價 8% 停損、滿 20 個交易日後跌破 20 日線才賣；每天最多新增 2 檔、每檔 9%、最多 10 檔），只多一條：Claude 每個交易日 16:40 查明天要買的新股票的新聞、法人與重大訊息，有明確重大利空（處置股、大幅增資稀釋、公告重大虧損、違約停工等，寫得出日期與來源）就否決、不買；已持有的照原規則出場，Claude 不能叫它提早賣或延後停損。用來看「Claude 看新聞」對剛轉強有沒有幫助。11/30 新增，10/23～11/30 還沒有否決，和剛轉強一模一樣，之後才會開始不同。"
+            ? "由規則自動計算，加上 Claude 每天查新聞。買賣規則和「剛轉強」完全一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超；停損：買進價 −8% 與最高收盤 −12% 取較高者（移動停損，12/3 起）；每天最多新增 2 檔、每檔 9%、最多 10 檔），只多一條：Claude 每個交易日 16:40 查明天要買的新股票的新聞、法人與重大訊息，有明確重大利空（處置股、大幅增資稀釋、公告重大虧損、違約停工等，寫得出日期與來源）就否決、不買；已持有的照原規則出場，Claude 不能叫它提早賣或延後停損。用來看「Claude 看新聞」對剛轉強有沒有幫助。11/30 新增，10/23～11/30 還沒有否決，和剛轉強一模一樣，之後才會開始不同。"
             : isKeep
             ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。選股和「實單規則」一樣（App「買入」候選、每產業最多 3 檔、分數前 8 檔等權、每 5 個交易日換、收盤跌破成本 10% 隔天賣），只多一條：換股時原本要換掉的持股，如果現價高於成本、收盤在 60 日線之上，就留著不賣（新買的只用剩下的現金）；之後收盤跌破 60 日線才隔天賣。11/30 回測（2025/7～2026/11）：總報酬 +101% 對原版 +52%、0050 +79%，換手從 43 倍降到 9 倍，最大回檔差不多（−32%）；但好處集中在前半段多頭，後半段（含 11 月大跌）略輸原版，所以先當觀察組。和其他組一樣 10/23 起算，11/30 以前是回填。"
             : isFii
@@ -2288,7 +2300,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
             : isDual
             ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。全部是個股、不放 0050，資金分兩半。成長組（五成）：20 日平均成交金額 ≥ 5 億的個股，依「近 3 個月營收年增率、月營收創近 12 個月新高、外資近 60 日買超佔成交量」三項排名平均取前 20 檔（已持有且還在前 40 名就續抱、每個產業最多 6 檔），依市值平方根配置，每 20 個交易日重選；月營收每月 10 日前公布，11 日起才採用。低波動組（五成）：方案 A，波動最小的一半股票裡挑站上且上彎 60 日線、年化趨勢 0～100% 的 10 檔，每 5 個交易日重選。與目標差距小於淨值 0.5% 不動。成交規則：決定當天收盤後判斷，下一個交易日收盤價成交；已計手續費與證交稅。為什麼各放一半：回測中兩種風格輪流有效，成長股大漲時低波動股落後、成長股回檔時低波動股撐住，單獨用任何一種都有一段大輸 0050。約 1.5 年回測年化 +84%、最大回檔 −18.9%（0050 為 +71%、−20.6%）。⚠️ 這個「各半」的組合是 11/14 看完全部資料後才組出來的（成長組單獨在保留驗證的後段是失敗的），回測偏樂觀，而且這段期間都是多頭、沒有經歷過空頭；所以從 11/13 起算（不是其他組的 10/23），要靠之後的實際表現才知道有沒有用。"
             : isTurn
-            ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。全部是個股、不放 0050：每天找 App 的「剛轉強」股票（收盤站上 20 日線 0～5%、MACD 柱狀體 5 天內由負轉正、RSI 低於 70、不低於 60 日線 2% 以上、外資＋投信近 5 日買超、成交金額 ≥ 5 千萬），成交金額大的優先，每天最多新增 2 檔、每檔 9%、最多 10 檔、每個產業最多 3 檔，其餘放現金。出場：收盤跌破買進價 8% 就賣；持有滿 20 個交易日後，收盤跌破 20 日線就賣，還在 20 日線上就續抱。回測（約 1.5 年）年化 +75.8%、最大回檔 -19.6%（0050 為 +75.5%、-18.6%），是看過回測後選的規則，不保證未來。和其他組一樣 10/23 起算。"
+            ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。全部是個股、不放 0050：每天找 App 的「剛轉強」股票（收盤站上 20 日線 0～5%、MACD 柱狀體 5 天內由負轉正、RSI 低於 70、不低於 60 日線 2% 以上、外資＋投信近 5 日買超、成交金額 ≥ 5 千萬），成交金額大的優先，每天最多新增 2 檔、每檔 9%、最多 10 檔、每個產業最多 3 檔，其餘放現金。出場（12/3 起，使用者要求各組一致）：停損價＝max（買進價 −8%，買進後最高收盤 ×（1 − 12%）），收盤跌破就賣，價格創高停損價自動往上拉；不再看「滿 20 天後跌破 20 日線」。回測（2025/6～2026/12，約 1.5 年）同樣進場、移動 12%：年化 +61.6%、最大回檔 −12.1%（舊的「滿 20 天後跌破 20 日線」出場：年化 +62.9%、最大回檔 −22.6%；0050 為 +67.7%、−27.5%），是看過回測後選的規則，不保證未來。和其他組一樣 10/23 起算。"
             : isRule
             ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。這是「我的實單」按「請 Claude 建議」時用的候選規則：App 評為「買入」的個股、依分數排序、每個產業最多 3 檔、只留成交金額達門檻的大型股；Claude 會從裡面挑，這裡改用固定規則代替：取分數最高的 8 檔平均分配、留 4% 現金、單檔 ≤ 25%，每 5 個交易日重新選；每天收盤跌破成本 10% 就隔天賣出。和其他組一樣 10/23 起算，用來比較實單規則的績效（Claude 實際怎麼挑沒辦法這樣模擬）。"
             : isAi
@@ -2360,11 +2372,11 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
                     <div class="sub num" style={{ whiteSpace: "normal" }} data-testid="virtual-pos-line">{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・<TwdPnl shares={p.shares} avgCost={p.avgCost} price={c} /><span style={{ whiteSpace: "nowrap" }}>佔 {c ? `${((p.shares * c / val.nav) * 100).toFixed(1)}%` : "—"}</span></div>
                     <CostValue shares={p.shares} avgCost={p.avgCost} price={c} />
                     {(() => {
-                      // 12/3 使用者：剛轉強的個股要標停損價。原版與剛轉強＋沒有逐檔的停損價欄位，規則是「收盤跌破買進價 8% 就賣」→ 停損價＝均價 × 0.92；
-                      // v2 是移動停損（從買進後最高收盤往下 12%），資料裡已有逐檔停損價
-                      const st = v.stops?.[p.code] ?? (isTurn || isTurnPlus ? Math.round(p.avgCost * (1 - TURN_REAL.stop) * 100) / 100 : undefined);
+                      // 12/3 使用者：剛轉強的個股要標停損價，各組都是移動停損 12%：停損價＝max（買進價 −8%，買進後最高收盤 −12%）。
+                      // 雲端資料有逐檔的停損價（v.stops）就用它；舊資料還沒更新時退回「買進價 −8%」
+                      const st = v.stops?.[p.code] ?? (isTurn || isTurnPlus || isTurnV2 ? Math.round(p.avgCost * (1 - TURN_REAL.stop) * 100) / 100 : undefined);
                       if (!st) return null;
-                      const note = isTurnV2 ? "移動停損：買進後最高收盤往下 12%，收盤跌破隔天賣" : isTurn || isTurnPlus ? "買進價 −8%：收盤跌破隔天賣；滿 20 天後跌破 20 日線也賣" : "";
+                      const note = isTurn || isTurnPlus || isTurnV2 ? "移動停損：max（買進價 −8%，最高收盤 −12%），收盤跌破隔天賣" : v.trailed?.[p.code] && Math.abs(trailStopPx(v.trailed[p.code]) - st) < 0.006 ? `移動停損：最高收盤 ${fmtPrice(v.trailed[p.code])} −${TRAIL * 100}%，收盤跌破隔天賣` : "收盤跌破隔天賣";
                       return <div class="sub num" style={{ whiteSpace: "normal" }} data-testid="virtual-pos-stop">停損 <b>{fmtPrice(st)}</b>{c ? <>（現價距停損 {fmtPct(c / st - 1)}）</> : null}{note && <span class="muted">・{note}</span>}</div>;
                     })()}
                   </div>
@@ -2719,7 +2731,7 @@ function RealEtfScreen() {
                     <div class="name" style={{ whiteSpace: "normal" }}>{p.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{p.code}</span> <span class="muted" style={{ fontWeight: 400 }}>›</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= (st.asOf ?? "") ? live[p.code] : undefined} close={etfPrice(p.code)} tid="real-pxpill" /></div>
                     <div class="sub num" style={{ whiteSpace: "normal" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・<TwdPnl shares={p.shares} avgCost={p.avgCost} price={px} /><span style={{ whiteSpace: "nowrap" }}>佔 {Number.isFinite(mv) ? `${((mv / v.nav) * 100).toFixed(1)}%` : "—"}</span></div>
                     <CostValue shares={p.shares} avgCost={p.avgCost} price={px} />
-                    <div class="sub row" style={{ gap: "8px" }}><StopEdit p={p} stops={etf.stops} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap" }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setEditDraft({ code: p.code, n: Date.now() }); }} data-testid={`edit-btn-${p.code}`}>修改</button>{rating && <span class={`pill ${rating === "買入" ? "buy" : rating === "離場" ? "exit" : "hold"}`} style={{ fontSize: "11px" }} onClick={(e) => { e.stopPropagation(); window.alert(`App 評等：${rating}。這是金雷達依規則給這檔的評等（買入＝動能籌碼仍強、觀望＝中性、離場＝轉弱），只是標示，不是下單按鈕。要加買請按「加買」，要賣請按「賣出」。`); }}>評等 {rating}</span>}</span>{(() => {
+                    <div class="sub row" style={{ gap: "8px" }}><StopEdit p={p} stops={etf.stops} peak={etf.trailed?.[p.code]} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap" }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setEditDraft({ code: p.code, n: Date.now() }); }} data-testid={`edit-btn-${p.code}`}>修改</button>{rating && <span class={`pill ${rating === "買入" ? "buy" : rating === "離場" ? "exit" : "hold"}`} style={{ fontSize: "11px" }} onClick={(e) => { e.stopPropagation(); window.alert(`App 評等：${rating}。這是金雷達依規則給這檔的評等（買入＝動能籌碼仍強、觀望＝中性、離場＝轉弱），只是標示，不是下單按鈕。要加買請按「加買」，要賣請按「賣出」。`); }}>評等 {rating}</span>}</span>{(() => {
                       const tp = takeProfitSignal(p.avgCost, px, closesBy[p.code] ?? [], taipeiToday());
                       // 停損價高於均價（跌到那裡還是賺）＝停利價：跌破時也算「達標離場」，和 5 日線條件併成一顆紅燈（11/16 使用者選）
                       const { stop } = stopOf(p, etf.stops);

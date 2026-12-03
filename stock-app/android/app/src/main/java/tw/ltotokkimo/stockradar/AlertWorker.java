@@ -75,7 +75,7 @@ public class AlertWorker extends Worker {
                 if ("turn".equals(acctKey)) {
                     double ma20 = it.optDouble("ma20", Double.NaN), age = it.optDouble("age", Double.NaN);
                     if (stop > 0 && p <= stop) send(ctx, sp, ed, today, acctKey + code + "stop", "⚠ " + acct + "：" + name + " 跌破停損",
-                            String.format(Locale.US, "%s %s 現價 %s ≤ 停損 %s（買進價 −8%%，均價 %s）", name, code, fmt(p), fmt(stop), fmt(avg)));
+                            String.format(Locale.US, "%s %s 現價 %s ≤ 停損 %s（買進價 −8%% 或最高價 −12%% 的移動停損，均價 %s）", name, code, fmt(p), fmt(stop), fmt(avg)));
                     else if (!Double.isNaN(age) && age >= 20 && !Double.isNaN(ma20) && ma20 > 0 && p < ma20) send(ctx, sp, ed, today, acctKey + code + "trend", "🔴 " + acct + "：" + name + " 滿 20 天跌破 20 日線",
                             String.format(Locale.US, "%s %s 現價 %s 跌破 20 日線 %s（已持有 %d 天，均價 %s）", name, code, fmt(p), fmt(ma20), (int) age, fmt(avg)));
                     continue;

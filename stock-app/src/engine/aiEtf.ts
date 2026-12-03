@@ -34,7 +34,8 @@ export interface AiEtf {
   planKey?: string; // 最近一次 Claude 建議的報告 key
   appliedKey?: string; // 已經填入成交的建議（不再顯示填單表）
   appliedDay?: string; // 已照 Claude 建議記錄成交的下單日（YYYYMMDD）：同一個下單日只能照建議記一次（11/24 使用者：重新解析出新建議又能再下單）
-  stops?: Record<string, number>; // 每檔的停損價（Claude 建議或自己設定）
+  stops?: Record<string, number>; // 每檔的停損價（Claude 建議或自己設定；12/3 起移動停損也會把它往上拉）
+  trailed?: Record<string, number>; // 移動停損目前依據的最高價（每檔）：畫面顯示「最高 X −12%」用
   proKey?: string; // 最近一次貼回的 Claude App（Pro）回覆
   proKeys?: string[]; // 同一個資料日貼回的所有 Claude App 回覆（最多 3 份，用來比對重複出現的交易）
   fillFrom?: "api" | "pro"; // 要照哪一份建議填成交
@@ -563,6 +564,38 @@ export const DEFAULT_STOP = 0.1; // 沒設定停損價時，用平均成本 −1
 export function stopOf(p: Pick<Position, "code" | "avgCost">, stops: Record<string, number> = {}): { stop: number; isDefault: boolean } {
   const s = stops[p.code];
   return s > 0 ? { stop: s, isDefault: false } : { stop: Math.round(p.avgCost * (1 - DEFAULT_STOP) * 100) / 100, isDefault: true };
+}
+
+// ---------- 移動停損 12%（12/3 使用者：Claude 虛擬、我的實單、剛轉強各組與實單都一樣）----------
+// 回測（2025/6～2026/12，進場同剛轉強）：移動停損 10～15% 最好（回撤 −10～−13%，固定 −8% 回撤 −27%），12% 前後半段最一致。
+// 做法：停損價＝max（原本的停損價［自己設的、預設成本 −10%、或剛轉強實單的買進價 −8%］，買進後最高價 ×（1 − 12%）），只升不降。
+export const TRAIL = 0.12;
+export const trailStopPx = (peak: number, pct = TRAIL) => Math.round(peak * (1 - pct) * 100) / 100;
+
+/** 買進日（含）起的最高收盤價，加上現在的即時價（盤中創高就先把停損往上拉） */
+export function trailPeak(bars: { date: string; close: number }[], entry: string, live?: number): number | undefined {
+  const xs = bars.filter((b) => b.date >= entry && Number.isFinite(b.close) && b.close > 0).map((b) => b.close);
+  if (live !== undefined && Number.isFinite(live) && live > 0) xs.push(live);
+  return xs.length ? Math.max(...xs) : undefined;
+}
+
+/**
+ * 依各檔最高價把停損價往上拉（只升不降）：新的移動停損價高於目前停損（stops 裡的，沒有就用 base）才換，並記下依據的最高價。
+ * 賣光的持股：清掉被移動停損拉高的停損價（之後重新買進才不會被舊的高停損價誤觸發）。回傳 null＝沒有變動。
+ */
+export function applyTrail(etf: AiEtf, peaks: Record<string, number | undefined>, base?: (p: Position) => number): Pick<AiEtf, "stops" | "trailed"> | null {
+  const stops = { ...etf.stops }, trailed = { ...etf.trailed };
+  let changed = false;
+  const held = positions(etf.trades).filter((p) => p.shares > 0);
+  for (const p of held) {
+    const peak = peaks[p.code];
+    if (!(peak! > 0)) continue;
+    const t = trailStopPx(peak!);
+    const cur = Math.max(stops[p.code] ?? 0, base ? base(p) : stopOf(p, stops).stop);
+    if (t > cur + 1e-9) { stops[p.code] = t; trailed[p.code] = peak!; changed = true; }
+  }
+  for (const k of Object.keys(trailed)) if (!held.some((p) => p.code === k)) { delete trailed[k]; delete stops[k]; changed = true; }
+  return changed ? { stops, trailed } : null;
 }
 
 export interface EtfAlert { code: string; name: string; kind: "stop" | "exit"; price?: number; stop?: number; isDefault?: boolean; avgCost?: number }

@@ -1,19 +1,21 @@
 // 剛轉強實單（使用者 12/3）：用真的錢照「剛轉強＋」下單，和我的實單、雙引擎實單分開記帳。
 // 規則（和剛轉強觀察組合一樣，見 steady.ts turnPicker hybrid）：
 //   買進：剛轉強＋明天要買的新訊號（Claude 已查過新聞、被否決的不在名單）；每檔 9%、最多 10 檔；0050 在 40 日線之下時每檔減半。
-//   賣出：① 收盤跌破自己的買進價 8%（停損）② 持有滿 20 個交易日後，收盤跌破 20 日線。
+//   賣出（12/3 使用者：改成和各組一樣的移動停損）：收盤跌破停損價＝max（買進價 −8%，買進後最高收盤 ×（1 − 12%）），只升不降；不再有「滿 20 天後跌破 20 日線」。
 // 本檔只算「要下哪些單」，不碰帳；記帳用 AiEtf 與 engine/aiEtf.ts 同一套。
-import { cashFlow, FEE, positions, valuate, type AiEtf, type EtfTrade } from "./aiEtf";
+import { cashFlow, FEE, positions, TRAIL, valuate, type AiEtf, type EtfTrade } from "./aiEtf";
 import { TURN_REAL } from "./turnReal";
 
 export const TURN_ACCT = { budget: 100_000, holdDays: 20 } as const;
 
-export interface TurnAcctOrder { code: string; name: string; side: "buy" | "sell"; shares: number; price: number; kind: "stop" | "trend" | "new"; reason: string }
+export interface TurnAcctOrder { code: string; name: string; side: "buy" | "sell"; shares: number; price: number; kind: "stop" | "new"; reason: string }
 export interface TurnAcctSkip { code: string; name: string; why: string }
 export interface PosSignal { age?: number; ma20?: number } // age：買進日起算已持有的交易日數；ma20：最近 20 個交易日收盤均價
 
-/** 停損價＝自己的買進均價 × 0.92（收盤跌破隔天賣） */
+/** 起始停損價＝自己的買進均價 × 0.92（之後被移動停損拉高的記在 etf.stops） */
 export const turnAcctStop = (avgCost: number) => Math.round(avgCost * (1 - TURN_REAL.stop) * 100) / 100;
+/** 目前停損價：買進價 −8% 與移動停損（etf.stops，最高價 −12%）取較高者 */
+export const turnAcctStopNow = (avgCost: number, stops?: Record<string, number>, code?: string) => Math.max(turnAcctStop(avgCost), (code && stops?.[code]) || 0);
 
 /** 目前這一輪持有的買進日（持股從 0 變成 > 0 的那一天；校正用的 adj 成交不算） */
 export function holdSince(trades: EtfTrade[], code: string): string | undefined {
@@ -40,7 +42,7 @@ export function posSignal(bars: { date: string; close: number }[], since: string
  */
 export function turnAcctOrders(o: {
   etf: AiEtf; newBuys: { code: string; name: string }[]; price: (code: string) => number | undefined;
-  signal: (code: string) => PosSignal | undefined; weak: boolean; name: (code: string) => string;
+  signal?: (code: string) => PosSignal | undefined; weak: boolean; name: (code: string) => string;
 }): { orders: TurnAcctOrder[]; skipped: TurnAcctSkip[] } {
   const v = valuate(o.etf, o.price);
   const orders: TurnAcctOrder[] = [], skipped: TurnAcctSkip[] = [];
@@ -50,11 +52,9 @@ export function turnAcctOrders(o: {
   for (const p of pos) {
     const px = o.price(p.code);
     if (!(px && px > 0)) continue;
-    const stop = turnAcctStop(p.avgCost);
-    const sig = o.signal(p.code);
-    let kind: "stop" | "trend" | undefined, reason = "";
-    if (px <= stop) { kind = "stop"; reason = `跌破停損 ${stop}（買進價 −${TURN_REAL.stop * 100}%），現價 ${px}`; }
-    else if ((sig?.age ?? 0) >= TURN_ACCT.holdDays && sig?.ma20 && px < sig.ma20) { kind = "trend"; reason = `持有滿 ${TURN_ACCT.holdDays} 個交易日（已 ${sig!.age} 天），現價 ${px} 跌破 20 日線 ${Math.round(sig!.ma20 * 100) / 100}`; }
+    const stop = turnAcctStopNow(p.avgCost, o.etf.stops, p.code);
+    let kind: "stop" | undefined, reason = "";
+    if (px <= stop) { kind = "stop"; reason = `跌破停損 ${stop}（${stop > turnAcctStop(p.avgCost) + 0.005 ? `移動停損：最高價 −${TRAIL * 100}%` : `買進價 −${TURN_REAL.stop * 100}%`}），現價 ${px}`; }
     if (!kind) continue;
     cash += cashFlow({ side: "sell", shares: p.shares, price: px, code: p.code });
     sold.add(p.code);

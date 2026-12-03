@@ -69,7 +69,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
   let cash = budget;
   // 剛轉強（使用者 11/04 選 T1-混合）：每天收盤判斷；選股器自己記住持股的買進日與買進價，所以要從起始日每天依序呼叫
   // 剛轉強＋（11/30 使用者）：同一套規則，只是 Claude 否決的股票不買新的。判斷日 j 收盤後決定、j+1 收盤成交；Claude 在 j+1 的 16:40 查新聞寫否決，雲端回測在那之後才記成交，所以用成交日（j+1）當天有效的否決
-  const turnPick = turnV2 ? turnPicker(c, { strict: false, regime: true, regimeMa: TURNV2.regimeMa, exit: "trail", trail: TURNV2.trail, perDay: TURNV2.perDay }) : turn ? turnPicker(c, { strict: false, regime: false, exit: "hybrid", ...(turnPlus ? { block: (j: number) => new Set(vetoAt(c.dates[Math.min(j + 1, c.N - 1)]).keys()) } : {}) }) : undefined;
+  const turnPick = turnV2 ? turnPicker(c, { strict: false, regime: true, regimeMa: TURNV2.regimeMa, exit: "trail", trail: TURNV2.trail, perDay: TURNV2.perDay }) : turn ? turnPicker(c, { strict: false, regime: false, exit: "trail", trail: TURNV2.trail, ...(turnPlus ? { block: (j: number) => new Set(vetoAt(c.dates[Math.min(j + 1, c.N - 1)]).keys()) } : {}) }) : undefined;
   const momPick = mom ? momPicker(c, { regime: true, regimeMa: MOM.regimeMa, ...(opts.activeAt ? { bonus: (j: number) => opts.activeAt!(c.dates[j]) } : {}) }) : undefined; // 11/27 使用者看完回測選 M3：加大盤濾網 // 強勢股：選股器記住買進後最高價（移動停損），所以也要從起始日每天依序呼叫
   const stops: Record<string, number> = {};
   for (let j = j0; j < c.N; j++) {
@@ -153,6 +153,13 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
     } else if (turn && turnPick) {
       const t = turnPick(j);
       setTarget(t);
+      // 12/3 使用者：剛轉強各組都是移動停損 12%：每檔停損價＝max（買進價 −8%，買進後最高收盤 −12%），換算回收盤價刻度給 App 顯示
+      for (const k of Object.keys(stops)) delete stops[k];
+      for (const [code, h] of turnPick.held()) {
+        const sr = c.series.get(code), raw = close(code, j);
+        const adj = sr ? sr.adj[j - sr.start] : undefined;
+        if (raw && adj && j > h.j) stops[code] = r2(raw * Math.max(h.entry * 0.92, h.peak * (1 - TURNV2.trail)) / adj);
+      }
       const adds = [...t.keys()].filter((code) => !hold.has(code)), drops = [...hold.keys()].filter((code) => !t.has(code));
       const nm = (list: string[]) => (list.length ? list.map((code) => `${name(code, j)}${code}`).join("、") : "無");
       if (turnV2) {
@@ -294,7 +301,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
   const every = wide || lead || turn || cons || mom || !(regime || ai || real || dual || fii || big) ? 1 : ai ? WATCH.aiEvery : real ? REAL.every : dual ? DUAL.every : fii ? FII.every : big ? BIG.every : WATCH.every;
   const nextStock = lastDayTarget ? [...lastDayTarget.values()].reduce((a, b) => a + b, 0) : undefined; // 明天調整完的股票目標比重（其餘是現金）
   const lastVetoes = (plus || turnPlus) && v.asOf ? [...vetoAt(v.asOf).values()].map((x) => ({ ...x, name: x.name ?? name(x.code, c.N - 1) })) : undefined;
-  if (mom) v = { ...v, stops: { ...stops } };
+  if (mom || turn) v = { ...v, stops: { ...stops } };
   // 剛轉強系列：最後一個資料日 0050 收盤（未還原）與 40 日線（用還原價的比例換回收盤價刻度），給 App 的剛轉強實單試算判斷大盤強弱
   let bench40: SchedulePlan["bench40"];
   if (turn) {

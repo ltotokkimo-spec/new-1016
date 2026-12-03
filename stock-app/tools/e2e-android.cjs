@@ -1718,6 +1718,10 @@ function check(ok, name, detail = "") {
   log("持股（含 ETF／興櫃）", JSON.stringify(holds));
   const row = (c) => holds.find((h) => h.includes(c)) || "";
   const hasPrice = (r) => /(盤中|收盤|試搓)\s*\d[\d,]*(\.\d+)?/.test(r) && /損益\s*[+-]?\$?[\d,]+（[+-]?\d+(\.\d)?%）/.test(r) && !/—/.test(r);
+  // 12/3 使用者：個股卡片今日漲幅下面加「損益」金額（股數 ×（現價 − 昨收）），正負號要和漲跌幅一致
+  const dayPnl = await page.$$eval(".list .item", (xs) => xs.map((e) => ({ day: e.querySelector('[data-testid="hold-day"]')?.textContent || "", pnl: e.querySelector('[data-testid="hold-day-pnl"]')?.textContent || "" })).filter((r) => r.day));
+  log("今日損益金額", JSON.stringify(dayPnl).slice(0, 600));
+  check(dayPnl.length > 0 && dayPnl.every((r) => /損益/.test(r.pnl) && /\d/.test(r.pnl) && (/-/.test(r.day) ? /-/.test(r.pnl) || /損益\s*[+-]?0?$/.test(r.pnl) : !/-/.test(r.pnl))), "持股卡片今日漲幅下面有今日損益金額，正負號與漲跌幅一致", JSON.stringify(dayPnl).slice(0, 300));
   check(/元大台灣50/.test(row("0050")) && /參考/.test(row("0050")) && !/(買入|觀望|離場)/.test(row("0050")) && hasPrice(row("0050")), "0050 顯示現價、損益，只當參考不給買賣評等", row("0050"));
   check(hasPrice(row("00406A")) && !/無資料/.test(row("00406A")), "00406A 顯示現價與損益", row("00406A"));
   check(/貝爾威勒/.test(row("7861")) && /無評等/.test(row("7861")) && /興櫃/.test(row("7861")) && hasPrice(row("7861")), "興櫃 7861 顯示現價與損益、不評等", row("7861"));

@@ -1193,6 +1193,11 @@ function HoldingRow({ v, open, onEsb, fx, brokers }: { v: any; open: (s: Scored)
       <div class="px">
         <div class="p num"><span class="lbl" data-testid="hold-label">{v.liveLabel}</span><LimitPx s={(v as any).limit}>{fmtPrice(v.price, v.market)}</LimitPx></div>
         {Number.isFinite(v.chg) && <div class={`c num ${cls(v.chg)}`} data-testid="hold-day"><span class="lbl">今日</span>{fmtPct(v.chg)}</div>}
+        {Number.isFinite(v.chg) && Number.isFinite(v.price) && v.chg > -1 && (() => {
+          // 12/3 使用者：今日漲幅下面加「損益」金額＝股數 ×（現價 − 昨收）；現價與漲幅跟著即時報價走，這裡也就即時連動
+          const day = v.shares * (v.price - v.price / (1 + v.chg));
+          return <div class={`c num ${cls(day)}`} data-testid="hold-day-pnl"><span class="lbl">損益</span>{v.market === "US" && fx ? fmtNtd(day, fx) : fmtSigned(day, v.market)}</div>;
+        })()}
         {"ext" in v && v.ext && <div class={`c num ${cls(v.ext.chg)}`} data-testid="hold-ext"><span class="lbl">{v.ext.label}</span>{fmtPrice(v.ext.price, v.market)} {fmtPct(v.ext.chg)}</div>}
       </div>
       <RatingPill rating={v.rating} rebound={v.scored?.rebound} />

@@ -227,6 +227,10 @@ function check(ok, name, detail = "") {
     // 文字不能被截斷（…）：停損價要完整看得到
     const clipped = await page.$$eval('[data-testid="turn-info"], [data-testid="turn-stop"]', (els) => els.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.innerText));
     check(clipped.length === 0, "剛轉強資訊沒有被截斷", JSON.stringify(clipped.slice(0, 3)));
+    // 12/3 使用者要求：剛轉強的選股也追蹤 5／10／20 日績效（雲端第一次記錄前顯示「還沒有資料／下載中」也算正常）
+    const turnPerf = await page.waitForFunction(() => !/下載中/.test(document.querySelector('[data-testid="picks-perf-card"]')?.innerText || "下載中"), null, { timeout: 30000 }).then(() => page.$eval('[data-testid="picks-perf-card"]', (e) => e.innerText.replace(/\s+/g, " "))).catch(() => "");
+    log("剛轉強推薦績效卡片", turnPerf.slice(0, 200));
+    check(/推薦績效（實際追蹤・剛轉強）/.test(turnPerf) && /還沒有資料|開始記錄|筆推薦|勝率|「剛轉強」名單/.test(turnPerf), "剛轉強分頁有「推薦績效（實際追蹤・剛轉強）」入口（5／10／20 日追蹤）", turnPerf.slice(0, 160));
     await shot("02c-剛轉強");
     await page.evaluate(() => [...document.querySelectorAll(".chips .chip")].find((c) => c.textContent.startsWith("買入"))?.click());
     await sleep(500);

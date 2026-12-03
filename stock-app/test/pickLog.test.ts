@@ -134,3 +134,14 @@ describe("定案結果：舊股價不在下載範圍也不會變", () => {
     expect(() => assertFinalAppendOnly(final, again.final)).not.toThrow();
   });
 });
+
+describe("剛轉強推薦紀錄（12/3 新增）", () => {
+  it("剛轉強有自己的紀錄檔與規則，來源標「剛轉強」，停損為推薦價 −8%", () => {
+    expect(BOOK_INFO.TURN.source).toBe("剛轉強");
+    expect(BOOK_INFO.TURN.files.perf).toBe("picks-perf-turn.json");
+    expect(BOOK_INFO.TURN.files.log).not.toBe(BOOK_INFO.TW.files.log);
+    const res = appendPicks(emptyLog("TURN"), "20261204", [{ code: "2002", name: "中鋼", market: "TWSE", price: 20, score: 0, reasons: ["x"], dataDate: "20261204" }], BOOK_INFO.TURN.source);
+    expect(res.added).toBe(1);
+    expect(res.log.picks[0]).toMatchObject({ id: "20261204-2002", stop: 18.4, source: "剛轉強" });
+  });
+});

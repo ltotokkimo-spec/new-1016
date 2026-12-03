@@ -415,7 +415,7 @@ if (pickLogFile) {
     else {
       const res = appendPicks(before, today.date, today.picks, info.source);
       logNow = res.log;
-      log(`推薦績效（${info.label}）：${today.date} ${info.source === "買入" ? "買入" : "分數前 10 名"} ${today.picks.length} 檔，新增 ${res.added} 筆（累計 ${logNow.picks.length} 筆，${logNow.start || "—"} 起）`);
+      log(`推薦績效（${info.label}）：${today.date} ${info.source === "分數前10" ? "分數前 10 名" : info.source} ${today.picks.length} 檔，新增 ${res.added} 筆（累計 ${logNow.picks.length} 筆，${logNow.start || "—"} 起）`);
     }
     assertAppendOnly(before, logNow);
     fs.writeFileSync(file, JSON.stringify(logNow, null, 1));
@@ -442,14 +442,18 @@ if (pickLogFile) {
     const dateIdx = new Map(days.map((d, i) => [d.date, i]));
     const onOrBefore = (ymd: string) => { for (let x = 0; x < 10; x++) { const i = dateIdx.get(addDays(ymd, -x)); if (i !== undefined) return i; } return undefined; };
     const m1 = onOrBefore(addDays(d0.date, -28)), m3 = onOrBefore(addDays(d0.date, -88));
-    let todayTw: Parameters<typeof runBook>[1] = `${d0.date} 三大法人還沒公布，今天先不記錄`, todayEtf: Parameters<typeof runBook>[1] = todayTw;
-    if (d0.flows.length && (m1 === undefined || m3 === undefined)) todayTw = todayEtf = "歷史資料不足，今天先不記錄";
+    let todayTw: Parameters<typeof runBook>[1] = `${d0.date} 三大法人還沒公布，今天先不記錄`, todayEtf: Parameters<typeof runBook>[1] = todayTw, todayTurn: Parameters<typeof runBook>[1] = todayTw;
+    if (d0.flows.length && (m1 === undefined || m3 === undefined)) todayTw = todayEtf = todayTurn = "歷史資料不足，今天先不記錄";
     else if (d0.flows.length) {
       // 和 App 一樣：個股和 ETF 分開評分
       const all = adjustReturns(buildTwInputs({ latest: d0.quotes, week: days[5].quotes, month: days[m1!].quotes, quarter: days[m3!].quotes, flows: days.slice(0, 10).map((d) => d.flows), companies, tpexCodes: d0.tpexCodes }), exAll, { w1: days[5].date, m1: days[m1!].date, m3: days[m3!].date }, d0.date); // 和 App 一樣用還原除權息後的漲跌幅
       const rec = (x: { code: string; name: string; close: number; score: number; reasons: string[] }) => ({ code: x.code, name: x.name, market: d0.tpexCodes.has(x.code) ? "TPEX" as const : "TWSE" as const, price: x.close, score: x.score, reasons: x.reasons.slice(0, 2), dataDate: d0.date });
       todayTw = { date: d0.date, picks: scoreStocks(all.filter((x) => !isEtf(x.code))).scored.filter((x) => x.rating === "買入").map(rec) };
       todayEtf = { date: d0.date, picks: scoreStocks(all.filter((x) => isEtf(x.code))).scored.slice(0, ETF_TOP_N).map(rec) };
+      // 剛轉強名單（12/3 使用者要求追蹤）：和 App「剛轉強」分頁同一份（turningAt），推薦價＝當日收盤
+      if (r.turning && r.turning.asOf === d0.date) {
+        todayTurn = { date: d0.date, picks: r.turning.picks.filter((x) => !isEtf(x.code)).map((x) => ({ code: x.code, name: x.name, market: d0.tpexCodes.has(x.code) ? "TPEX" as const : "TWSE" as const, price: x.close, score: 0, reasons: [`離 20 日線 ${(x.gap20 * 100).toFixed(1)}%、RSI ${x.rsi.toFixed(0)}、MACD 翻正 ${x.turnedAgo === 0 ? "今天" : `${x.turnedAgo} 天`}`, `外資＋投信近 5 日 ${x.flow5 >= 0 ? "買超" : "賣超"} ${Math.round(Math.abs(x.flow5) / 1000).toLocaleString()} 張`], dataDate: d0.date })) };
+      } else todayTurn = `${d0.date} 剛轉強名單還沒算出來，今天先不記錄`;
     }
     // 每檔每天的漲跌倍數（對除權息後的參考價）、0050 同理；加權指數用收盤
     const asc = [...days].reverse();
@@ -463,6 +467,7 @@ if (pickLogFile) {
     };
     try { runBook("TW", todayTw, pathOf, benchOf, d0.date, twSource, twCost); } catch (e) { log("推薦績效（台股）失敗（不影響回測）：", e); }
     try { runBook("ETF", todayEtf, pathOf, benchOf, d0.date, twSource, twCost); } catch (e) { log("推薦績效（ETF）失敗（不影響回測）：", e); }
+    try { runBook("TURN", todayTurn, pathOf, benchOf, d0.date, twSource, twCost); } catch (e) { log("推薦績效（剛轉強）失敗（不影響回測）：", e); }
   } catch (e) { log("推薦績效（台股／ETF）失敗（不影響回測）：", e); }
 
   // 美股：Nasdaq 日 K（和 App 同一個來源與評分），只用已收盤的交易日

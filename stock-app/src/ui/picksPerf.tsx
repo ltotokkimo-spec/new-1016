@@ -14,7 +14,7 @@ const MIN_N = 30; // 少於這麼多筆就標「樣本不足」
 const benchOf = (d?: PickPerfFile) => d?.bench ?? (["加權指數", "0050"] as [string, string]);
 const shortBench = (x: string) => x.replace(/指數$/, "").replace(/（.*）$/, "");
 /** 「買入」名單 或 ETF「分數前 10 名」 */
-const listWord = (b: PickBook) => (BOOK_INFO[b].source === "買入" ? "「買入」名單" : "分數前 10 名");
+const listWord = (b: PickBook) => (BOOK_INFO[b].source === "買入" ? "「買入」名單" : BOOK_INFO[b].source === "剛轉強" ? "「剛轉強」名單" : "分數前 10 名");
 
 function copy(text: string, done: (ok: boolean) => void) {
   const ta = document.createElement("textarea");
@@ -198,7 +198,7 @@ function PerfRow({ r, h, first, usd, onOpen, weak }: { r: PickPerf; h: PickH; fi
     <div class="item" style={{ cursor: onOpen ? "pointer" : "default" }} onClick={onOpen} data-testid="perf-row">
       <div style={{ minWidth: 0 }}>
         <div class="name">{r.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{r.code}</span>{first && <span class="tag" style={{ marginLeft: "6px", fontSize: "11px", fontWeight: 400 }}>首次</span>}{weak && <span class="tag" style={{ marginLeft: "6px", fontSize: "11px", fontWeight: 400, color: "#b25e00" }} data-testid="perf-weak">大盤弱勢</span>}</div>
-        <div class="sub num" style={{ whiteSpace: "normal" }}>{pretty(r.date)} 推薦 {px(r.price)}・停損 {px(r.stop)}・分數 {r.score}{x?.stopHit ? <span class="down">・{pretty(x.stopDate!)} 跌破停損</span> : ""}</div>
+        <div class="sub num" style={{ whiteSpace: "normal" }}>{pretty(r.date)} 推薦 {px(r.price)}・停損 {px(r.stop)}{r.source === "剛轉強" ? "" : `・分數 ${r.score}`}{x?.stopHit ? <span class="down">・{pretty(x.stopDate!)} 跌破停損</span> : ""}</div>
         <div class="sub" style={{ whiteSpace: "normal", fontSize: "11.5px" }}>{r.reasons.join("；")}</div>
       </div>
       <div class="px">

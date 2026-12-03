@@ -282,7 +282,7 @@ async function initInner() {
   if (dp0) set({ dualPlus: dp0 });
   const dual0 = await kv.get<State["dual"]>("dual");
   if (dual0) set({ dual: dual0 });
-  for (const b of ["TW", "ETF", "US"] as PickBook[]) {
+  for (const b of ["TW", "ETF", "US", "TURN"] as PickBook[]) {
     const pp0 = await kv.get<PicksPerfEntry>(ppKey(b));
     if (pp0) set({ picksPerf: { ...state.picksPerf, [b]: pp0 } });
   }

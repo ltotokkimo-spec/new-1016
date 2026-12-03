@@ -23,11 +23,13 @@ export const US_FEE_RATE = 0.001;
 export const ETF_TOP_N = 10; // ETF 沒有「買入」評等：記下每天分數最高的 10 檔（使用者 11/7 指定）
 
 /** 三本推薦紀錄：台股個股「買入」、台股 ETF 分數前 10 名、美股「買入」 */
-export type PickBook = "TW" | "ETF" | "US";
-export const PICK_BOOKS: PickBook[] = ["TW", "ETF", "US"];
-export const BOOK_INFO: Record<PickBook, { label: string; source: "買入" | "分數前10"; rule: string; files: { log: string; final: string; perf: string; csv: string }; bench: [string, string]; currency: "TWD" | "USD" }> = {
+export type PickBook = "TW" | "ETF" | "US" | "TURN";
+export const PICK_BOOKS: PickBook[] = ["TW", "ETF", "US", "TURN"];
+export const BOOK_INFO: Record<PickBook, { label: string; source: "買入" | "分數前10" | "剛轉強"; rule: string; files: { log: string; final: string; perf: string; csv: string }; bench: [string, string]; currency: "TWD" | "USD" }> = {
   TW: { label: "台股", source: "買入", rule: "每個交易日收盤後，記下 App 評為「買入」的全部股票（不含 ETF）；推薦價為當日收盤，停損為推薦價 −8%。", files: { log: "picks.json", final: "picks-final.json", perf: "picks-perf.json", csv: "picks.csv" }, bench: ["加權指數", "0050"], currency: "TWD" },
   ETF: { label: "ETF", source: "分數前10", rule: `ETF 沒有「買入」評等，每個交易日收盤後記下 ETF 分數最高的 ${ETF_TOP_N} 檔（只當參考）；推薦價為當日收盤，停損為推薦價 −8%。`, files: { log: "picks-etf.json", final: "picks-final-etf.json", perf: "picks-perf-etf.json", csv: "picks-etf.csv" }, bench: ["加權指數", "0050"], currency: "TWD" },
+  // 12/3 使用者要求：剛轉強的選股也追蹤 5／10／20 日，過一陣子比較選股有沒有比較好
+  TURN: { label: "剛轉強", source: "剛轉強", rule: "每個交易日收盤後，記下 App「剛轉強」名單裡的全部股票（MACD 剛翻正、站上 20 日線附近、RSI 未過熱，不含 ETF）；推薦價為當日收盤，停損為推薦價 −8%（這裡只用固定 −8% 衡量選股本身，實際操作的移動停損 12% 看剛轉強觀察組合）。", files: { log: "picks-turn.json", final: "picks-final-turn.json", perf: "picks-perf-turn.json", csv: "picks-turn.csv" }, bench: ["加權指數", "0050"], currency: "TWD" },
   US: { label: "美股", source: "買入", rule: "每個美股交易日收盤後，記下 App 評為「買入」的全部美股（App 內建的美股清單）；推薦價為當日收盤，停損為推薦價 −8%。", files: { log: "picks-us.json", final: "picks-final-us.json", perf: "picks-perf-us.json", csv: "picks-us.csv" }, bench: ["S&P 500（SPY）", "那斯達克 100（QQQ）"], currency: "USD" },
 };
 
@@ -43,7 +45,7 @@ export interface PickRec {
   score: number;
   reasons: string[];
   dataDate: string; // 評分用的資料日（行情與三大法人）
-  source: "買入" | "分數前10";
+  source: "買入" | "分數前10" | "剛轉強";
 }
 
 export interface PickLog {

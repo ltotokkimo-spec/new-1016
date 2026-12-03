@@ -32,12 +32,13 @@ const pc = (x: number, d = 1) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`;
  * mode "dual"：雙引擎（使用者 11/14 同意上線）：成長組五成（每 20 個交易日重選，需要 opts.rev 歷史月營收）＋方案 A 五成（每 5 個交易日重選）。
  *   雙引擎＋（11/18 使用者要求乾淨重新開始）起始日是 DUALPLUS.rankFrom（11/17）：新規則從 11/17 收盤的判斷起算，歷史不含舊規則；原版雙引擎起始日是 DUAL.start（規則定案前最後一個資料日 11/13），不是其他組的 10/23：規則是看過 11/13 以前的資料才訂的，從定案日起算才是真正的事後觀察。
  */
-export function runWatch(days: BtDay[], companies: Company[], opts: { start?: string; budget?: number; now?: number; mode?: "n5" | "wide" | "regime" | "lead" | "ai" | "real" | "turn" | "dual" | "dualplus" | "consensus" | "mom" | "fii" | "big" | "realkeep" | "turnplus" | "turnv2"; rev?: RevTable; vetoes?: DualVeto[]; rankFrom?: string; buyAt?: (j: number) => ReadonlySet<string>; votes?: (date: string) => ReadonlyMap<string, string[]>; activeAt?: (date: string) => ReadonlyMap<string, number> } = {}): VirtualEtf {
+export function runWatch(days: BtDay[], companies: Company[], opts: { start?: string; budget?: number; now?: number; mode?: "n5" | "wide" | "regime" | "lead" | "ai" | "real" | "turn" | "dual" | "dualplus" | "consensus" | "mom" | "fii" | "big" | "realkeep" | "turnplus" | "turnv2"; rev?: RevTable; vetoes?: DualVeto[]; rankFrom?: string; buyAt?: (j: number) => ReadonlySet<string>; yoyFrom?: string; minYoy?: number; votes?: (date: string) => ReadonlyMap<string, string[]>; activeAt?: (date: string) => ReadonlyMap<string, number> } = {}): VirtualEtf {
   const wide = opts.mode === "wide", regime = opts.mode === "regime", lead = opts.mode === "lead", ai = opts.mode === "ai", keep = opts.mode === "realkeep", real = opts.mode === "real" || keep, turnPlus = opts.mode === "turnplus", turnV2 = opts.mode === "turnv2", turn = opts.mode === "turn" || turnPlus || turnV2, cons = opts.mode === "consensus", mom = opts.mode === "mom", fii = opts.mode === "fii", big = opts.mode === "big", plus = opts.mode === "dualplus", dual = opts.mode === "dual" || plus;
   // 雙引擎＋：當天有效的新聞否決（代號 → 否決）
   const vetoAt = (d: string) => new Map((plus || turnPlus ? opts.vetoes ?? [] : []).filter((x) => x.from <= d && (!x.until || d <= x.until)).map((x) => [x.code, x]));
   let lastA: Map<string, number> | undefined;
   const rankFrom = opts.rankFrom ?? DUALPLUS.rankFrom;
+  const minYoy = opts.minYoy ?? DUALPLUS.minYoy;
   let curGroups: Record<string, "growth" | "steady" | "both"> | undefined; // 雙引擎：最近一次判斷的分類 // 雙引擎＋：非判斷日因否決臨時調整時，沿用上次的低波動組
   let regimeOn: boolean | undefined; // 攻守輪動目前的狀態
   const start = opts.start ?? (plus ? DUALPLUS.rankFrom : dual ? DUAL.start : WATCH.start), budget = opts.budget ?? WATCH.budget;
@@ -46,6 +47,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
   let growth: GrowthPick[] = []; // 雙引擎：成長組目前的選股（每 20 個交易日重選）
   const j0 = c.dates.findIndex((d) => d >= start);
   const jRank = plus ? c.dates.findIndex((d) => d >= rankFrom) : -1; // 雙引擎＋：新規則（候選限定選股頁「買入」）從這天起算：這天做第一次判斷（成長組也重選），之後每 5 個交易日判斷、成長組每 20 個交易日重選
+  const jYoy = plus ? c.dates.findIndex((d) => d >= (opts.yoyFrom ?? DUALPLUS.yoyFrom)) : -1; // 12/3 方案 C：這天起成長組加營收年增門檻，且這天強制重選
   if (j0 < 0 || j0 < STEADY.lookback + 25) return v; // 還沒到開始日（或資料不夠）
   const close = (code: string, j: number) => { const r = c.rows[j].get(code); return r && r[2] > 0 ? r[2] : undefined; };
   const name = (code: string, j: number) => c.rows[j].get(code)?.[1] ?? code;
@@ -119,7 +121,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
     const scheduled = wide || lead || turn || cons || mom || !(regime || ai || real || dual || fii || big) || (j - (jRank >= 0 && j >= jRank ? jRank : j0)) % (ai ? WATCH.aiEvery : real ? REAL.every : dual ? DUAL.every : fii ? FII.every : big ? BIG.every : WATCH.every) === 0;
     const vetoNow = vetoAt(date);
     // 雙引擎＋：持股當天被否決，就算不是判斷日也要在收盤後排賣出
-    const decide = scheduled || (plus && [...hold.keys()].some((k) => vetoNow.has(k)));
+    const decide = scheduled || (plus && ([...hold.keys()].some((k) => vetoNow.has(k)) || (jYoy >= 0 && j === jYoy)));
     // 實單規則：每天收盤檢查停損（跌破成本 10%），跌破的明天賣出；其餘持股不動
     const stopped = real ? positions(trades).filter((p) => p.shares > 0 && hold.has(p.code) && (close(p.code, j) ?? Infinity) < p.avgCost * (1 - REAL.stop)) : [];
     // 續抱中的持股收盤跌破 60 日線：明天賣出
@@ -243,9 +245,10 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
       // 雙引擎＋（11/17）：從 rankFrom 起，兩組候選都限定在當天選股頁「買入」；rankFrom 那天做第一次判斷（成長組也重選），之後的節奏從那天重新算
       const onNew = plus && jRank >= 0 && j >= jRank;
       const useList = onNew;
-      const reGrowth = (j - (onNew ? jRank : j0)) % GROWTH.every === 0;
-      const allow = useList && (reGrowth || scheduled || !lastA) ? (opts.buyAt ? opts.buyAt(j) : buyCodesAt(days, companies, c, j)) : undefined;
-      if (reGrowth) { growth = growthPicks(c, j, new Set(growth.map((x) => x.code)), allow); lastGrowth = date; }
+      const yoyOn = onNew && jYoy >= 0 && j >= jYoy;
+      const reGrowth = (j - (onNew ? jRank : j0)) % GROWTH.every === 0 || (yoyOn && j === jYoy);
+      const allow = useList && (reGrowth || scheduled || !lastA || (yoyOn && j === jYoy)) ? (opts.buyAt ? opts.buyAt(j) : buyCodesAt(days, companies, c, j)) : undefined;
+      if (reGrowth) { growth = growthPicks(c, j, new Set(growth.map((x) => x.code)), allow, yoyOn ? minYoy : undefined); lastGrowth = date; }
       const a = scheduled || !lastA ? aPicks(c, j, { foreignOk: plus, allow }) : lastA;
       lastA = a;
       const t = new Map<string, number>();
@@ -259,7 +262,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
       // 每檔一行、比重大的在前（11/15 使用者：原本擠成一段太亂）
       const gl = [...growth].sort((a, b) => b.weight - a.weight).map((x) => `・${name(x.code, j)} ${x.code}　${(x.weight * DUAL.growth * 100).toFixed(1)}%　營收年增 ${pc(x.yoy3, 0)}${x.newHigh ? "・創高" : ""}`).join("\n");
       const al = [...a].sort((x, y) => y[1] - x[1]).map(([code, w]) => `・${name(code, j)} ${code}　${(w * DUAL.steady * 100).toFixed(1)}%`).join("\n");
-      text += `\n\n【成長組】${reGrowth ? "重新選股" : `沿用上次選股（每 ${GROWTH.every} 個交易日重選）`}${reGrowth && useList ? "（候選限定當天選股頁「買入」）" : ""}，${growth.length} 檔：\n${gl || (c.rev ? "目前沒有符合的，這部分先放現金" : "沒有下載到月營收資料，這部分先放現金")}`
+      text += `\n\n【成長組】${reGrowth ? "重新選股" : `沿用上次選股（每 ${GROWTH.every} 個交易日重選）`}${reGrowth && useList ? `（候選限定當天選股頁「買入」${yoyOn ? `、營收年增 ≥ ${Math.round(minYoy * 100)}%` : ""}）` : ""}，${growth.length} 檔：\n${gl || (c.rev ? "目前沒有符合的，這部分先放現金" : "沒有下載到月營收資料，這部分先放現金")}`
         + `\n\n【低波動組】每 ${DUAL.every} 個交易日重選${plus ? "，外資近 60 日沒有賣超才選" : ""}${useList ? "，候選限定當天選股頁「買入」" : ""}，${a.size} 檔：\n${al || "目前沒有符合的，這部分先放現金"}`
         + (vetoed.length ? `\n\n【新聞否決】不買／賣出，那部分先放現金：\n${vetoed.map((k) => `・${name(k, j)} ${k}：${vetoNow.get(k)!.reason}`).join("\n")}` : "")
         + "\n\n"

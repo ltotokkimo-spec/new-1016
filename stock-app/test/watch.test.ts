@@ -350,6 +350,23 @@ describe("雙引擎＋ 11/17：候選限定選股頁「買入」（從 rankFrom 
     expect(DUALPLUS.rankFrom).toBe("20261117");
     expect(runWatch(days, companies, { start: startAt, now: 0, mode: "dualplus", rev, rankFrom: DUALPLUS.rankFrom }).trades).toEqual(base.trades);
   });
+  it("12/3 方案 C：營收年增門檻——growthPicks 帶 minYoy 時只留年增 ≥ 門檻的；門檻很高就沒有成長組", () => {
+    const c = buildCtx(days, companies, rev), j = days.length - 1;
+    const all = growthPicks(c, j);
+    const strict = growthPicks(c, j, new Set(), undefined, 0.2);
+    expect(strict.every((x) => x.yoy3 >= 0.2)).toBe(true);
+    expect(strict.length).toBeLessThanOrEqual(all.length);
+    expect(growthPicks(c, j, new Set(), undefined, 1e9)).toEqual([]);
+  });
+  it("12/3 方案 C：yoyFrom 預設是 12/4；生效日之前結果和不加門檻一樣，之後成長組只選年增 ≥ 門檻", () => {
+    expect(DUALPLUS.yoyFrom).toBe("20261204");
+    expect(DUALPLUS.minYoy).toBe(0.2);
+    expect(run({ yoyFrom: "20991231" }).trades).toEqual(run().trades); // 生效日還沒到＝完全沒影響
+    const v = run({ yoyFrom: days[10].date, minYoy: 1e9 }); // 門檻極高：生效日起成長組變空，只剩低波動組
+    const before = (t: { date: string }) => t.date <= days[10].date;
+    expect(v.trades.filter(before)).toEqual(run().trades.filter(before));
+    expect(v.notes.some((n) => n.text.includes("營收年增 ≥"))).toBe(true);
+  });
   it("雙引擎＋預設從 DUALPLUS.rankFrom 起算（乾淨重新開始）；原版雙引擎仍從 DUAL.start", () => {
     expect(runWatch(days, companies, { now: 0, mode: "dualplus", rev }).start).toBe(DUALPLUS.rankFrom);
     expect(runWatch(days, companies, { now: 0, mode: "dual", rev }).start).toBe(DUAL.start);

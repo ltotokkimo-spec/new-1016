@@ -315,7 +315,9 @@ export const DUAL = { growth: 0.5, steady: 0.5, every: 5, band: 0.005, start: "2
  * 11/17 長期回測（2019～2021 與封存的 2022/1～2025/1）顯示：這樣比原版雙引擎年化較高、最大回撤較淺，但仍落後 0050、持股變少現金變多。
  * 雙引擎＋觀察組合也從這天重新起算（虛擬 50 萬，歷史不含舊規則）：這天收盤做第一次判斷（成長組也重選），之後每 5 個交易日判斷、成長組每 20 個交易日重選。原版雙引擎仍從 DUAL.start 起算、規則不變，當對照。
  */
-export const DUALPLUS = { rankFrom: "20261117" } as const;
+// 12/3 使用者選方案 C（雙引擎組合比較報告）：雙引擎＋的成長組仍限定選股頁「買入」，但營收年增（近 3 個月）要 ≥ 20%，擋掉營收成長只有 5～8% 的金融股。
+// 新規則從 yoyFrom（12/4 收盤判斷）起生效、成長組那天強制重選；之前的歷史不重算，所以 11/17～12/3 的成績仍是舊規則的事後觀察。
+export const DUALPLUS = { rankFrom: "20261117", yoyFrom: "20261204", minYoy: 0.2 } as const;
 
 /** 橫斷面排名百分位（0～1，越大越好）；不是數字的不給 */
 function pctRank(codes: string[], vals: number[]): Map<string, number> {
@@ -326,7 +328,7 @@ function pctRank(codes: string[], vals: number[]): Map<string, number> {
 }
 export interface GrowthPick { code: string; weight: number; score: number; yoy3: number; newHigh: boolean; flow: number }
 /** 成長組在第 j 天收盤後的選股（權重合計 1；沒有營收資料就回傳空的）。held：成長組目前持有的代號（續抱緩衝用） */
-export function growthPicks(c: Ctx, j: number, held: ReadonlySet<string> = new Set(), allow?: ReadonlySet<string>): GrowthPick[] {
+export function growthPicks(c: Ctx, j: number, held: ReadonlySet<string> = new Set(), allow?: ReadonlySet<string>, minYoy?: number): GrowthPick[] {
   if (!c.rev || j < GROWTH.minHistory) return [];
   const uni: string[] = [];
   for (const [code, row] of c.rows[j]) {
@@ -337,6 +339,9 @@ export function growthPicks(c: Ctx, j: number, held: ReadonlySet<string> = new S
     if (!ok || !(t / 20 >= GROWTH.minValue)) continue;
     if (!(px(c.series.get(code), j - GROWTH.minHistory) > 0)) continue; // 至少半年的行情
     uni.push(code);
+  }
+  if (minYoy !== undefined) { // 營收年增門檻：沒有營收資料或年增低於門檻的不選
+    for (let k = uni.length - 1; k >= 0; k--) { const y = revFactors(c.rev!, uni[k], c.dates[j])?.yoy3; if (!(y !== undefined && y >= minYoy)) uni.splice(k, 1); }
   }
   const rf = uni.map((code) => revFactors(c.rev!, code, c.dates[j]));
   const flow = uni.map((code) => {

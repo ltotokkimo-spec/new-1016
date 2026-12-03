@@ -30,6 +30,7 @@ import { twHistory } from "./data/history";
 import { setAlertWatch, type AlertWatchItem } from "./lib/alerts";
 import { parseRevenue, revenueUrls, type Revenue } from "./data/revenue";
 import { DUAL_REAL } from "./engine/dualReal";
+import { TURN_ACCT } from "./engine/turnRealAcct";
 import { editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
 
 // Claude 每個交易日收盤後更新的虛擬自組 ETF（存在 GitHub 分支上，App 只讀取顯示）
@@ -159,6 +160,7 @@ export interface State {
   usNotFound: string[]; // Nasdaq 查不到的代號
   aiJobs: Record<string, AiJob>; // 背景執行中／剛完成的 Claude 解析（key 同 reports）
   aiEtf: AiEtf; // 自組 ETF（照 Claude 建議實際買進）
+  turnAcct?: AiEtf; // 剛轉強實單（12/3：照剛轉強＋用真的錢下單，和我的實單、雙引擎實單分開記帳；只存在手機本機，不上傳）
   dualReal?: AiEtf; // 雙引擎實單（11/15：照雙引擎觀察組合的目標配置用真的錢下單，和我的實單分開記帳）
   usLookup?: { symbol: string; status: "loading" | "notfound" | "error"; error?: string };
   loaded: boolean;
@@ -274,6 +276,8 @@ async function initInner() {
   if (quad0) set({ quad: quad0 });
   const dr0 = await kv.get<AiEtf>("dualReal");
   if (dr0) set({ dualReal: dr0 });
+  const ta0 = await kv.get<AiEtf>("turnAcct");
+  if (ta0) set({ turnAcct: ta0 });
   const dp0 = await kv.get<State["dualPlus"]>("dualPlus");
   if (dp0) set({ dualPlus: dp0 });
   const dual0 = await kv.get<State["dual"]>("dual");
@@ -1242,6 +1246,46 @@ export async function setDualSkip(code: string, on: boolean, asOf: string) {
   await saveDualReal({ ...etf, skipBuy: codes.length ? { asOf, codes } : undefined });
 }
 export async function resetDualReal() { set({ dualReal: undefined }); await kv.del("dualReal"); }
+
+// ---------- 剛轉強實單（12/3）：和雙引擎實單同樣的記帳方式，另存一份 ----------
+const turnAcctOf = () => state.turnAcct ?? emptyEtf(TURN_ACCT.budget);
+async function saveTurnAcct(etf: AiEtf) { set({ turnAcct: etf }); await kv.set("turnAcct", etf); }
+export async function snapshotTurnAcctNav(date = state.tw.asOf ?? taipeiToday()) {
+  const etf = state.turnAcct;
+  if (!etf?.trades.length) return;
+  const v = valuate(etf, etfPrice);
+  if (v.missing.length) return;
+  await saveTurnAcct(recordNav(etf, date, v));
+}
+export async function addTurnAcctTrades(trades: Omit<EtfTrade, "id" | "benchPrice">[], planDay?: string) {
+  const bench = etfPrice("0050") ?? NaN;
+  const etf = turnAcctOf();
+  await saveTurnAcct({ ...etf, trades: [...etf.trades, ...trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: bench }))], ...(planDay ? { appliedDay: planDay } : {}) });
+  await snapshotTurnAcctNav();
+}
+export async function hideTurnAcctTrade(id: string) { const etf = turnAcctOf(); await saveTurnAcct({ ...etf, trades: etf.trades.map((t) => (t.id === id ? { ...t, hidden: true } : t)) }); }
+export async function removeTurnAcctTrade(id: string) {
+  const etf = turnAcctOf();
+  const trades = etf.trades.filter((t) => t.id !== id);
+  const keepApplied = etf.appliedDay && trades.some((t) => t.date === etf.appliedDay);
+  await saveTurnAcct({ ...etf, trades, ...(etf.appliedDay && !keepApplied ? { appliedDay: undefined } : {}) });
+}
+/** 增加／減少投入資金：還沒有成交時直接改本金；有成交後記成存入／提領（報酬用時間加權） */
+export async function addTurnAcctFlow(amount: number) {
+  const etf = turnAcctOf();
+  amount = Math.round(amount);
+  if (!Number.isFinite(amount) || !amount) return;
+  if (!etf.trades.length && !etf.flows?.length) { if (etf.budget + amount > 0) await saveTurnAcct({ ...etf, budget: etf.budget + amount }); return; }
+  const date = state.tw.asOf ?? taipeiToday();
+  const b = valuate(etf, etfPrice);
+  if (b.cash + amount < 0) return;
+  const flow = { id: `f${Date.now()}`, date, amount, navBefore: Math.round(b.nav), benchBefore: Math.round(b.bench) };
+  const nav = etf.nav.map((x) => (x.date >= date ? { ...x, nav: x.nav + amount, bench: x.bench + amount } : x));
+  await saveTurnAcct({ ...etf, flows: [...(etf.flows ?? []), flow], nav });
+  await snapshotTurnAcctNav();
+}
+export async function setTurnAcctReserve(amount: number) { if (Number.isFinite(amount) && amount >= 0) await saveTurnAcct({ ...turnAcctOf(), cashReserve: Math.round(amount) || undefined }); }
+export async function resetTurnAcct() { set({ turnAcct: undefined }); await kv.del("turnAcct"); }
 
 async function saveAiEtf(etf: AiEtf) {
   set({ aiEtf: etf });

@@ -1050,6 +1050,28 @@ function check(ok, name, detail = "") {
     const okStop = sp.every((r) => { const m = /停損 ([\d,.]+)/.exec(r.stop); const avg = Number((r.avg || "").replace(/,/g, "")), st = m ? Number(m[1].replace(/,/g, "")) : NaN; return Number.isFinite(st) && Number.isFinite(avg) && Math.abs(st - avg * 0.92) <= Math.max(0.06, avg * 0.001); });
     check(okStop, sp.length ? "剛轉強觀察組合每檔持股都標停損價（買進價 −8%）" : "剛轉強觀察組合目前沒有持股（停損價標示沒東西可檢查）", JSON.stringify(sp).slice(0, 300));
   }
+  { // 12/3 使用者：做一個「剛轉強實單」：用真的錢照剛轉強＋，獨立記帳。手動記一筆買進 → 目前持股出現、停損價＝均價 × 0.92、資金水位有成本
+    await page.click('[data-testid="mode-turnreal"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="mode-turnreal"]')?.click()));
+    const sum = await page.waitForSelector('[data-testid="turnacct-summary"]', { timeout: 30000 }).then((h) => h.evaluate((e) => e.innerText.replace(/\s+/g, " "))).catch(() => "");
+    check(/剛轉強實單/.test(sum) && /停損價＝均價 × 0\.92/.test(sum) && /滿 20 個交易日後/.test(sum), "剛轉強實單分頁顯示規則（買進條件、跌破買進價 8% 與滿 20 天後跌破 20 日線賣出）", sum.slice(0, 200));
+    await page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.scrollIntoView({ block: "center" }));
+    await page.click('[data-testid="dualreal-manual"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.click()));
+    await page.fill('[data-testid="manual-code"]', "2330"); await page.fill('[data-testid="manual-shares"]', "10"); await page.fill('[data-testid="manual-price"]', "2000");
+    await page.click('[data-testid="manual-save"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="manual-save"]')?.click()));
+    await page.waitForSelector('[data-testid="turnacct-pos-item"]', { timeout: 20000 }).catch(() => {});
+    const ta = await page.evaluate(() => ({ pos: [...document.querySelectorAll('[data-testid="turnacct-pos-item"]')].map((e) => e.innerText.replace(/\s+/g, " ")), stop: document.querySelector('[data-testid="turnacct-stop"]')?.innerText.replace(/\s+/g, " ") || "", water: document.querySelector('[data-testid="turnacct-water"]')?.innerText.replace(/\s+/g, " ") || document.querySelector('[data-testid="turnacct"]')?.innerText.replace(/\s+/g, " ").slice(0, 400) || "" }));
+    log("剛轉強實單", JSON.stringify(ta).slice(0, 600));
+    await shot("05d5-剛轉強實單");
+    // 均價 2000×1.001425＝2002.85，停損＝均價 × 0.92＝1842.62
+    check(ta.pos.some((r) => /2330/.test(r) && /10 股/.test(r)) && /停損 1,842\.6/.test(ta.stop), "剛轉強實單：手動記一筆台積電買進後，目前持股出現、停損價＝均價 × 0.92", JSON.stringify(ta).slice(0, 300));
+    // 清掉這筆測試資料，不影響後面的檢查
+    await page.evaluate(async () => { const t = [...document.querySelectorAll('[data-testid="turnacct-trades-box"] summary')][0]; t?.click(); });
+    await sleep(300);
+    page.once("dialog", (d) => d.accept());
+    await page.click('[data-testid="turnacct-trade-del"]', { timeout: 10000 }).catch(() => {});
+    await page.waitForFunction(() => !document.querySelector('[data-testid="turnacct-pos-item"]'), null, { timeout: 10000 }).catch(() => {});
+    await page.click('[data-testid="mode-turn"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="mode-turn"]')?.click()));
+  }
   { // 12/1 使用者：剛轉強分頁「照剛轉強下單試算」：輸入金額按確定，算出要買的股票、股數與金額（加總不超過投入金額）
     // 12/1 晚：f36283a 第 2 台連 3 次打開剛轉強後就卡死（輸入金額前畫面已沒回應）→ 先記下畫面有沒有回應、花多久，方便查原因
     { const t0 = Date.now(); const r = await withTimeout(page.evaluate(() => ({ n: document.querySelectorAll("*").length, anim: document.getAnimations?.().length ?? -1, input: !!document.querySelector('[data-testid="turnreal-input"]') })), 20_000, "剛轉強畫面探活").catch((e) => ({ err: String(e?.message ?? e).slice(0, 80) })); log("剛轉強畫面探活", Date.now() - t0, "ms", JSON.stringify(r)); }

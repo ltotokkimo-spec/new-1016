@@ -2,12 +2,13 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
 import {
-  addDualTrades, addDualFlow, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
+  addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
   LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnV2, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
 import { turnRealPlan, TURN_REAL } from "../engine/turnReal";
+import { holdSince, posSignal, turnAcctOrders, turnAcctStop, TURN_ACCT, type PosSignal } from "../engine/turnRealAcct";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import type { Scored } from "../engine/score";
 import type { VirtualEtf } from "../engine/virtualEtf";
@@ -926,6 +927,153 @@ function PxPill({ code, q, close, tid = "dualreal-pxpill" }: { code: string; q?:
   return <span class={`pxpill ${k} num`} data-testid={tid} data-k={k || "flat"}>{label} {fmtPrice(price)} {move}</span>;
 }
 
+/**
+ * 剛轉強實單（使用者 12/3）：用真的錢照「剛轉強＋」下單，和我的實單、雙引擎實單分開記帳（資料只存手機本機）。
+ * 買：剛轉強＋明天要買的新訊號（每檔 9%、最多 10 檔、0050 在 40 日線之下減半）；賣：收盤跌破買進價 8%，或持有滿 20 個交易日後跌破 20 日線。
+ */
+function TurnAcctScreen() {
+  const ta = useStore((s) => s.turnAcct), plusG = useStore((s) => s.turnPlus);
+  useStore((s) => s.prices);
+  const twReady = useStore((s) => s.tw.status === "ready");
+  const etf = ta ?? emptyEtf(TURN_ACCT.budget);
+  useEffect(() => { if (!plusG || Date.now() - plusG.fetchedAt > 10 * 60_000) void refreshTurnPlus(); }, []);
+  useEffect(() => { if (twReady) void snapshotTurnAcctNav(); }, [twReady]);
+  const d = plusG?.data;
+  const name = (code: string) => getState().prices[code]?.name ?? d?.last?.[code]?.name ?? code;
+  const live = useStore((s) => s.live);
+  const asOfDay = getState().tw.asOf ?? "";
+  const nowQ = (c: string): LiveQuote | undefined => { const q = live[c]; return q && q.date && q.date === taipeiToday() && q.date > asOfDay ? q : undefined; };
+  const nowPx = (c: string) => nowQ(c)?.price ?? etfPrice(c);
+  const v = valuate(etf, nowPx);
+  const pos = positions(etf.trades).filter((p) => p.shares > 0);
+  const [liveOn, setLiveOn] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [stamp, setStamp] = useState("");
+  const liveQ = (c: string): LiveQuote | undefined => { const q = live[c]; return liveOn && q && q.date && q.date >= asOfDay ? q : undefined; };
+  const orderPx = (c: string) => liveQ(c)?.price ?? etfPrice(c);
+  // 每檔持有天數與 20 日線（日 K 手機有快取，一天只補新的）
+  const [sigs, setSigs] = useState<Record<string, PosSignal>>({});
+  const posKey = pos.map((p) => p.code).join(",") + "|" + etf.trades.length;
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      for (const p of pos) {
+        if (!/^\d{4,6}[A-Z]?$/.test(p.code)) continue;
+        const s = getState().tw.scored.find((x) => x.code === p.code) ?? getState().etf.scored.find((x) => x.code === p.code);
+        try {
+          const bars = await twHistory(getFetcher(), getKv(), p.code, s?.market === "TPEX" ? "TPEX" : "TWSE", 2, Date.now(), undefined, true);
+          if (alive) setSigs((m) => ({ ...m, [p.code]: posSignal(bars.map((b) => ({ date: b.date, close: b.close })), holdSince(etf.trades, p.code)) }));
+        } catch { /* 抓不到日 K：只判斷停損 */ }
+      }
+    })();
+    return () => { alive = false; };
+  }, [posKey]);
+  useEffect(() => { if (pos.length) void refreshLive([...pos.map((p) => p.code), "0050"]); }, [posKey]);
+  const newBuys = (d?.pending ?? []).filter((o) => o.side === "buy").map((o) => ({ code: o.code, name: o.name }));
+  const b40 = d?.plan?.bench40;
+  const weak = !!b40 && !b40.above;
+  const plan = twReady ? turnAcctOrders({ etf, newBuys, price: orderPx, signal: (c) => sigs[c], weak, name }) : { orders: [], skipped: [] };
+  const orders: DualOrder[] = plan.orders.map((o) => ({ code: o.code, name: o.name, side: o.side, shares: o.shares, price: o.price, target: 0, now: 0, reason: o.reason }));
+  const flags: Record<string, string> = {};
+  for (const o of orders) {
+    const q = liveQ(o.code);
+    if (!q || !(q.prevClose > 0)) continue;
+    const chg = q.price / q.prevClose - 1;
+    if (q.limit === "up") flags[o.code] = `已漲停（${fmtPct(chg, 1)}）${o.side === "buy" ? "，可能買不到" : ""}`;
+    else if (q.limit === "down") flags[o.code] = `已跌停（${fmtPct(chg, 1)}）${o.side === "sell" ? "，可能賣不掉" : ""}`;
+    else if (o.side === "buy" && chg >= 0.05) flags[o.code] = `比昨收漲 ${fmtPct(chg, 1)}，要不要追自己決定`;
+  }
+  const liveCodes = [...new Set([...newBuys.map((b) => b.code), ...pos.map((p) => p.code), "0050"])];
+  const refresh = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await Promise.all([refreshTurnPlus(), refreshLive(liveCodes, [], true)]);
+      setLiveOn(true);
+      const got = liveCodes.filter((c) => { const q = getState().live[c]; return q && q.date && q.date >= asOfDay; }).length;
+      setStamp(got > 0 ? `已重新整理（${taipeiClock(Date.now())}）：名單用最新的、股數用即時價重算（${got} 檔有即時價）` : `已重新整理（${taipeiClock(Date.now())}）：沒抓到即時價，仍用最近收盤價`);
+    } finally { setRefreshing(false); }
+  };
+  const pnl = useMemo(() => tradePnls(etf.trades, etfPrice), [etf.trades, twReady]);
+  const over = useMemo(() => oversold(etf.trades), [etf.trades]);
+  const [tradesOpen, setTradesOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
+  const [showHidden, setShowHidden] = useState(false);
+  const asOf = getState().tw.asOf;
+  return (
+    <div data-testid="turnacct">
+      <div class="card stack" data-testid="turnacct-summary">
+        <b>剛轉強實單（照「剛轉強＋」用真的錢下單）</b>
+        <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
+          買：剛轉強＋明天要買的新訊號（站上 20 日線 0～5%、MACD 5 天內翻正、RSI&lt;70、外資＋投信 5 日買超；Claude 查過新聞、被否決的不買），每檔約淨值 9%、最多 10 檔，零股。
+          賣：①收盤跌破你的買進價 8%（停損價＝均價 × 0.92）②持有滿 20 個交易日後，收盤跌破 20 日線；滿 20 天還在 20 日線上就續抱。
+          大盤濾網：0050 收盤在 40 日線之下時，每檔只買一半。本金預設 {TURN_ACCT.budget.toLocaleString()} 元，到下面「資金水位」改。資料只存在這支手機。
+        </div>
+        {b40 ? <div class={b40.above ? "muted" : "notice"} style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="turnacct-regime">{b40.above ? `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之上，每檔買足 9%。` : `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之下，每檔只買一半（約 4.5%）。`}</div> : null}
+      </div>
+      <DualWater etf={etf} v={v} price={nowPx} lite tid="turnacct" onFlow={addTurnAcctFlow} onReserve={setTurnAcctReserve} />
+      <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="turnacct-pnl" />
+      {etf.nav.length >= 2 && <details open={navOpen} onToggle={(e) => setNavOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="turnacct-nav-box">
+        <summary class="section-title" style={{ cursor: "pointer", listStyle: "none" }}><span>{navOpen ? "▾" : "▸"} 報酬走勢</span><span>{etf.nav.length} 天・點開看圖</span></summary>
+        {navOpen && <NavChart points={etf.nav} budget={etf.budget} flows={etf.flows} mine="剛轉強實單" />}
+      </details>}
+
+      <div class="section-title"><span>要下的單</span><span>{d?.asOf ? `依 ${prettyW(d.asOf)} 判斷` : ""}</span></div>
+      {d && twReady && <div class="stack" style={{ gap: "4px", marginBottom: "8px" }}>
+        <button class="btn secondary block" disabled={refreshing} onClick={() => void refresh()} data-testid="turnacct-refresh">{refreshing ? "重新整理中…" : "🔄 重新整理清單（用即時價）"}</button>
+        <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="turnacct-refresh-note">{stamp || "要下單前按一下：重抓最新的剛轉強＋名單，股數改用現在的價格重算。選股是收盤後的判斷，不會盤中重選。"}</div>
+      </div>}
+      {orders.length > 0 ? <DualFill key={orders.map((o) => `${o.side}${o.code}${o.shares}`).join(",")} orders={orders} flags={flags} targetsDate={d?.asOf} acct="turn" />
+        : !d ? <div class="card muted" style={{ fontSize: "13px" }}>還沒有下載到剛轉強＋的資料，請確認網路後到「剛轉強＋」分頁按重新下載。</div>
+        : !twReady ? <div class="card muted" style={{ fontSize: "13px" }}>等台股收盤價下載完才能估算股數…</div>
+        : <div class="card" style={{ fontSize: "13.5px" }} data-testid="turnacct-noorder">今天不用下單：剛轉強＋沒有新的買進訊號（或持股已滿 {TURN_REAL.maxN} 檔、現金不夠），持股也沒有跌破停損或滿 20 天後跌破 20 日線。</div>}
+      {plan.skipped.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.7, marginTop: "6px" }} data-testid="turnacct-skipped">沒列進清單：{plan.skipped.map((x) => `${x.name} ${x.code}（${x.why}）`).join("、")}</div>}
+
+      {pos.length > 0 && <>
+        <div class="section-title"><span>目前持股</span><span>{pos.length} 檔・{(() => { const q = pos.map((p) => nowQ(p.code)).find(Boolean); return q ? `即時價 ${q.time.slice(0, 5)}` : asOfDay ? `${pretty(asOfDay)} 收盤價` : "收盤價"; })()}</span></div>
+        <div class="card" style={{ padding: "6px 10px" }} data-testid="turnacct-pos">
+          {pos.sort((a, b) => (nowPx(b.code) ?? 0) * b.shares - (nowPx(a.code) ?? 0) * a.shares).map((p) => {
+            const px = nowPx(p.code), val = (px ?? 0) * p.shares, w = v.nav > 0 ? val / v.nav : 0;
+            const r = px ? px / p.avgCost - 1 : NaN;
+            const stop = turnAcctStop(p.avgCost), sg = sigs[p.code];
+            const day = sg?.age !== undefined ? `持有第 ${sg.age} 天` : "";
+            const trend = sg?.age !== undefined && sg.age >= TURN_ACCT.holdDays && sg.ma20 ? `・滿 20 天，20 日線 ${fmtPrice(sg.ma20)}` : sg?.age !== undefined ? `・滿 20 天前不看 20 日線` : "";
+            return (
+              <div class="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap", gap: "8px", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }} data-testid="turnacct-pos-item">
+                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} tid="turnacct-pxpill" /><br />
+                  <span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・佔 {(w * 100).toFixed(1)}%</span><br />
+                  <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}<span class="muted">{day ? `・${day}` : ""}{trend}</span></span></span>
+                <span class={`num ${cls(r)}`} style={{ textAlign: "right", whiteSpace: "nowrap", flex: "none" }}>{Number.isFinite(r) ? <>報酬 {fmtPct(r, 1)}</> : "—"}<br /><span style={{ fontSize: "12px" }}>{px ? <>損益 {signedMoney((px - p.avgCost) * p.shares)} 元</> : ""}</span></span>
+              </div>
+            );
+          })}
+        </div>
+      </>}
+
+      <DualManual acct="turn" />
+
+      {etf.trades.length > 0 && <>
+        <details open={tradesOpen} onToggle={(e) => setTradesOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="turnacct-trades-box">
+          <summary class="section-title" style={{ cursor: "pointer", listStyle: "none" }}><span>{tradesOpen ? "▾" : "▸"} 成交紀錄</span><span>{etf.trades.filter((t) => !t.hidden).length} 筆・{tradesOpen ? "點一下收合" : "點一下展開"}</span></summary>
+          {tradesOpen && <div class="card" style={{ padding: "6px 10px" }} data-testid="turnacct-trades">
+            {[...etf.trades].reverse().filter((t) => showHidden || !t.hidden).map((t) => (
+              <div class="row" style={{ justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px", flexWrap: "nowrap", opacity: t.hidden ? 0.55 : 1 }} data-testid="turnacct-trade">
+                <TradeLine t={t} pnl={pnl[t.id]} over={over[t.id]} />{t.hidden && <span class="muted" style={{ fontSize: "11px", whiteSpace: "nowrap" }}>已隱藏・仍計入</span>}
+                <button class="iconbtn" style={{ width: "28px", height: "28px" }} aria-label="刪除這筆" data-testid="turnacct-trade-del" onClick={() => {
+                  if (window.confirm(`${prettyW(t.date)} ${t.side === "buy" ? "買" : "賣"} ${t.name} ${t.shares.toLocaleString()} 股：這筆是記錯、其實沒有成交嗎？\n\n按「確定」＝真的刪除，持股、現金和損益一起還原。\n按「取消」＝不是記錯（下一步可以只隱藏這一列）。`)) void removeTurnAcctTrade(t.id);
+                  else if (!t.hidden && window.confirm("只把這一列從列表隱藏？\n\n持股、現金和損益照這筆計算，不會變。")) void hideTurnAcctTrade(t.id);
+                }}>✕</button>
+              </div>
+            ))}
+            {etf.trades.some((t) => t.hidden) && <button class="linkbtn" style={{ fontSize: "12px", marginTop: "6px" }} onClick={() => setShowHidden(!showHidden)}>{showHidden ? "收起已隱藏的成交" : `顯示已隱藏的 ${etf.trades.filter((t) => t.hidden).length} 筆`}</button>}
+          </div>}
+        </details>
+      </>}
+      <p class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>{asOf ? `股數與損益用 ${prettyW(asOf)} 的收盤價估算。` : ""}剛轉強的回測沒有明顯優勢（20 日平均報酬與全部股票差不多、勝率約半數），以下為研究參考，非投資建議；請以實際成交結果為準。</p>
+    </div>
+  );
+}
+
 function DualRealScreen() {
   const dr = useStore((s) => s.dualReal), dualG = useStore((s) => s.dualPlus); // 11/15：雙引擎實單改照「雙引擎＋」下單（加外資條件與新聞否決）
   useStore((s) => s.prices);
@@ -1124,7 +1272,9 @@ function OrderMoney({ side, code, shares, price, avgCost }: { side: "buy" | "sel
   );
 }
 
-function DualFill({ orders, groups, flags = {}, onSkip, targetsDate }: { orders: DualOrder[]; groups?: DualGroups; flags?: Record<string, string>; onSkip?: (code: string) => void; targetsDate?: string }) {
+function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dual" }: { orders: DualOrder[]; groups?: DualGroups; flags?: Record<string, string>; onSkip?: (code: string) => void; targetsDate?: string; acct?: "dual" | "turn" }) {
+  const acctTrades = (): EtfTrade[] => (acct === "turn" ? getState().turnAcct : getState().dualReal)?.trades ?? [];
+  const addTrades = acct === "turn" ? addTurnAcctTrades : addDualTrades;
   // 11/24 使用者：和「我的實單」一樣，判斷日收盤後算出的單要等下一個交易日 09:00 開盤後才能記；同一天照清單只能記一次（剩下沒成交的隔天再記，或用「手動新增一筆成交」）
   // 11/28 使用者：清單標明是幾號的單，而且一律要等那天 09:00 開盤後才能記（以前判斷日的隔天之後就不限時間，清晨也能記到還沒成交的單）
   // 這張清單是「今天」的單（週末算下一個平日），但不早於判斷日的下一個交易日；收盤後仍算今天（記今天的成交）
@@ -1133,14 +1283,14 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate }: { orders:
   const judgeNext = targetsDate ? nextWeekday(targetsDate) : undefined;
   const tradeDay = judgeNext && judgeNext > tradingDay ? judgeNext : tradingDay;
   // 11/27 使用者：早上先記了出場清單的賣出，新清單（買進）就整張被「今天已記錄過」擋住。改成逐筆判斷：今天已經記過同一檔同方向的才擋，其他照常可記
-  const todayTrades = useStore((s) => s.dualReal?.trades.filter((t) => t.date === taipeiToday()) ?? []);
+  const todayTrades = useStore((s) => (acct === "turn" ? s.turnAcct : s.dualReal)?.trades.filter((t) => t.date === taipeiToday()) ?? []);
   const doneKey = new Set(todayTrades.map((t) => `${t.side}:${t.code}`));
   const gateOff = !!(globalThis as any).__srIgnoreOrderGate; // 自動測試用
   const early = !gateOff && !openedOn(tradeDay);
   const isDone = (o: { side: string; code: string }) => !gateOff && doneKey.has(`${o.side}:${o.code}`);
   const already = orders.length > 0 && orders.every(isDone);
   const fresh = (o: DualOrder) => ({ ...o, keep: !isDone(o), sharesText: String(o.shares), priceText: String(o.price) });
-  const avgOf = useMemo(() => new Map(positions(getState().dualReal?.trades ?? []).filter((p) => p.shares > 0).map((p) => [p.code, p.avgCost])), []); // 賣出損益用的平均成本（含買進手續費）
+  const avgOf = useMemo(() => new Map(positions(acctTrades()).filter((p) => p.shares > 0).map((p) => [p.code, p.avgCost])), []); // 賣出損益用的平均成本（含買進手續費）
   const [rows, setRows] = useState(() => orders.map(fresh));
   const [err, setErr] = useState("");
   const [done, setDone] = useState("");
@@ -1161,7 +1311,7 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate }: { orders:
     const ok = rows.filter((r) => r.keep);
     if (!ok.length) return setErr("請至少勾選一筆");
     if (ok.some((r) => !(Number(r.sharesText) > 0) || !(Number(r.priceText) > 0))) return setErr("股數和成交價都要大於 0");
-    const heldNow = new Map(positions((getState().dualReal?.trades) ?? []).map((p) => [p.code, p.shares]));
+    const heldNow = new Map(positions(acctTrades()).map((p) => [p.code, p.shares]));
     for (const r of ok) { // 賣出不能超過目前持股（超過的部分會被算成憑空多出來的現金）
       if (r.side !== "sell") continue;
       const h = heldNow.get(r.code) ?? 0;
@@ -1169,7 +1319,7 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate }: { orders:
       heldNow.set(r.code, h - Number(r.sharesText));
     }
     setErr("");
-    await addDualTrades(ok.map((r) => ({ date: taipeiToday(), code: r.code, name: r.name, side: r.side, shares: Math.round(Number(r.sharesText)), price: Number(r.priceText) })), taipeiToday());
+    await addTrades(ok.map((r) => ({ date: taipeiToday(), code: r.code, name: r.name, side: r.side, shares: Math.round(Number(r.sharesText)), price: Number(r.priceText) })), taipeiToday());
     setDone(`已記錄 ${ok.length} 筆成交。`);
   };
   const buys = rows.filter((r) => r.side === "buy").length, sells = rows.length - buys;
@@ -1206,7 +1356,7 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate }: { orders:
 }
 
 /** 雙引擎實單：手動補記一筆成交（清單以外的買賣、或股數不同時） */
-function DualManual() {
+function DualManual({ acct = "dual" }: { acct?: "dual" | "turn" }) {
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState<"buy" | "sell">("buy");
   const [code, setCode] = useState(""), [shares, setShares] = useState(""), [price, setPrice] = useState(""), [err, setErr] = useState("");
@@ -1215,22 +1365,22 @@ function DualManual() {
     const c = code.trim().toUpperCase(), nm = getState().prices[c]?.name;
     if (!c || !(Number(shares) > 0) || !(Number(price) > 0)) return setErr("請填代號、股數與成交價");
     if (!nm) return setErr("找不到這個代號（只支援上市櫃股票與 ETF）");
-    if (side === "sell") { const held = positions(getState().dualReal?.trades ?? []).find((p) => p.code === c)?.shares ?? 0; if (Number(shares) > held) return setErr(held ? `你只有 ${held.toLocaleString()} 股，賣出股數不能超過` : "目前沒有這檔持股可以賣"); }
-    await addDualTrades([{ date: taipeiToday(), code: c, name: nm, side, shares: Math.round(Number(shares)), price: Number(price) }]);
+    if (side === "sell") { const held = positions((acct === "turn" ? getState().turnAcct : getState().dualReal)?.trades ?? []).find((p) => p.code === c)?.shares ?? 0; if (Number(shares) > held) return setErr(held ? `你只有 ${held.toLocaleString()} 股，賣出股數不能超過` : "目前沒有這檔持股可以賣"); }
+    await (acct === "turn" ? addTurnAcctTrades : addDualTrades)([{ date: taipeiToday(), code: c, name: nm, side, shares: Math.round(Number(shares)), price: Number(price) }]);
     setOpen(false); setCode(""); setShares(""); setPrice(""); setErr("");
   };
   return (
     <div class="card stack" style={{ marginTop: "12px" }}>
       <div class="seg" role="group"><button aria-pressed={side === "buy"} onClick={() => setSide("buy")}>買進</button><button aria-pressed={side === "sell"} onClick={() => setSide("sell")}>賣出</button></div>
-      <label class="field">代號<input value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} placeholder="例如 2330" /></label>
+      <label class="field">代號<input value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} placeholder="例如 2330" data-testid="manual-code" /></label>
       <div class="row" style={{ gap: "8px" }}>
-        <label class="field" style={{ flex: 1 }}>股數<input inputMode="numeric" value={shares} onInput={(e) => setShares((e.target as HTMLInputElement).value)} /></label>
-        <label class="field" style={{ flex: 1 }}>成交價<input inputMode="decimal" value={price} onInput={(e) => setPrice((e.target as HTMLInputElement).value)} /></label>
+        <label class="field" style={{ flex: 1 }}>股數<input inputMode="numeric" value={shares} onInput={(e) => setShares((e.target as HTMLInputElement).value)} data-testid="manual-shares" /></label>
+        <label class="field" style={{ flex: 1 }}>成交價<input inputMode="decimal" value={price} onInput={(e) => setPrice((e.target as HTMLInputElement).value)} data-testid="manual-price" /></label>
         <label class="field" style={{ flex: 1 }}>{side === "buy" ? "購買金額" : "賣出金額"}<input data-testid="dualreal-amount" readOnly tabIndex={-1} value={tradeAmount(shares, price)} placeholder="股數×成交價" style={{ color: "var(--muted)" }} /></label>
       </div>
       <button class="linkbtn" style={{ alignSelf: "flex-start" }} onClick={async () => { const c = code.trim().toUpperCase(); if (!c) return setErr("先填代號"); const { px, note } = await nowPrices([c]); if (px[c]) { setPrice(String(px[c])); setErr(""); } else setErr(note); }} data-testid="dualreal-px-manual">↻ 帶入現價</button>
       {err && <div class="error">{err}</div>}
-      <div class="row" style={{ gap: "8px" }}><button class="btn" style={{ flex: 1 }} onClick={save}>記錄</button><button class="btn secondary" style={{ flex: 1 }} onClick={() => setOpen(false)}>取消</button></div>
+      <div class="row" style={{ gap: "8px" }}><button class="btn" style={{ flex: 1 }} onClick={save} data-testid="manual-save">記錄</button><button class="btn secondary" style={{ flex: 1 }} onClick={() => setOpen(false)}>取消</button></div>
     </div>
   );
 }
@@ -1501,8 +1651,8 @@ function openPos(code: string, codes: string[], e?: any) {
 
 export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => void } = {}) {
   openStock = open;
-  type Mode = "compare" | "virtual" | "regime" | "ai" | "rule" | "realkeep" | "turn" | "turnplus" | "turnv2" | "dual" | "dualplus" | "mom" | "fii" | "big" | "weekly" | "dualReal" | "real";
-  const [mode, setMode] = useState<Mode>(() => { try { const m = localStorage.getItem("aietfMode"); return m === "real" || m === "dualReal" || m === "rule" || m === "realkeep" || m === "turn" || m === "turnplus" || m === "turnv2" || m === "dual" || m === "dualplus" || m === "mom" || m === "fii" || m === "big" || m === "weekly" || m === "regime" || m === "ai" || m === "compare" ? m : "virtual"; } catch { return "virtual"; } });
+  type Mode = "compare" | "virtual" | "regime" | "ai" | "rule" | "realkeep" | "turn" | "turnplus" | "turnv2" | "dual" | "dualplus" | "mom" | "fii" | "big" | "weekly" | "dualReal" | "turnReal" | "real";
+  const [mode, setMode] = useState<Mode>(() => { try { const m = localStorage.getItem("aietfMode"); return m === "real" || m === "dualReal" || m === "turnReal" || m === "rule" || m === "realkeep" || m === "turn" || m === "turnplus" || m === "turnv2" || m === "dual" || m === "dualplus" || m === "mom" || m === "fii" || m === "big" || m === "weekly" || m === "regime" || m === "ai" || m === "compare" ? m : "virtual"; } catch { return "virtual"; } });
   const pick = (m: Mode) => { setMode(m); try { localStorage.setItem("aietfMode", m); } catch { /* 不重要 */ } };
   // 11/18 使用者：底部「自組ETF」的紅點看不出在指哪裡。紅點是「我的實單」有持股跌破停損／被評離場，所以在子分頁「我的實單」按鈕上也標紅點與檔數
   useStore((s) => ({ e: s.aiEtf, p: s.prices, l: s.live, a: s.tw.asOf }));
@@ -1527,9 +1677,10 @@ export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => v
         <button aria-pressed={mode === "big"} onClick={() => pick("big")} data-testid="mode-big">大型股</button>
         <button aria-pressed={mode === "real"} onClick={() => pick("real")} data-testid="mode-real" style={{ position: "relative" }}>我的實單{realAlertN > 0 && <span class="mode-dot" data-testid="mode-real-dot" aria-label={`有 ${realAlertN} 檔需要注意`}>{realAlertN}</span>}</button>
         <button aria-pressed={mode === "dualReal"} onClick={() => pick("dualReal")} data-testid="mode-dualreal">雙引擎實單</button>
+        <button aria-pressed={mode === "turnReal"} onClick={() => pick("turnReal")} data-testid="mode-turnreal">剛轉強實單</button>
       </div>
       {(mode === "real" || mode === "dualReal") && <ReviewExport />}
-      {mode === "real" ? <RealEtfScreen /> : mode === "dualReal" ? <DualRealScreen /> : mode === "compare" ? <CompareView /> : mode === "weekly" ? <WeeklyView /> : <VirtualView key={mode} kind={mode} />}
+      {mode === "real" ? <RealEtfScreen /> : mode === "dualReal" ? <DualRealScreen /> : mode === "turnReal" ? <TurnAcctScreen /> : mode === "compare" ? <CompareView /> : mode === "weekly" ? <WeeklyView /> : <VirtualView key={mode} kind={mode} />}
     </div>
   );
 }

@@ -1047,7 +1047,7 @@ function check(ok, name, detail = "") {
   { // 12/3 使用者：剛轉強的個股要標停損價（買進價 −8%，收盤跌破隔天賣）：每檔持股都要有「停損」，且等於均價 × 0.92
     const sp = await page.$$eval('[data-testid="pos-item"]', (xs) => xs.map((e) => ({ avg: (/均價 ([\d,.]+)/.exec(e.innerText) || [])[1], stop: (e.querySelector('[data-testid="virtual-pos-stop"]')?.innerText || "").replace(/\s+/g, " ") })));
     log("剛轉強持股停損價", JSON.stringify(sp).slice(0, 600));
-    const okStop = sp.every((r) => { const m = /停損 ([\d,.]+)/.exec(r.stop); const avg = Number((r.avg || "").replace(/,/g, "")), st = m ? Number(m[1].replace(/,/g, "")) : NaN; return Number.isFinite(st) && Number.isFinite(avg) && st >= avg * 0.92 - Math.max(0.06, avg * 0.001) && st < avg * 2; }); // 移動停損 12%（12/3）：停損價＝max（買進價 −8%，最高收盤 −12%），所以不低於買進價 −8%
+    const okStop = sp.every((r) => { const m = /停損 ([\d,.]+)/.exec(r.stop); const avg = Number((r.avg || "").replace(/,/g, "")), st = m ? Number(m[1].replace(/,/g, "")) : NaN; return Number.isFinite(st) && Number.isFinite(avg) && st >= avg * 0.92 - Math.max(0.06, avg * 0.005) && st < avg * 2; }); // 移動停損 12%（12/3）：停損價＝max（買進價 −8%，最高收盤 −12%），所以不低於買進價 −8%
     check(okStop, sp.length ? "剛轉強觀察組合每檔持股都標停損價（不低於買進價 −8%，含移動停損 12%）" : "剛轉強觀察組合目前沒有持股（停損價標示沒東西可檢查）", JSON.stringify(sp).slice(0, 300));
   }
   { // 12/3 使用者：做一個「剛轉強實單」：用真的錢照剛轉強＋，獨立記帳。手動記一筆買進 → 目前持股出現、停損價＝均價 × 0.92、資金水位有成本

@@ -943,6 +943,8 @@ function PxPill({ code, q, close, tid = "dualreal-pxpill" }: { code: string; q?:
  * 買：剛轉強＋明天要買的新訊號（每檔 9%、最多 10 檔、0050 在 40 日線之下減半）；賣：收盤跌破停損價（買進價 −8% 與最高收盤 −12% 取較高者，移動停損）。
  */
 function TurnAcctScreen() {
+  const cashPlanMkt = useStore((s) => s.virtual?.data.cashPlan); // 大盤水位目標（和我的實單同一份，12/3 使用者要實單都有水位表）
+  useEffect(() => { if (!getState().virtual) void refreshVirtual().catch(() => {}); }, []);
   const ta = useStore((s) => s.turnAcct), plusG = useStore((s) => s.turnPlus);
   useStore((s) => s.prices);
   const twReady = useStore((s) => s.tw.status === "ready");
@@ -1022,7 +1024,7 @@ function TurnAcctScreen() {
         </div>
         {b40 ? <div class={b40.above ? "muted" : "notice"} style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="turnacct-regime">{b40.above ? `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之上，每檔買足 9%。` : `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之下，每檔只買一半（約 4.5%）。`}</div> : null}
       </div>
-      <DualWater etf={etf} v={v} price={nowPx} lite tid="turnacct" onFlow={addTurnAcctFlow} onReserve={setTurnAcctReserve} />
+      <DualWater etf={etf} v={v} price={nowPx} lite tid="turnacct" onFlow={addTurnAcctFlow} onReserve={setTurnAcctReserve}><CashGauge embedded plan={cashPlanMkt} nav={v.nav} marketValue={v.marketValue} note="目標和 Claude 虛擬組合用同一套規則（12/3 起使用者指定 9 成），只是參考：剛轉強實單照每天的新訊號買，沒有訊號就是現金，不用為了補水位硬買。" /></DualWater>
       <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="turnacct-pnl" />
       {etf.nav.length >= 2 && <details open={navOpen} onToggle={(e) => setNavOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="turnacct-nav-box">
         <summary class="section-title" style={{ cursor: "pointer", listStyle: "none" }}><span>{navOpen ? "▾" : "▸"} 報酬走勢</span><span>{etf.nav.length} 天・點開看圖</span></summary>
@@ -1086,6 +1088,8 @@ function TurnAcctScreen() {
 }
 
 function DualRealScreen() {
+  const cashPlanMkt = useStore((s) => s.virtual?.data.cashPlan); // 大盤水位目標（和我的實單同一份，12/3 使用者要實單都有水位表）
+  useEffect(() => { if (!getState().virtual) void refreshVirtual().catch(() => {}); }, []);
   const dr = useStore((s) => s.dualReal), dualG = useStore((s) => s.dualPlus); // 11/15：雙引擎實單改照「雙引擎＋」下單（加外資條件與新聞否決）
   useStore((s) => s.prices);
   const twReady = useStore((s) => s.tw.status === "ready");
@@ -1182,7 +1186,7 @@ function DualRealScreen() {
           觀察組合是以收盤價成交、沒有零股折讓，實際成交價不同，報酬會和觀察組合有落差。
         </div>
       </div>
-      <DualWater etf={etf} v={v} price={nowPx} lite />
+      <DualWater etf={etf} v={v} price={nowPx} lite><CashGauge embedded plan={cashPlanMkt} nav={v.nav} marketValue={v.marketValue} note="目標和 Claude 虛擬組合用同一套規則（12/3 起使用者指定 9 成），只是參考：雙引擎實單照「雙引擎＋」的目標下單，要不要加碼由你決定。" /></DualWater>
       <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="dualreal-pnl" />
 
       {etf.nav.length >= 2 && <details open={navOpen} onToggle={(e) => setNavOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="dualreal-nav-box">

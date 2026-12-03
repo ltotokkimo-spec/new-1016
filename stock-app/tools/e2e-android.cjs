@@ -1070,6 +1070,10 @@ function check(ok, name, detail = "") {
     const bar = await page.evaluate(() => { const t = document.querySelector('[data-testid="turnacct-bar"] .wb-track'); const r = t?.getBoundingClientRect(); return { h: r?.height ?? -1, w: r?.width ?? -1, segs: t ? [...t.children].filter((c) => c.getBoundingClientRect().width > 0).length : 0 }; });
     log("剛轉強實單水位條", JSON.stringify(bar));
     check(bar.h >= 10 && bar.w > 50 && bar.segs >= 2, "剛轉強實單的資金水位條有顯示（有高度、至少兩個色塊：股票成本與現金）", JSON.stringify(bar));
+    { // 12/3 使用者：實單都要有水位表（股票／現金比重、目標股票比重、加碼空間）
+      const g = await page.$eval('[data-testid="turnacct-water"] [data-testid="cash-status"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+      check(/股票 \d+%・現金 \d+%/.test(g) && /目標股票 \d+%/.test(g), "剛轉強實單有水位表（股票／現金比重與目標股票比重）", g.slice(0, 160));
+    }
     await shot("05d5-剛轉強實單");
     // 均價 2000×1.001425＝2002.85，停損＝均價 × 0.92＝1842.62
     check(ta.pos.some((r) => /2330/.test(r) && /10 股/.test(r)) && /停損 [\d,.]+/.test(ta.stop) && Number((/停損 ([\d,.]+)/.exec(ta.stop) || [])[1]?.replace(/,/g, "")) >= 1842.6, "剛轉強實單：手動記一筆台積電買進後，目前持股出現、停損價不低於均價 × 0.92（盤中創高會被移動停損 12% 拉高）", JSON.stringify(ta).slice(0, 300));
@@ -1246,6 +1250,10 @@ function check(ok, name, detail = "") {
   const w1 = await wv();
   const wTxt = await page.$eval('[data-testid="dualreal-water"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(w1.inv === 600000 && w1.cash === 600000 && /改現金/.test(wTxt), "雙引擎實單資金水位：增加投入 10 萬後，投入與現金變 60 萬", JSON.stringify(w1) + " " + wTxt.slice(0, 160));
+  { // 12/3 使用者：實單都要有水位表
+    const g = await page.$eval('[data-testid="dualreal-water"] [data-testid="cash-status"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+    check(/股票 \d+%・現金 \d+%/.test(g) && /目標股票 \d+%/.test(g), "雙引擎實單有水位表（股票／現金比重與目標股票比重）", g.slice(0, 160));
+  }
   await page.click('[data-testid="dualreal-add"]');
   await page.fill('[data-testid="dualreal-water-input"]', "-100000");
   await page.click('[data-testid="dualreal-water-ok"]');

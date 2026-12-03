@@ -834,7 +834,9 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const broker: Broker = tab === "stats" ? "pocket" : tab;
   const brokerLabel = BROKERS.find((b) => b.key === broker)!.label;
   const base = tab === "stats" ? mergeHoldings(hs) : hs.filter((h) => brokerOf(h) === tab);
-  const withLive = (list: Holding[]) => holdingViews(list).map((v) => {
+  // 停損線（虧損 ≥ 10%）的判斷用盤中即時價（12/3 使用者）：和下面畫面上的現價、累計損益同一個價格
+  const liveOf = (h: Holding) => { const q = live[h.code]; return q && q.date && q.date >= ((h.market === "US" ? usAsOf : twAsOf) ?? "") && q.price > 0 ? q.price : undefined; };
+  const withLive = (list: Holding[]) => holdingViews(list, liveOf).map((v) => {
     const isUs = v.market === "US";
     const q = live[v.code];
     if (q && q.date && q.date >= ((isUs ? usAsOf : twAsOf) ?? "")) {

@@ -237,7 +237,7 @@ export interface HoldingView extends Holding {
 
 export const STOP_LOSS = -0.1;
 
-export function reviewHolding(h: Holding, scored: Scored | undefined, lastPrice?: number, opts: { esb?: boolean } = {}): HoldingView {
+export function reviewHolding(h: Holding, scored: Scored | undefined, lastPrice?: number, opts: { esb?: boolean; livePrice?: number } = {}): HoldingView {
   const price = scored?.close ?? lastPrice ?? NaN;
   const pnl = (price - h.cost) * h.shares;
   const pnlPct = h.cost > 0 ? price / h.cost - 1 : NaN;
@@ -245,8 +245,11 @@ export function reviewHolding(h: Holding, scored: Scored | undefined, lastPrice?
   let rating: HoldingView["rating"] = scored?.refOnly ? "參考" : scored?.rating ?? (opts.esb && Number.isFinite(price) ? "無評等" : "無資料");
   if (!scored && opts.esb && Number.isFinite(price)) advice.push("興櫃股票沒有三大法人資料，只計算損益、不評分");
   else if (!scored) advice.push(Number.isFinite(price) ? "成交金額低於門檻，只計算損益、不評分" : "找不到這檔股票的行情，請確認代號");
-  if (Number.isFinite(pnlPct) && pnlPct <= STOP_LOSS) {
-    advice.push(`虧損 ${(pnlPct * 100).toFixed(1)}%，已達 10% 停損線`);
+  // 12/3 使用者：停損線的判斷用盤中即時價（評分資料每天收盤後才更新，欣興昨收 −10.0% 但今天大漲回 −2.6%，不該還顯示「已達停損線」）
+  const useLive = opts.livePrice !== undefined && Number.isFinite(opts.livePrice) && opts.livePrice > 0;
+  const stopPct = useLive && h.cost > 0 ? opts.livePrice! / h.cost - 1 : pnlPct;
+  if (Number.isFinite(stopPct) && stopPct <= STOP_LOSS) {
+    advice.push(`虧損 ${(stopPct * 100).toFixed(1)}%，已達 10% 停損線${useLive ? "（用盤中價）" : ""}`);
     if (rating === "觀望") rating = "離場";
   }
   if (scored?.refOnly) {

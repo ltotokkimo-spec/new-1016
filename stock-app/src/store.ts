@@ -578,11 +578,11 @@ export function findScored(code: string, market?: Market): Scored | undefined {
 }
 
 /** 持股檢視；hs 預設全部持股（持股頁依券商分頁、統計頁合併後再傳進來） */
-export function holdingViews(hs: Holding[] = state.holdings): HoldingView[] {
+export function holdingViews(hs: Holding[] = state.holdings, livePrice?: (h: Holding) => number | undefined): HoldingView[] {
   return hs.map((h) => {
     const m = h.market === "US" ? state.us : isEtf(h.code) ? state.etf : state.tw;
     const esb = h.market !== "US" && !!state.esb[h.code];
-    const v = reviewHolding(h, findScored(h.code, h.market === "US" ? "US" : "TW"), state.prices[h.code]?.close, { esb });
+    const v = reviewHolding(h, findScored(h.code, h.market === "US" ? "US" : "TW"), state.prices[h.code]?.close, { esb, livePrice: livePrice?.(h) });
     if (v.scored && v.name === v.code) v.name = v.scored.name; // 自己加的美股，下載後換成公司名稱
     if (h.market === "US" && !v.scored && state.usPending.includes(h.code)) v.advice = ["正在從 Nasdaq 下載這檔美股…"];
     else if (h.market === "US" && !v.scored && state.usNotFound.includes(h.code)) v.advice = ["Nasdaq 查不到這個代號，請確認是否正確"];

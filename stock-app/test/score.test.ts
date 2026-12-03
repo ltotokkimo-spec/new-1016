@@ -82,6 +82,26 @@ describe("持股健檢", () => {
   });
 });
 
+describe("停損線用盤中即時價（12/3）", () => {
+  const h = { id: "1", code: "3037", name: "欣興", market: "TWSE" as const, shares: 80, cost: 843.7 };
+  const sc = (o: any = {}): any => ({ code: "3037", name: "欣興", market: "TWSE", sector: "電子", close: 759, value: 1e9, ret1w: 0.01, ret1m: -0.05, ret3m: 0, score: 55, momentum: 0, flow: 0, sectorScore: 0, rating: "觀望", reasons: [], ...o });
+  it("昨收虧損 −10%、盤中漲回 −2.6%：不再顯示已達停損線，評等也不被改成離場", () => {
+    const v = reviewHolding(h, sc(), undefined, { livePrice: 822 });
+    expect(v.advice.join()).not.toContain("停損線");
+    expect(v.rating).toBe("觀望");
+  });
+  it("沒有即時價時照舊用收盤價：昨收虧損 −10% 就達停損線、觀望改離場", () => {
+    const v = reviewHolding(h, sc());
+    expect(v.advice.join()).toContain("已達 10% 停損線");
+    expect(v.rating).toBe("離場");
+  });
+  it("盤中跌破 −10%（昨收還沒到）：用盤中價判斷，標明盤中價", () => {
+    const v = reviewHolding(h, sc({ close: 800 }), undefined, { livePrice: 755 });
+    expect(v.advice.join()).toMatch(/虧損 -10\.5%，已達 10% 停損線（用盤中價）/);
+    expect(v.rating).toBe("離場");
+  });
+});
+
 describe("離場評等的反彈提示", () => {
   const h = { id: "1", code: "AXTI", name: "AXT", market: "US" as const, shares: 32, cost: 56.03 };
   const s = (o: any): any => ({ code: "AXTI", name: "AXT", market: "US", sector: "半導體", close: 58, value: 1e9, ret1w: 0.02, ret1m: -0.21, ret3m: 0.09, score: 30, momentum: 0, flow: 0, sectorScore: 0, rating: "離場", aboveMa50: false, reasons: [], ...o });

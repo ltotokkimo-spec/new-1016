@@ -68,8 +68,18 @@ public class AlertWorker extends Worker {
                 Double p = px.get(code);
                 if (p == null || !(p > 0)) continue;
                 double avg = it.optDouble("avg", 0), stop = it.optDouble("stop", 0), ma4 = it.optDouble("ma4", Double.NaN);
-                String acct = "dual".equals(it.optString("acct")) ? "雙引擎實單" : "我的實單";
+                String acctKey = it.optString("acct");
+                String acct = "dual".equals(acctKey) ? "雙引擎實單" : "turn".equals(acctKey) ? "剛轉強實單" : "我的實單";
                 String name = it.optString("name", code);
+                // 剛轉強實單（12/3）：停損＝買進價 −8%（App 算好傳來，永遠低於均價）；另一個賣出條件是持有滿 20 個交易日後跌破 20 日線（age、ma20 由 App 每天傳來），沒有「獲利 10% 跌破 5 日線」那條
+                if ("turn".equals(acctKey)) {
+                    double ma20 = it.optDouble("ma20", Double.NaN), age = it.optDouble("age", Double.NaN);
+                    if (stop > 0 && p <= stop) send(ctx, sp, ed, today, acctKey + code + "stop", "⚠ " + acct + "：" + name + " 跌破停損",
+                            String.format(Locale.US, "%s %s 現價 %s ≤ 停損 %s（買進價 −8%%，均價 %s）", name, code, fmt(p), fmt(stop), fmt(avg)));
+                    else if (!Double.isNaN(age) && age >= 20 && !Double.isNaN(ma20) && ma20 > 0 && p < ma20) send(ctx, sp, ed, today, acctKey + code + "trend", "🔴 " + acct + "：" + name + " 滿 20 天跌破 20 日線",
+                            String.format(Locale.US, "%s %s 現價 %s 跌破 20 日線 %s（已持有 %d 天，均價 %s）", name, code, fmt(p), fmt(ma20), (int) age, fmt(avg)));
+                    continue;
+                }
                 boolean lock = stop > avg && avg > 0;
                 boolean stopHit = !lock && stop > 0 && p <= stop;
                 boolean tpHit = (avg > 0 && p / avg - 1 >= 0.10 && !Double.isNaN(ma4) && p < ma4) || (lock && p <= stop);

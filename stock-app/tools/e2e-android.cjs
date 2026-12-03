@@ -1056,6 +1056,7 @@ function check(ok, name, detail = "") {
     check(/剛轉強實單/.test(sum) && /停損價＝均價 × 0\.92/.test(sum) && /滿 20 個交易日後/.test(sum), "剛轉強實單分頁顯示規則（買進條件、跌破買進價 8% 與滿 20 天後跌破 20 日線賣出）", sum.slice(0, 200));
     await page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.scrollIntoView({ block: "center" }));
     await page.click('[data-testid="dualreal-manual"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.click()));
+    const alertN0 = await page.evaluate(async () => { try { return (await window.__srAlertStatus?.())?.count ?? -1; } catch { return -1; } });
     await page.fill('[data-testid="manual-code"]', "2330"); await page.fill('[data-testid="manual-shares"]', "10"); await page.fill('[data-testid="manual-price"]', "2000");
     await page.click('[data-testid="manual-save"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="manual-save"]')?.click()));
     await page.waitForSelector('[data-testid="turnacct-pos-item"]', { timeout: 20000 }).catch(() => {});
@@ -1064,6 +1065,10 @@ function check(ok, name, detail = "") {
     await shot("05d5-剛轉強實單");
     // 均價 2000×1.001425＝2002.85，停損＝均價 × 0.92＝1842.62
     check(ta.pos.some((r) => /2330/.test(r) && /10 股/.test(r)) && /停損 1,842\.6/.test(ta.stop), "剛轉強實單：手動記一筆台積電買進後，目前持股出現、停損價＝均價 × 0.92", JSON.stringify(ta).slice(0, 300));
+    // 手機推播（12/3）：剛轉強實單的持股也交給手機背景檢查（跌破停損、滿 20 天後跌破 20 日線會跳通知）；背景同步有 3 秒延遲，等一下（參考項目，名稱含「更新」＝不擋發布）
+    const alertN1 = await page.waitForFunction(async (n0) => { try { const c = (await window.__srAlertStatus?.())?.count ?? -1; return c > n0 ? c : null; } catch { return null; } }, alertN0, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => -1);
+    log("剛轉強實單推播", JSON.stringify({ alertN0, alertN1 }));
+    check(alertN0 >= 0 && alertN1 > alertN0, "剛轉強實單的持股也交給手機背景檢查（推播名單更新）", JSON.stringify({ alertN0, alertN1 }));
     // 清掉這筆測試資料，不影響後面的檢查
     await page.evaluate(async () => { const t = [...document.querySelectorAll('[data-testid="turnacct-trades-box"] summary')][0]; t?.click(); });
     await sleep(300);

@@ -1819,6 +1819,8 @@ function check(ok, name, detail = "") {
   check(/^(盤中|收盤)$/.test(usHold.label) && !/\d\d:\d\d/.test(usHold.px), "美股持股現價改標盤中／收盤（不顯示時間）", `${usHold.label} | ${usHold.px}`);
   check(/^[\d,]+ 股・均價 \$[\d,]+\.\d\d$/.test(usHold.avg), "美股持股顯示股數與均價", usHold.avg);
   check(/美股市值 NT\$[\d,]+/.test(usHold.cardText) && /累計損益 [+-]NT\$[\d,]+/.test(usHold.cardText), "美股市值卡片的市值、累計損益都用台幣 NT$", usHold.cardText);
+  const advWrap = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-advice"]')].map((e) => { const c = getComputedStyle(e); return { ws: c.whiteSpace, ov: c.overflow, cut: e.scrollWidth > e.clientWidth + 1 }; }));
+  check(advWrap.every((a) => a.ws !== "nowrap" && !a.cut), "持股每檔的建議文字自動換行、不被切掉", JSON.stringify(advWrap.slice(0, 3)));
   const pnlCards = await page.evaluate(() => ({ tw: document.querySelector('[data-testid="tw-pnl"]')?.innerText.replace(/\s+/g, " ") || "", us: document.querySelector('[data-testid="us-pnl"]')?.innerText.replace(/\s+/g, " ") || "" }));
   check(/^累計損益 [+-]?[\d.,]+( 萬| 億)?（[+-]?\d+\.\d%）$/.test(pnlCards.tw) && /^累計損益 [+-]NT\$[\d,]+（[+-]?\d+\.\d%）$/.test(pnlCards.us), "台股、美股市值卡片的損益標明「累計損益」", JSON.stringify(pnlCards));
   const cardCost = await page.evaluate(() => ({ tw: document.querySelector('[data-testid="tw-cost"]')?.innerText.replace(/\s+/g, " ") || "", us: document.querySelector('[data-testid="us-cost"]')?.innerText.replace(/\s+/g, " ") || "" }));

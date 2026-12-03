@@ -1190,7 +1190,7 @@ function HoldingRow({ v, open, onEsb, fx, brokers }: { v: any; open: (s: Scored)
         <div class={`num ${cls(v.pnl)}`} style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px" }} data-testid="hold-pnl"><span class="lbl" style={{ fontFamily: "var(--font)", fontSize: "11px", fontWeight: 400, color: "var(--muted)", marginRight: "4px" }}>累計損益</span>{v.market === "US" && fx ? fmtNtd(v.pnl, fx) : fmtSigned(v.pnl, v.market)}<span style={{ whiteSpace: "nowrap" }}>（{fmtPct(v.pnlPct)}）</span></div>
         <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
         <CostValue shares={v.shares} avgCost={v.cost} price={v.price} us={v.market === "US"} fx={fx} />
-        <div class="sub">{v.advice.join("；")}</div>
+        <div class="sub" style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip" }} data-testid="hold-advice">{v.advice.join("；")}</div>
       </div>
       <div class="px">
         <div class="p num"><span class="lbl" data-testid="hold-label">{v.liveLabel}</span><LimitPx s={(v as any).limit}>{fmtPrice(v.price, v.market)}</LimitPx></div>

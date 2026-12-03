@@ -1290,6 +1290,7 @@ function check(ok, name, detail = "") {
   const cmpTxt = await page.$eval('[data-testid="compare-view"]', (e) => e.innerText.replace(/\s+/g, " "));
   log("總評比", cmpTxt.slice(0, 400));
   check(["Claude 虛擬", "攻守輪動", "AI 供應鏈", "實單規則", "剛轉強"].every((n) => cmpTxt.includes(n)) && !["N5 觀察", "全個股", "權值強化", "共識股"].some((n) => cmpTxt.includes(n)) && /各組從自己的起始日算起/.test(cmpTxt), "總評比列出各組（11/30 拿掉 N5、全個股、權值強化、共識股）", cmpTxt.slice(0, 160));
+  check(/剛轉強實單/.test(cmpTxt), "總評比的說明提到「剛轉強實單」（有成交後列進表格）", cmpTxt.slice(0, 300));
   if (drRecorded) check(/雙引擎實單/.test(cmpTxt), "總評比列出「雙引擎實單」（有成交紀錄後）", cmpTxt.slice(0, 300));
   const allRow = await page.$eval('[data-testid="compare-all"] tbody tr', (e) => e.innerText.replace(/\s+/g, " "));
   check(/Claude 虛擬.*[+-]?\d+\.\d+%/.test(allRow), "總評比第一組（Claude 虛擬）顯示實際報酬", allRow);

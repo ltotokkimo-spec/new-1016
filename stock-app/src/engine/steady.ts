@@ -537,10 +537,23 @@ export type Picker = (j: number) => Map<string, number>;
  * 每檔 9%、最多 10 檔、每產業最多 3 檔、每天最多新增 2 檔，其餘現金。
  */
 /** 剛轉強 v2（使用者 11/30 看完條件搜尋後新增）：剛轉強＋0050 跌破 40 日線不買新的＋移動停損（買進後最高收盤跌 12% 才賣，取代「滿 20 天跌破 20 日線」；買進價 −8% 照樣停損）＋每天最多新增 4 檔 */
+/** 停損方式比較用的出場變體（12/3 使用者）：進場同原版剛轉強，只改出場 */
+export const STOP_VARIANTS: { key: string; label: string; exit: "fix" | "trail" | "lock" | "tp"; trail?: number; lockGain?: number }[] = [
+  { key: "S0_fix8", label: "S0 只有固定停損：買進價 −8%（賺錢的一直抱到跌 8% 為止）", exit: "fix" },
+  { key: "S1_trail8", label: "S1 移動停損：最高收盤往下 8%", exit: "trail", trail: 0.08 },
+  { key: "S1_trail10", label: "S1 移動停損：最高收盤往下 10%", exit: "trail", trail: 0.1 },
+  { key: "S1_trail12", label: "S1 移動停損：最高收盤往下 12%", exit: "trail", trail: 0.12 },
+  { key: "S1_trail15", label: "S1 移動停損：最高收盤往下 15%", exit: "trail", trail: 0.15 },
+  { key: "S1_trail20", label: "S1 移動停損：最高收盤往下 20%", exit: "trail", trail: 0.2 },
+  { key: "S2_lock10_t10", label: "S2 先固定 −8%，獲利達 +10% 後改移動停損 10%", exit: "lock", lockGain: 0.1, trail: 0.1 },
+  { key: "S2_lock15_t10", label: "S2 先固定 −8%，獲利達 +15% 後改移動停損 10%", exit: "lock", lockGain: 0.15, trail: 0.1 },
+  { key: "S2_lock20_t12", label: "S2 先固定 −8%，獲利達 +20% 後改移動停損 12%", exit: "lock", lockGain: 0.2, trail: 0.12 },
+  { key: "S3_tp10", label: "S3 達標先賣：獲利 ≥10% 且收盤跌破 5 日線就賣（另有 −8% 固定停損）", exit: "tp" },
+];
 export const TURNV2 = { regimeMa: 40, trail: 0.12, perDay: 4 } as const;
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
-export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail"; hold?: number; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): Picker {
+export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail" | "fix" | "lock" | "tp"; lockGain?: number; hold?: number; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): Picker {
   const ind = new Map<string, Indicators>();
   const get = (code: string) => { let x = ind.get(code); if (!x) { const s = c.series.get(code); if (!s) return undefined; x = indicators(s.adj); ind.set(code, x); } return x; };
   const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>();
@@ -559,7 +572,13 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
       } else {
         const hold = o.hold ?? 20, age = j - h.j, below = cl < x.ma20[p];
         h.peak = Math.max(h.peak, cl);
-        const out = o.exit === "trail" ? cl < h.peak * (1 - (o.trail ?? 0.12)) : o.exit === "trend" ? below : o.exit === "hybrid" ? age >= hold && below : age >= hold;
+        // 12/3 使用者要比較停損方式（見 STOP_VARIANTS）：fix＝只有買進價 −8% 固定停損；lock＝獲利達 lockGain 後才啟動移動停損（最高價往下 trail），之前只有固定停損；
+        // tp＝達標先賣（獲利 ≥10% 且收盤跌破 5 日線）。其餘照原樣
+        const out = o.exit === "trail" ? cl < h.peak * (1 - (o.trail ?? 0.12))
+          : o.exit === "fix" ? false
+          : o.exit === "lock" ? h.peak >= h.entry * (1 + (o.lockGain ?? 0.1)) && cl < h.peak * (1 - (o.trail ?? 0.1))
+          : o.exit === "tp" ? cl >= h.entry * 1.1 && cl < ma(s, j, 5)
+          : o.exit === "trend" ? below : o.exit === "hybrid" ? age >= hold && below : age >= hold;
         if (cl < h.entry * 0.92 || out) held.delete(code);
       }
     }
@@ -987,6 +1006,10 @@ export function runSteady(days: BtDay[], companies: Company[], opts: { now?: num
   add("T1_hold40", "T1-40 原版剛轉強，持有 40 天或跌 8% 出場", turnPicker(c, { strict: false, regime: false, hold: 40 }), { every: 1, band: TURN2.band });
   add("T1_trend", "T1-趨勢 原版剛轉強，不限天數，收盤跌破 20 日線或跌 8% 才出場", turnPicker(c, { strict: false, regime: false, exit: "trend" }), { every: 1, band: TURN2.band });
   add("T1_hybrid", "T1-混合 原版剛轉強，滿 20 天後還在 20 日線上就續抱，跌破或跌 8% 才出場", turnPicker(c, { strict: false, regime: false, exit: "hybrid" }), { every: 1, band: TURN2.band });
+  // 12/3 使用者：比較停損方式。進場完全同原版剛轉強（沒有大盤濾網、每天不限新增檔數、每檔 9%、最多 10 檔），只改出場：
+  // 固定（買進價 −8%）／移動（最高收盤往下 8、10、12、15、20%，另加 −8% 固定）／獲利達 10、15%＋後才啟動移動／達標先賣（+10% 且跌破 5 日線）。
+  // 對照：T1_turnRaw（持有 20 天或跌 8%）、T1_trend（跌破 20 日線或跌 8%）、T1_hybrid（滿 20 天後跌破 20 日線或跌 8%）
+  for (const v of STOP_VARIANTS) add(v.key, v.label, turnPicker(c, { strict: false, regime: false, exit: v.exit, trail: v.trail, lockGain: v.lockGain }), { every: 1, band: TURN2.band });
   add("T4_turnV2", "T4 剛轉強 v2：0050 跌破 40 日線不買新的、移動停損 12%（買進價 −8% 照樣停損）、每天最多新增 4 檔", turnPicker(c, { strict: false, regime: true, regimeMa: TURNV2.regimeMa, exit: "trail", trail: TURNV2.trail, perDay: TURNV2.perDay }), { every: 1, band: TURN2.band });
   add("T2_turnPlus", "T2 轉強精選（上升趨勢＋成交金額 ≥5 億＋外資連買＋不過熱；-7% 停損、跌破 20 日線、停利、時間停損；0050 跌破 60 日線不開新倉）", turnPicker(c, { strict: true, regime: true }), { every: 1, band: TURN2.band });
   add("T3_turnPlusNoRegime", "T3 轉強精選但不看大盤", turnPicker(c, { strict: true, regime: false }), { every: 1, band: TURN2.band });

@@ -1066,7 +1066,9 @@ function check(ok, name, detail = "") {
     // 均價 2000×1.001425＝2002.85，停損＝均價 × 0.92＝1842.62
     check(ta.pos.some((r) => /2330/.test(r) && /10 股/.test(r)) && /停損 1,842\.6/.test(ta.stop), "剛轉強實單：手動記一筆台積電買進後，目前持股出現、停損價＝均價 × 0.92", JSON.stringify(ta).slice(0, 300));
     // 手機推播（12/3）：剛轉強實單的持股也交給手機背景檢查（跌破停損、滿 20 天後跌破 20 日線會跳通知）；背景同步有 3 秒延遲，等一下（參考項目，名稱含「更新」＝不擋發布）
-    const alertN1 = await page.waitForFunction(async (n0) => { try { const c = (await window.__srAlertStatus?.())?.count ?? -1; return c > n0 ? c : null; } catch { return null; } }, alertN0, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => -1);
+    // 注意：waitForFunction 傳 async 函式會因為回傳 Promise（永遠為真）立刻結束，要在 node 端輪詢
+    let alertN1 = -1;
+    for (let k = 0; k < 40 && !(alertN1 > alertN0); k++) { await sleep(1000); alertN1 = await page.evaluate(async () => { try { return (await window.__srAlertStatus?.())?.count ?? -1; } catch { return -1; } }).catch(() => -1); }
     log("剛轉強實單推播", JSON.stringify({ alertN0, alertN1 }));
     check(alertN0 >= 0 && alertN1 > alertN0, "剛轉強實單的持股也交給手機背景檢查（推播名單更新）", JSON.stringify({ alertN0, alertN1 }));
     // 清掉這筆測試資料，不影響後面的檢查

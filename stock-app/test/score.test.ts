@@ -62,11 +62,14 @@ describe("評分與評等", () => {
     expect(r.score).toBeGreaterThanOrEqual(70);
     expect(r.rating).toBe("觀望");
     expect(r.reasons.join()).toContain("超過 15%");
+    expect(r.blocked?.join()).toContain("近1週漲 16.0%");
+    expect(r.blocked?.join()).not.toContain("未達 70");
   });
   it("台股近 1 月或近 3 月為負不給買入，並寫出原因", () => {
     const r = scoreStocks([...base, mk("NEG", "半導體", 0.6, 3e7, { ret1w: 0.05, ret3m: -0.02 })]).scored.find((s) => s.code === "NEG")!;
     expect(r.rating).toBe("觀望");
     expect(r.reasons.join()).toContain("還在下跌");
+    expect(r.blocked?.join()).toContain("近3月 -2.0% 還在跌");
   });
   it("近 1 週 14%、近 1 月與近 3 月都為正的照常買入", () => {
     const r = scoreStocks([...base, mk("OK", "半導體", 0.6, 3e7, { ret1w: 0.14, ret3m: 1.5 })]).scored.find((s) => s.code === "OK")!;

@@ -49,6 +49,7 @@ export interface Scored extends StockInput {
   rating: Rating;
   refOnly?: boolean; // ETF：分數只供參考，不顯示買入／觀望／離場
   reasons: string[];
+  blocked?: string[]; // 評「觀望」時，買入條件裡沒過的項目（12/4 使用者要求：清單每列標出為什麼不是買入）
   rebound?: boolean; // 離場但正在反彈（今天漲 ≥ 3% 且外資近 5 日買超）：只標示，評等不變
   foreignRatio5?: number; // 外資 5 日買超金額 ÷ 5 日成交金額估計
 }
@@ -199,7 +200,15 @@ export function scoreStocks(stocks: StockInput[], keep?: Set<string>, w: ScoreWe
     const rebound = !isUS && rating === "離場" && isReboundR1(s);
     if (rebound) reasons.push(`反彈中：今天漲 ${pct(s.chg1d!)}、外資近 5 日買超。回測過去約 2 年同樣情況，之後 20 日平均比大盤多約 2%，但 5 日內常回檔、前半段期間不穩定，所以評等仍是離場`);
 
-    return { ...s, score, momentum, flow, sectorScore, rating, reasons, rebound, foreignRatio5: isUS ? undefined : fRatio[i] };
+    let blocked: string[] | undefined;
+    if (rating === "觀望") {
+      blocked = [];
+      if (score < 70) blocked.push(`分數 ${Math.round(score)} 未達 70`);
+      if (!foreignOk) blocked.push(isUS ? "跌破 50 日線" : (s.foreign5 ?? 0) < 0 ? "外資近5日賣超" : "外資近5日沒買超");
+      if (s.ret1w >= chaseLimit) blocked.push(`近1週漲 ${(s.ret1w * 100).toFixed(1)}%，超過 ${Math.round(chaseLimit * 100)}% 追高`);
+      if (stillFalling) blocked.push(s.ret1m < 0 ? `近1月 ${(s.ret1m * 100).toFixed(1)}% 還在跌` : `近3月 ${(s.ret3m * 100).toFixed(1)}% 還在跌`);
+    }
+    return { ...s, score, momentum, flow, sectorScore, rating, reasons, blocked, rebound, foreignRatio5: isUS ? undefined : fRatio[i] };
   });
   scored.sort((a, b) => b.score - a.score);
   return { scored, sectors };

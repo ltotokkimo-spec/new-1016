@@ -1183,6 +1183,12 @@ function check(ok, name, detail = "") {
   await shot("02q-四因子名單");
   const buyChip1 = await page.$$eval(".chips .chip", (cs) => cs.map((c) => c.textContent).find((t) => /^買入/.test(t)) || "");
   check(!!buyChip0 && buyChip0 === buyChip1, "現有「買入」評等的檔數不受四因子影響", `${buyChip0}｜${buyChip1}`);
+  // 12/4：觀望清單每列標出沒過的買入條件
+  await page.$$eval(".chips .chip", (cs) => { const c = cs.find((x) => /^觀望/.test(x.textContent)); if (c) c.click(); });
+  await sleep(600);
+  const whyRows = await page.$$eval('[data-testid="blocked-why"]', (es) => es.slice(0, 40).map((e) => e.innerText.replace(/\s+/g, " ")));
+  log("觀望清單未列買入原因", JSON.stringify(whyRows.slice(0, 4)));
+  check(whyRows.length > 0 && whyRows.every((t) => /^未列買入：.+(未達 70|外資|追高|還在跌)/.test(t)), "觀望清單每列標出未列買入的原因", JSON.stringify(whyRows.slice(0, 3)));
   await page.click("nav.tabs button:nth-child(4)");
   await page.waitForSelector('[data-testid="mode-compare"]', { timeout: 10000 });
   // 雙引擎＋（11/15）：雙引擎加外資條件與 Claude 新聞否決；dualplus.json 由同一次推送的回測產生，還沒發布就每 30 秒重進一次（最多 8 分鐘）

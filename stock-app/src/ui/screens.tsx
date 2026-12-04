@@ -247,6 +247,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
           {isEtf(s.code) && s.volume ? <>・量 <b class="num">{Math.round(s.volume / 1000).toLocaleString("zh-TW")}</b> 張</> : null}
           {s.market !== "US" ? <>・外資5日 <span class={cls(s.foreign5)}>{lots(s.foreign5)}</span></> : <>・相對大盤 <span class={cls(s.rsVsIndex1m)}>{fmtPct(s.rsVsIndex1m)}</span></>}
         </div>
+        {s.blocked?.length && !s.refOnly ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)" }} data-testid="blocked-why">未列買入：{s.blocked.join("、")}</div> : null}
         {quad && <div class="sub" style={{ whiteSpace: "normal" }} data-testid="quad-info">外資60日 <span class={cls(quad.flow60)}>{(quad.flow60 * 100).toFixed(1)}%</span>・近5日 <span class={cls(quad.flow5)} data-testid={quad.flow5 < 0 ? "quad-sell5" : undefined}>{quad.flow5 < 0 ? "⚠賣超 " : "買超 "}{(Math.abs(quad.flow5) * 100).toFixed(0)}%</span>・成交 <b class="num">{quad.value20 >= 1e8 ? `${(quad.value20 / 1e8).toFixed(quad.value20 >= 1e10 ? 0 : 1)} 億` : `${Math.round(quad.value20 / 1e4).toLocaleString("zh-TW")} 萬`}</b>・波動 {(quad.vol60 * 100).toFixed(1)}%・營收年增 <span class={cls(quad.yoy3)}>{fmtPct(quad.yoy3, 0)}</span></div>}
         {turn && <>
           <div class="sub" style={{ whiteSpace: "normal" }} data-testid="turn-info">離20日線 {fmtPct(turn.gap20)}・MACD {turn.turnedAgo ? `${turn.turnedAgo} 天前` : "今天"}翻正</div>

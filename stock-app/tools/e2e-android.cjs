@@ -222,6 +222,8 @@ function check(ok, name, detail = "") {
     }));
     log("剛轉強", JSON.stringify(tv));
     const n = Number(/(\d+) 檔/.exec(tv.chip)?.[1] ?? -1);
+    const turnStamp = await page.$eval('[data-testid="stamp-turn"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+    check(/資料日/.test(turnStamp) && (/下次更新：約 .*17:00～18:00/.test(turnStamp) || /比平常晚|可能不會更新/.test(turnStamp)), "剛轉強卡片顯示資料日與下次更新時間", turnStamp.slice(0, 160));
     check(/條件：收盤在 20 日線上方 5% 以內/.test(tv.card) && /根據 \d+\/\d+/.test(tv.card), "剛轉強說明條件與資料日期", tv.card.slice(0, 80));
     check(n === 0 ? /沒有股票同時符合/.test(tv.empty) : tv.rows.length === Math.min(n, 8) && tv.rows.every((r) => /離20日線 \+\d/.test(r) && /停損參考 \d/.test(r)), "剛轉強每檔顯示離 20 日線與停損價", `${n} 檔 ${tv.rows[0] ?? tv.empty}`);
     // 文字不能被截斷（…）：停損價要完整看得到
@@ -1176,6 +1178,8 @@ function check(ok, name, detail = "") {
   // 名次由小到大（可能跳號：四因子名單比評分資料新一天時，名單裡有的股票不在評分清單，11/16）
   const ranksOk = quadRows.length > 0 && quadRows[0].rank >= 1 && quadRows[0].rank <= 3 && quadRows.every((r, i) => r.rank > 0 && (i === 0 || r.rank > quadRows[i - 1].rank)) && quadRows.every((r) => /外資60日.*成交.*波動.*營收年增/.test(r.info));
   check(ranksOk, "四因子每一列顯示名次（由小到大）與四項原始數字", JSON.stringify(quadRows.map((r) => r.rank)) + " " + JSON.stringify(quadRows.find((r) => !/外資60日.*成交.*波動.*營收年增/.test(r.info)) ?? ""));
+  const quadStamp = await page.$eval('[data-testid="stamp-quad"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+  check(/資料日/.test(quadStamp) && (/下次更新：約 .*17:00～18:00/.test(quadStamp) || /比平常晚|可能不會更新/.test(quadStamp)), "四因子卡片顯示資料日與下次更新時間", quadStamp.slice(0, 160));
   await shot("02q-四因子名單");
   const buyChip1 = await page.$$eval(".chips .chip", (cs) => cs.map((c) => c.textContent).find((t) => /^買入/.test(t)) || "");
   check(!!buyChip0 && buyChip0 === buyChip1, "現有「買入」評等的檔數不受四因子影響", `${buyChip0}｜${buyChip1}`);

@@ -1,5 +1,6 @@
 // 推薦績效追蹤：App 每天評為「買入」的股票，實際之後 5／10／20 個交易日表現如何（雲端每天收盤後記錄、只新增不覆蓋）。
 // 和「回測參考」不同：回測是用現在的規則重算過去；這裡是當天就記下來、之後不再改的實際推薦。
+import { DataStamp, UsStamp } from "./dataStamp";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { BOOK_INFO, firstPickIds, PICK_HORIZONS, sortPerfRows, perfStats, toCsv, type PickBook, type PickH, type PickPerf, type PickPerfFile } from "../engine/pickLog";
 import { pretty, prettyW } from "../lib/dates";
@@ -52,6 +53,8 @@ export function PicksPerfCard({ book = "TW", open: openStock }: { book?: PickBoo
         </div>
         <div class="muted" style={{ fontSize: "12px" }}>{pp?.data.start ? `${pretty(pp.data.start)} 起每天記下${listWord(book)}、之後不改${s && s.x.n < MIN_N ? `・樣本 ${s.x.n} 筆，還不夠下結論` : ""}` : `每天收盤後記下${listWord(book)}，之後不改`}</div>
       </button>
+      {book === "US" ? <UsStamp asOf={pp?.data.dataTo} generatedAt={pp?.data.generatedAt} fetchedAt={pp?.fetchedAt} />
+        : <DataStamp label="推薦績效" asOf={pp?.data.dataTo} generatedAt={pp?.data.generatedAt} fetchedAt={pp?.fetchedAt} id="stamp-picks-perf" />}
       {open && <PicksPerfSheet book={book} onClose={() => setOpen(false)} open={openStock} />}
     </>
   );

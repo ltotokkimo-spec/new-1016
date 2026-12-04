@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnV2, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
+  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshBacktest, refreshTurnV2, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
@@ -985,7 +985,12 @@ function TurnAcctScreen() {
   const newBuys = (d?.pending ?? []).filter((o) => o.side === "buy").map((o) => ({ code: o.code, name: o.name }));
   const b40 = d?.plan?.bench40;
   const weak = !!b40 && !b40.above;
-  const plan = twReady ? turnAcctOrders({ etf, newBuys, price: orderPx, weak, name }) : { orders: [], skipped: [] };
+  // 補位：今日剛轉強名單（選股頁同一份）扣掉被 Claude 否決的；觀察組沒有新買進訊號時，實單從這裡找新股票
+  const btG = useStore((st) => st.backtest);
+  useEffect(() => { if (!getState().backtest) void refreshBacktest().catch(() => {}); }, []);
+  const vetoSet = new Set((d?.vetoes ?? []).map((x) => x.code));
+  const fillers = (getState().backtest)?.data.turning?.picks.filter((x) => !vetoSet.has(x.code)).map((x) => ({ code: x.code, name: x.name })) ?? [];
+  const plan = twReady ? turnAcctOrders({ etf, newBuys, fillers, price: orderPx, weak, name }) : { orders: [], skipped: [] };
   const orders: DualOrder[] = plan.orders.map((o) => ({ code: o.code, name: o.name, side: o.side, shares: o.shares, price: o.price, target: 0, now: 0, reason: o.reason }));
   const flags: Record<string, string> = {};
   for (const o of orders) {
@@ -996,7 +1001,7 @@ function TurnAcctScreen() {
     else if (q.limit === "down") flags[o.code] = `已跌停（${fmtPct(chg, 1)}）${o.side === "sell" ? "，可能賣不掉" : ""}`;
     else if (o.side === "buy" && chg >= 0.05) flags[o.code] = `比昨收漲 ${fmtPct(chg, 1)}，要不要追自己決定`;
   }
-  const liveCodes = [...new Set([...newBuys.map((b) => b.code), ...pos.map((p) => p.code), "0050"])];
+  const liveCodes = [...new Set([...newBuys.map((b) => b.code), ...fillers.slice(0, 5).map((b) => b.code), ...pos.map((p) => p.code), "0050"])];
   const refresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
@@ -2103,6 +2108,20 @@ function DailyCompare({ v, liveNav, liveBench }: { v: VirtualEtf; liveNav?: numb
   );
 }
 
+/** 剛轉強觀察組滿檔提示（12/4 使用者）：持股已滿 10 檔就不會換股，寫出離停損最近的幾檔 */
+function TurnFullHint({ v }: { v: VirtualEtf }) {
+  const pos = positions(v.trades).filter((p) => p.shares > 0);
+  if (pos.length < TURN_REAL.maxN) return null;
+  const near = pos.map((p) => { const c = v.last[p.code]?.close, st = v.stops?.[p.code]; return c && st ? { name: p.name || v.last[p.code]?.name || p.code, gap: c / st - 1 } : undefined; })
+    .filter((x): x is { name: string; gap: number } => !!x).sort((a, b) => a.gap - b.gap).slice(0, 3);
+  return (
+    <div class="notice" style={{ marginTop: "12px", fontSize: "13px", lineHeight: 1.7 }} data-testid="turn-full">
+      <b>持股 {pos.length}/{TURN_REAL.maxN} 已滿</b>：只有收盤跌破停損才會賣出換股，所以沒有新的買進訊號是正常的。
+      {near.length > 0 && <>離停損最近：{near.map((x) => `${x.name} ${(x.gap * 100).toFixed(1)}%`).join("、")}。</>}
+    </div>
+  );
+}
+
 /** 剛轉強實單試算（12/1 使用者）：自己輸入要投入的金額，按確定後照剛轉強重新算要買哪些、每檔多少錢、幾股（規則見 engine/turnReal.ts） */
 function TurnRealCalc({ v }: { v: VirtualEtf }) {
   const saved = (() => { try { return Number(localStorage.getItem("turnRealCapital")) || 0; } catch { return 0; } })();
@@ -2348,6 +2367,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
       </div>
 
       {!isWatch && <CashGauge fx={{ etf: v as unknown as AiEtf, price: px, tid: "virtual" }} plan={v.cashPlan} nav={val.nav} marketValue={val.marketValue} pendingNet={v.pending.reduce((t, o) => t + (o.side === "buy" ? 1 : -1) * o.shares * (o.limit ?? px(o.code) ?? 0), 0)} />}
+      {isTurn && <TurnFullHint v={v} />}
       {isTurn && <TurnRealCalc v={v} />}
       {(isTurn || isTurnPlus || isTurnV2) && <TurnRules current={kind} />}
       {isWatch && <CashReserve v={v} nav={val.nav} marketValue={val.marketValue} kind={kind} price={px} />}

@@ -41,7 +41,7 @@ export function posSignal(bars: { date: string; close: number }[], since: string
  * price：現價（盤中即時價或最近收盤）；signal：每檔的持有天數與 20 日線；weak：0050 在 40 日線之下（每檔買一半）。
  */
 export function turnAcctOrders(o: {
-  etf: AiEtf; newBuys: { code: string; name: string }[]; price: (code: string) => number | undefined;
+  etf: AiEtf; newBuys: { code: string; name: string }[]; fillers?: { code: string; name: string }[]; maxFill?: number; price: (code: string) => number | undefined;
   signal?: (code: string) => PosSignal | undefined; weak: boolean; name: (code: string) => string;
 }): { orders: TurnAcctOrder[]; skipped: TurnAcctSkip[] } {
   const v = valuate(o.etf, o.price);
@@ -76,6 +76,23 @@ export function turnAcctOrders(o: {
     cash += cashFlow({ side: "buy", shares, price: px, code: b.code });
     heldAfter.add(b.code);
     orders.push({ code: b.code, name: b.name, side: "buy", shares, price: px, kind: "new", reason: `剛轉強＋的新買進訊號：每檔約淨值 ${(TURN_REAL.weight * (o.weak ? TURN_REAL.weakFactor : 1) * 100).toFixed(1)}%（${Math.round(per).toLocaleString()} 元），停損 ${turnAcctStop(px)}` });
+  }
+  // 12/4 使用者：剛轉強＋觀察組滿檔、沒有新訊號時，實單也想有新股票可買。
+  // 補位：從「今日剛轉強名單」（選股頁同一份、已排除被 Claude 否決的）挑還沒持有的，同樣每檔約淨值 9%，最多補 maxFill 檔（預設 3），
+  // 只在實單還沒滿 10 檔且有現金時補；訊號品質和觀察組新訊號一樣（站上 20 日線 0～5%、MACD 剛翻正、外資＋投信買超），但不是觀察組的持股，所以另外標示。
+  let filled = 0;
+  for (const b of o.fillers ?? []) {
+    if (filled >= (o.maxFill ?? 3)) break;
+    if (seen.has(b.code)) continue;
+    seen.add(b.code);
+    if (heldAfter.has(b.code) || heldAfter.size >= TURN_REAL.maxN) continue;
+    const px = o.price(b.code);
+    if (!(px && px > 0)) continue;
+    const shares = Math.floor(Math.min(per, Math.max(0, cash - reserve) / (1 + FEE)) / px);
+    if (shares <= 0) { skipped.push({ code: b.code, name: b.name, why: per < px ? "每檔金額不夠買 1 股" : "現金不夠" }); continue; }
+    cash += cashFlow({ side: "buy", shares, price: px, code: b.code });
+    heldAfter.add(b.code); filled++;
+    orders.push({ code: b.code, name: b.name, side: "buy", shares, price: px, kind: "new", reason: `補位：今日剛轉強名單（剛轉強＋觀察組沒有新訊號／已滿檔）。每檔約淨值 ${(TURN_REAL.weight * (o.weak ? TURN_REAL.weakFactor : 1) * 100).toFixed(1)}%，停損 ${turnAcctStop(px)}（買進價 −${TURN_REAL.stop * 100}%）` });
   }
   return { orders, skipped };
 }

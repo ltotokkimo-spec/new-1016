@@ -1067,6 +1067,10 @@ function check(ok, name, detail = "") {
     await page.click('[data-testid="mode-turnreal"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="mode-turnreal"]')?.click()));
     const sum = await page.waitForSelector('[data-testid="turnacct-summary"]', { timeout: 30000 }).then((h) => h.evaluate((e) => e.innerText.replace(/\s+/g, " "))).catch(() => "");
     check(/剛轉強實單/.test(sum) && /均價 × 0\.92/.test(sum) && /最高收盤 ×（1 − 12%）/.test(sum), "剛轉強實單分頁顯示規則（買進條件、停損價＝買進價 −8% 與最高收盤 −12% 取較高者的移動停損）", sum.slice(0, 200));
+    { // 12/4 使用者：「複製兩本實單給週檢視」改成三本（加剛轉強實單），三個實單分頁都要有這顆按鈕
+      const rx = await page.$eval('[data-testid="review-export"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+      check(/複製三本實單給週檢視/.test(rx), "剛轉強實單分頁有「複製三本實單給週檢視」按鈕", rx);
+    }
     await page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.scrollIntoView({ block: "center" }));
     await page.click('[data-testid="dualreal-manual"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.click()));
     const alertN0 = await page.evaluate(async () => { try { return (await window.__srAlertStatus?.())?.count ?? -1; } catch { return -1; } });

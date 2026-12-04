@@ -1710,7 +1710,7 @@ export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => v
         <button aria-pressed={mode === "dualReal"} onClick={() => pick("dualReal")} data-testid="mode-dualreal">雙引擎實單</button>
         <button aria-pressed={mode === "turnReal"} onClick={() => pick("turnReal")} data-testid="mode-turnreal">剛轉強實單</button>
       </div>
-      {(mode === "real" || mode === "dualReal") && <ReviewExport />}
+      {(mode === "real" || mode === "dualReal" || mode === "turnReal") && <ReviewExport />}
       {(mode === "real" || mode === "dualReal" || mode === "turnReal") && <TrailSync />}
       {mode === "real" ? <RealEtfScreen /> : mode === "dualReal" ? <DualRealScreen /> : mode === "turnReal" ? <TurnAcctScreen /> : mode === "compare" ? <CompareView /> : mode === "weekly" ? <WeeklyView /> : <VirtualView key={mode} kind={mode} />}
     </div>
@@ -1796,7 +1796,7 @@ function WeeklyView() {
     <div data-testid="weekly-view">
       <div class="card stack">
         <b>每週檢視（週報）</b>
-        <div class="muted" style={{ fontSize: "12.5px", lineHeight: 1.6 }}>每週六 09:50 由 Claude 檢視後更新。內容：一、Claude 虛擬自組 ETF；四、影子評分；五、四因子名單；六、推薦實績；七、給你的建議。「我的實單」「雙引擎實單」是你的私人資料，只在和 Claude 的對話裡檢視，不放在這裡。</div>
+        <div class="muted" style={{ fontSize: "12.5px", lineHeight: 1.6 }}>每週六 09:50 由 Claude 檢視後更新。內容：一、Claude 虛擬自組 ETF；四、影子評分；五、四因子名單；六、推薦實績；七、給你的建議。「我的實單」「雙引擎實單」「剛轉強實單」是你的私人資料，只在和 Claude 的對話裡檢視，不放在這裡。</div>
         {wk?.error && <div class="muted" style={{ fontSize: "12px" }}>{wk.error}</div>}
         <button class="btn secondary" onClick={reload} disabled={busy} data-testid="weekly-reload">{busy ? "下載中…" : "重新下載"}</button>
       </div>
@@ -1814,19 +1814,19 @@ function WeeklyView() {
   );
 }
 
-/** 11/28 使用者：週六週檢視也要看「我的實單」「雙引擎實單」。兩本帳只存在手機裡，所以按一下把兩本帳複製成一段文字，貼給 Claude 對話 */
+/** 11/28 使用者：週六週檢視也要看「我的實單」「雙引擎實單」；12/4 再加「剛轉強實單」，變三本。三本帳只存在手機裡，所以按一下把三本帳複製成一段文字，貼給 Claude 對話 */
 function ReviewExport() {
-  const real = useStore((s) => s.aiEtf), dual = useStore((s) => s.dualReal);
+  const real = useStore((s) => s.aiEtf), dual = useStore((s) => s.dualReal), turn = useStore((s) => s.turnAcct);
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   const pack = (e?: AiEtf) => e && {
     budget: e.budget, cashReserve: e.cashReserve, flows: e.flows?.map((f) => ({ date: f.date, amount: f.amount })),
     trades: e.trades.map((t) => [t.date, t.code, t.name, t.side, t.shares, t.price, t.benchPrice]), // 隱藏的仍計入持股，一起匯出
     dividends: e.dividends, stops: e.stops, nav: e.nav.slice(-60),
   };
-  const text = () => `【金雷達實單匯出・給週檢視】${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace("T", " ")}（台北）\n請用這份資料做「我的實單」「雙引擎實單」週檢視。trades 欄位：日期、代號、名稱、買賣、股數、成交價、當時 0050 價。\n` + JSON.stringify({ v: 1, real: pack(real), dual: pack(dual) });
+  const text = () => `【金雷達實單匯出・給週檢視】${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace("T", " ")}（台北）\n請用這份資料做「我的實單」「雙引擎實單」「剛轉強實單」三本實單週檢視。trades 欄位：日期、代號、名稱、買賣、股數、成交價、當時 0050 價。\n` + JSON.stringify({ v: 2, real: pack(real), dual: pack(dual), turn: pack(turn) });
   return (
     <div class="row" style={{ gap: "8px", alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }}>
-      <button class="btn secondary mini" onClick={() => copyText(text(), (ok) => setCopied(ok ? "ok" : "fail"))} data-testid="review-export">📋 複製兩本實單給週檢視</button>
+      <button class="btn secondary mini" onClick={() => copyText(text(), (ok) => setCopied(ok ? "ok" : "fail"))} data-testid="review-export">📋 複製三本實單給週檢視</button>
       <span class="muted" style={{ fontSize: "12px" }}>{copied === "ok" ? "已複製，貼到和 Claude 的對話就好" : copied === "fail" ? "複製失敗，請再按一次" : "週六檢視前貼給 Claude（只在對話裡分析，不會上傳到公開的地方）"}</span>
     </div>
   );

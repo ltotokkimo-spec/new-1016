@@ -1,5 +1,7 @@
 # 交接檔：金雷達（stock-app，10/27 由「掃雷專區」改名「掃金雷達」，10/28 再改「金雷達」）與周邊排程
 
+> **2026-12-04 夜：排程已轉到對話「現況與待辦清點」`session_01JrEEmb22viUeb9vyvfWqSf`**：每日 `trig_01544BkgX1EyoRA7fsdXodeD`、每週六 `trig_01FJwidWTBMu5v56z1rFmFBv`、股市資訊 `trig_01RNyqRpf3EwnUmSjj3RtA61`、1/5 四因子決定日 `trig_01AWFNXCfy4xdSnPc9FS8fQy`（舊四個已停用）。以下 12/4 深夜那段寫的舊 id 已過期，以本段為準。
+
 > **2026-12-04 深夜：對話「金雷達 1201」（`session_01JrEEmbJTeeqVnxkyndPxAp`）上下文將滿，使用者換新對話。新對話先讀 §9f（12/2～12/4 做的事、待辦），排程 id 仍是：每日 `trig_01Bv77hzkvvV5zhpUBiGgV5q`、每週六 `trig_0129JaJsqZgMovqR8QUpy2Wy`、股市資訊 `trig_01LX4wHm8WrNnssq5iMaMGvs`、1/5 四因子決定提醒 `trig_01N5u7T4ikCV7mMZGAPqvsm9`（都綁舊對話；要轉移就照 `virtual/ROUTINES.md` §D，改排程前先問使用者）。完整資料／規則／股票清單說明在根目錄 `金雷達資料與規則說明.md`。**
 
 > **2026-12-01 晚：對話「金雷達-1125」（`session_01JrEEmaPZT7sMSm276njmzN`）上下文將滿，使用者換新對話。新對話第一件事：照 `stock-app/virtual/ROUTINES.md` §D 轉移 3 個綁對話的排程（每日 `trig_01RJT1FieteRvuw8i22jQHQC`、每週 `trig_015gHFMUth4MzpFVHA92rzuk`、股市資訊 `trig_01B1qjmMCvx6qjBC6Qrr7Gm1`），提示詞用 `get_trigger` 讀舊排程的現行原文複製（12/1 有改過，§E 的副本可能較舊）。然後看本檔 §9e（11/26～12/1 做的事與待辦）。**

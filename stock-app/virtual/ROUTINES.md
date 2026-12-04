@@ -12,7 +12,11 @@
 > 這份**不含任何持股、成本、損益**（repo 公開）。排程的「定義」都寫在這裡：換對話時可以**原樣重建**，不需要翻舊對話。
 > 工具：`mcp__claude-code-remote__list_triggers／create_trigger／update_trigger／delete_trigger／fire_trigger／send_later`（要先 ToolSearch 載入）；GitHub 工具 `mcp__github__actions_list／actions_run_trigger／get_job_logs`。
 
-## A. 一眼看完（2026-12-01 晚第三次轉移後；下表 #1、#2、#5 的 id 以這段為準）
+## A. 一眼看完（2026-12-04 夜第四次轉移後；下表 #1、#2、#5 的 id 以這段為準）
+
+**12/4 夜已轉到對話「現況與待辦清點」`session_01JrEEmb22viUeb9vyvfWqSf`（使用者選 A 同意）**：#1 每日 `trig_01544BkgX1EyoRA7fsdXodeD`、#2 每週 `trig_01FJwidWTBMu5v56z1rFmFBv`、#5 股市資訊 `trig_01RNyqRpf3EwnUmSjj3RtA61`（重試訊息已改成新 id）、1/5 四因子決定日 `trig_01AWFNXCfy4xdSnPc9FS8fQy`（2027-01-05 09:00 台北）；提示詞照 12/4 現行原文。舊的 `trig_01Bv77hzkvvV5zhpUBiGgV5q`、`trig_0129JaJsqZgMovqR8QUpy2Wy`、`trig_01LX4wHm8WrNnssq5iMaMGvs`、`trig_01N5u7T4ikCV7mMZGAPqvsm9`（綁 `session_01JrEEmbJTeeqVnxkyndPxAp`「金雷達 1201」）已 `enabled=false`。**待驗證**：12/5（六）09:50 週檢視有跑；12/7（一）15:30 股市資訊、16:40 每日有跑。
+
+**（以下為 12/1 晚第三次轉移的紀錄，id 已過期）**
 
 **12/1 晚已轉到對話「金雷達 1201」`session_01JrEEmbJTeeqVnxkyndPxAp`（使用者同意）**：#1 每日 `trig_01Bv77hzkvvV5zhpUBiGgV5q`、#2 每週 `trig_0129JaJsqZgMovqR8QUpy2Wy`、#5 股市資訊 `trig_01LX4wHm8WrNnssq5iMaMGvs`（重試訊息已改成新 id）；提示詞照舊排程 12/1 現行原文。舊的 `trig_01RJT1FieteRvuw8i22jQHQC`、`trig_015gHFMUth4MzpFVHA92rzuk`、`trig_01B1qjmMCvx6qjBC6Qrr7Gm1`（綁 `session_01JrEEmaPZT7sMSm276njmzN`「金雷達-1125」）已 `enabled=false`。下表是 11/25 版，id 以本段為準。
 

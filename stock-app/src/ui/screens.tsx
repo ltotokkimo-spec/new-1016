@@ -262,7 +262,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
       </div>
       <div>
         <RatingPill rating={s.refOnly ? "參考" : s.rating} rebound={s.rebound} />
-        {quad ? <div class="score num" data-testid="quad-rank">四因子 第 {quad.rank} 名<br /><span class="muted" style={{ fontSize: "11px" }}>分數 {Math.round(quad.score * 100)}（舊分 {s.score}）</span></div> : <div class="score num">分數 {s.score}</div>}
+        {quad ? <div class="score num" data-testid="quad-rank">四因子 第 {quad.rank} 名<br /><span class="muted" style={{ fontSize: "11px" }}>買入評分 {s.score}・四因子評分 {Math.round(quad.score * 100)}</span></div> : <div class="score num">分數 {s.score}</div>}
       </div>
     </button>
   );
@@ -300,7 +300,7 @@ function QuadCard({ quad }: { quad: QuadResult }) {
     <div class="card stack" style={{ marginTop: "10px" }} data-testid="quad-card">
       <div style={{ fontWeight: 700 }}>四因子名單（追蹤中的候選，不是正式評等）</div>
       <div style={{ fontSize: "13px", lineHeight: 1.7 }}>
-        條件：近 1 週漲幅未過熱、股價站上且上彎 60 日線的個股裡，依「外資近 60 日買超佔成交量 30%、近 20 日成交金額 25%、近 60 日波動小 25%、近 3 個月營收年增 20%」排名，取和「買入」相同的檔數。下面名單是依這個四因子分數排序，每一列右邊是四因子名次與分數（括號是原本評分的分數，兩套分數不一樣所以順序不同），中間一行是四項原始數字。現有的買入／觀望／離場評等沒有改。
+        條件：近 1 週漲幅未過熱、股價站上且上彎 60 日線的個股裡，依「外資近 60 日買超佔成交量 30%、近 20 日成交金額 25%、近 60 日波動小 25%、近 3 個月營收年增 20%」排名，取和「買入」相同的檔數。下面名單是依這個四因子分數排序，每一列右邊是四因子名次，下面兩個數字是「買入評分」（選股頁原本的評分）和「四因子評分」（這份名單用的分數），兩套分數算法不同所以順序不同，中間一行是四項原始數字。現有的買入／觀望／離場評等沒有改。
       </div>
       <div class="scroll-x">
         <table class="cmp" style={{ fontSize: "12.5px" }} data-testid="quad-table">

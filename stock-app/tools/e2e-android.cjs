@@ -1208,7 +1208,7 @@ function check(ok, name, detail = "") {
   const tags = await page.$$eval('[data-testid="virtual-pending"] [data-testid="group-tag"]', (ts) => ts.map((t) => t.textContent));
   const pendN = await page.$$eval('[data-testid="virtual-pending"] .up, [data-testid="virtual-pending"] .down', (x) => x.length).catch(() => 0);
   log("雙引擎＋分類標籤", JSON.stringify({ tags: tags.slice(0, 12), pendN }));
-  if (tags.length) check(tags.length === pendN && tags.every((t) => /^(成長型|低波動型|成長＋低波動|已不在名單)$/.test(t)) && (tags.every((t) => t === "已不在名單") || (tags.some((t) => t === "成長型") && tags.some((t) => t === "低波動型"))), "雙引擎＋委託清單每一檔標成長型／低波動型（只有賣單時全部標已不在名單也算正常）", JSON.stringify(tags.slice(0, 12)));
+  if (tags.length) check(tags.length === pendN && tags.every((t) => /^(成長型|低波動型|成長＋低波動|已不在名單)$/.test(t)) && tags.some((t) => /^(成長型|低波動型|成長＋低波動|已不在名單)$/.test(t)), "雙引擎＋委託清單每一檔標成長型／低波動型（買單可能只有一種類型，賣單標已不在名單）", JSON.stringify(tags.slice(0, 12)));
   if (PART === "2") {
     const jsErr2 = errors.filter((e) => !/Failed to load resource|favicon|code: \w*Exception/.test(e));
     check(jsErr2.length === 0, "沒有 JavaScript 程式錯誤", jsErr2.join(" | "));

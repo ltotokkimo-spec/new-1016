@@ -1,0 +1,299 @@
+name: Stock App
+
+on:
+  push:
+    branches: [ main, 'claude/**' ]
+    paths: [ 'stock-app/**', '!stock-app/tools/probe/**', '!stock-app/virtual/**', '.github/workflows/stock-app.yml' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# 新的推送會取消同分支還在跑的舊測試
+concurrency:
+  group: stock-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # 12/1 使用者選 B＋C：打包一次，再用三台模擬手機分段測（C，12/1 晚由兩台改三台），參考項目沒過只記警告、照樣發布（B）
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: stock-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: stock-app/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: 安裝套件
+        run: npm ci
+
+      - name: 單元測試
+        run: npx vitest run
+
+      - name: 建置網頁
+        run: npm run build
+
+      - name: 同步到 Android 專案
+        run: npx cap sync android
+
+      # Gradle 本體（約 200MB）官方放在 GitHub Releases，11/08 連續好幾次逾時或 504。
+      # 1) 快取：下載成功過就直接用，不再每次下載
+      - name: 還原 Gradle 快取
+        uses: actions/cache@v4
+        with:
+          path: ~/.gradle/wrapper/dists
+          key: gradle-dist-${{ hashFiles('stock-app/android/gradle/wrapper/gradle-wrapper.properties') }}
+
+      # 2) 官方下載失敗就改用鏡像站，並用官方公布的 SHA-256 檢查碼比對，相符才使用（抓不到檢查碼就不用鏡像）
+      - name: 下載 Gradle（失敗重試、改用鏡像）
+        working-directory: stock-app/android
+        run: |
+          for i in 1 2; do
+            ./gradlew --version --no-daemon -q && exit 0
+            echo "官方下載 Gradle 失敗（第 $i 次），30 秒後重試"; sleep 30
+          done
+          url=$(sed -n 's/^distributionUrl=//p' gradle/wrapper/gradle-wrapper.properties | sed 's#\\:#:#g')
+          name=$(basename "$url"); ver=$(echo "$name" | sed -E 's/gradle-(.*)-(all|bin)\.zip/\1/')
+          sha=$(curl -fsSL -m 30 --retry 5 --retry-delay 5 "$url.sha256" || true)
+          if ! echo "$sha" | grep -qE '^[0-9a-f]{64}$'; then echo "::error::取不到官方檢查碼，不使用鏡像（稍後重跑即可）"; exit 1; fi
+          for m in "https://mirrors.cloud.tencent.com/gradle/$name" "https://mirrors.aliyun.com/gradle/distributions/v$ver/$name"; do
+            echo "改從鏡像下載：$m"
+            curl -fL -m 900 --retry 2 -o "$RUNNER_TEMP/$name" "$m" || continue
+            echo "$sha  $RUNNER_TEMP/$name" | sha256sum -c - || { echo "檢查碼不符，不使用"; continue; }
+            sed -i "s#^distributionUrl=.*#distributionUrl=file\\:$RUNNER_TEMP/$name#" gradle/wrapper/gradle-wrapper.properties
+            ./gradlew --version --no-daemon -q && exit 0
+          done
+          echo "::error::Gradle 官方與鏡像都下載失敗"; exit 1
+
+      - name: 打包 APK
+        working-directory: stock-app/android
+        # debug 給模擬器實測（測試工具要連進 WebView 檢查畫面，只有 debug 允許）；release 發布給手機（不可除錯，同一把簽章）
+        run: ./gradlew assembleDebug assembleRelease --no-daemon --stacktrace
+
+      - name: 檢查 release APK（不可除錯、簽章和 debug 相同）
+        working-directory: stock-app/android/app/build/outputs/apk
+        run: |
+          BT="$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)"
+          REL=release/app-release.apk DBG=debug/app-debug.apk
+          test -f "$REL"
+          # 先確認檢查方法有效：debug 一定是可除錯
+          "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$DBG" | grep -q 'debuggable.*=true'
+          if "$BT/aapt2" dump xmltree --file AndroidManifest.xml "$REL" | grep -q 'debuggable.*=true'; then echo "release 竟然是可除錯版本"; exit 1; fi
+          C1=$("$BT/apksigner" verify --print-certs "$REL" | grep 'SHA-256 digest')
+          C2=$("$BT/apksigner" verify --print-certs "$DBG" | grep 'SHA-256 digest')
+          echo "release: $C1"; echo "debug:   $C2"
+          test -n "$C1" && test "$C1" = "$C2"
+          "$BT/aapt2" dump badging "$REL" | grep -E "^package:|application-label:"
+
+      - name: 上傳 APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: stock-radar-apk
+          path: |
+            stock-app/android/app/build/outputs/apk/debug/app-debug.apk
+            stock-app/android/app/build/outputs/apk/release/app-release.apk
+
+
+  e2e:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4] # 1＝前半（選股、個股、ETF、族群、數據…）；2＝自組ETF 前段（觀察組合）；3＝雙引擎實單、週報、總評比；4＝我的實單以後（持股、工具、美股、更新）（實單、持股、工具、美股、更新）——12/1 晚使用者要求後半再拆兩台；4＝我的實單以後（持股、工具、美股、更新，使用者選 A 再拆出來）
+    name: 模擬手機實測（第 ${{ matrix.part }} 台）
+    defaults:
+      run:
+        working-directory: stock-app
+    steps:
+      - uses: actions/checkout@v4
+
+      # 先確認測試主機連得到證交所：連不到時 App 第一次開啟會卡在下載，跑完整個打包＋模擬器（約 12 分鐘）才失敗。
+      # 這裡最多等約 15 分鐘（證交所常是暫時擋；12/1 使用者選「網路失敗自動重試」，從 4 分鐘拉長），還是連不到就直接停，省下打包與模擬器的時間。
+      - name: 檢查證交所連線
+        run: |
+          for i in $(seq 1 15); do
+            body=$(curl -s -m 20 -A "Mozilla/5.0" "https://www.twse.com.tw/rwd/zh/fund/T86?date=20261016&selectType=ALLBUT0999&response=json" | head -c 200)
+            case "$body" in *'"stat"'*) echo "證交所可連線（第 $i 次）"; exit 0;; esac
+            echo "第 $i 次連不到證交所，60 秒後重試"; sleep 60
+          done
+          echo "::error::測試主機連不到證交所（www.twse.com.tw），台股資料無法下載，先停止測試；稍後重跑即可"
+          exit 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: stock-app/package-lock.json
+
+      - name: 安裝套件
+        run: npm ci
+
+      - name: 下載打包好的 APK
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-radar-apk
+          path: stock-app/android/app/build/outputs/apk
+
+      - name: 啟用 KVM（模擬器加速）
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # 模擬器映像檔偶爾下載到壞檔（ZipFile unknown archive），先下載並重試，之後的步驟就直接用
+      - name: 預先下載模擬器映像（失敗重試）
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          for i in 1 2 3; do
+            "$SDKM" --install 'system-images;android-34;google_apis;x86_64' 'emulator' 'platform-tools' > /dev/null && break
+            echo "第 $i 次下載失敗，10 秒後重試"; sleep 10
+          done
+          test -d "$ANDROID_HOME/system-images/android-34/google_apis/x86_64"
+
+      - name: Android 模擬器實測（真實網路資料）
+        timeout-minutes: 70 # 每台實測約 8～12 分鐘；網路問題最多重跑 3 次、每次間隔 10 分鐘
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          E2E_PART: ${{ matrix.part }}
+          # Claude AI 實測會花 API 額度（約 US$1.5/次），只有手動執行時才測；平常推送不花錢
+          ANTHROPIC_API_KEY: ${{ github.event_name == 'workflow_dispatch' && secrets.ANTHROPIC_API_KEY || '' }}
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          # 12/1 使用者：模擬手機資源加大。GitHub 公開專案的機器有 4 核、16 GB；原本沒設定時模擬器只用約 2 GB 記憶體、2 核
+          # 6 GB 實測時整台模擬器在第 706 秒消失（adb 找不到裝置），改 4 GB 留空間給主機
+          cores: 4
+          ram-size: 4096M
+          heap-size: 512M
+          disk-size: 8G
+          disable-animations: true
+          emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei
+          working-directory: stock-app
+          script: bash tools/e2e-retry.sh android/app/build/outputs/apk/debug/app-debug.apk
+
+      # 12/1 使用者：一台沒過時，先發布另一台測過的；沒過的那台之後單獨重跑（rerun-failed-jobs）
+      - name: 記錄這台已通過
+        if: success()
+        run: echo "第 ${{ matrix.part }} 台通過" > e2e-ok.txt
+
+      - name: 上傳通過記錄
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-ok-${{ matrix.part }}
+          path: stock-app/e2e-ok.txt
+          overwrite: true
+
+      # 沒過的原因只是模擬器當機／連不到證交所（不是程式錯）才記下，發布時用來判斷能不能先發布其他台
+      - name: 上傳「只是模擬器問題」記錄
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-flaky-${{ matrix.part }}
+          path: stock-app/e2e-flaky.txt
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: 上傳警告清單
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-warnings-${{ matrix.part }}
+          path: stock-app/e2e-warnings.txt
+          if-no-files-found: ignore
+
+  publish:
+    needs: [build, e2e]
+    # 12/1 使用者：打包成功、且至少一台實測通過就先發布（沒過的那台在發布說明註明，之後單獨重跑；重跑通過會再發布一次更新說明）
+    if: always() && needs.build.result == 'success' && needs.e2e.result != 'cancelled' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: stock-app
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 下載打包好的 APK
+        uses: actions/download-artifact@v4
+        with:
+          name: stock-radar-apk
+          path: stock-app/android/app/build/outputs/apk
+
+      - name: 下載警告清單
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-warnings-*
+          path: stock-app/warnings
+        continue-on-error: true
+
+      - name: 下載通過記錄
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-ok-*
+          path: stock-app/e2e-ok
+        continue-on-error: true
+
+      - name: 下載模擬器問題記錄
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-flaky-*
+          path: stock-app/e2e-flaky
+        continue-on-error: true
+
+      - name: 發布 APK（手機直接下載）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # 12/1 晚使用者：測過的部分先發更新；沒過的那台若只是模擬器當機／連不到證交所，註明後之後單獨重跑；
+          # 若是必過項目真的沒過（程式問題）就這次不發布，先修。全部都沒過也不發布。
+          PASSED=""; FAILED=""; BUG=""
+          for p in 1 2 3 4; do
+            if [ -f "e2e-ok/e2e-ok-$p/e2e-ok.txt" ]; then PASSED="$PASSED $p"
+            else FAILED="$FAILED $p"; [ -f "e2e-flaky/e2e-flaky-$p/e2e-flaky.txt" ] || BUG="$BUG $p"; fi
+          done
+          if [ -z "$PASSED" ]; then echo "::error::四台實測都沒過，不發布"; exit 1; fi
+          if [ -n "$BUG" ]; then echo "::error::第$BUG 台有必過項目沒過（不是模擬器問題），這次不發布，先修"; exit 1; fi
+          PARTNAME() { case "$1" in 1) echo "第 1 台（選股～數據）";; 2) echo "第 2 台（自組ETF 觀察組合）";; 3) echo "第 3 台（雙引擎實單、週報、總評比）";; *) echo "第 4 台（我的實單、持股、工具、美股、更新）";; esac; }
+          if [ -z "$FAILED" ]; then
+            PARTIAL="四台都通過，必過項目全部通過。"
+          else
+            NAMES=""
+            for p in $FAILED; do NAMES="$NAMES$(PARTNAME $p)、"; done
+            PARTIAL=$(printf '\n\n⚠️ %s模擬手機當機或連不到證交所，還沒測完；其他台已測過先發布，沒測完的稍後單獨重跑。' "${NAMES%、}")
+            echo "::warning::部分發布：${NAMES%、}沒測完"
+          fi
+          cp android/app/build/outputs/apk/release/app-release.apk stock-radar.apk
+          # 參考項目沒過的清單（使用者 12/1 選 B：不擋發布，但要列出來）
+          WARN=""
+          W=$(cat warnings/*/*.txt 2>/dev/null | sort -u | head -30)
+          if [ -n "$W" ]; then
+            WARN=$(printf '\n\n參考項目沒過（不擋發布）：\n%s' "$W")
+            echo "::warning::有參考項目沒過：$(echo "$W" | tr '\n' '；')"
+          fi
+          # App 內更新會讀這個檔案比對版本號
+          node -e 'const fs=require("fs");fs.writeFileSync("version.json",JSON.stringify({versionCode:Number(process.env.GITHUB_RUN_NUMBER),versionName:"1.0."+process.env.GITHUB_RUN_NUMBER,minVersionCode:Number((fs.existsSync("MIN_VERSION")?fs.readFileSync("MIN_VERSION","utf8"):"0").trim())||0,notes:fs.readFileSync("RELEASE_NOTES.txt","utf8").trim()}))'
+          cat version.json
+          # 舊載點 stock-radar-latest 停用（11/11 使用者要求，不再提供下載）；每次都確認已刪除
+          gh release delete stock-radar-latest --yes --cleanup-tag || true
+          gh release delete radar-app-d43m21s655 --yes --cleanup-tag || true
+          gh release create radar-app-d43m21s655 stock-radar.apk version.json \
+            --title "金雷達（最新版）" --prerelease --target "${{ github.sha }}" \
+            --notes "用 Android 手機開這個頁面，點 stock-radar.apk 下載安裝。版本 1.0.${{ github.run_number }}，已在 Android 模擬器上以真實資料測試，${PARTIAL}${WARN}"

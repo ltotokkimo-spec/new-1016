@@ -1,0 +1,26 @@
+name: Stock Data Probe
+
+permissions:
+  contents: write
+
+on:
+  push:
+    branches: [ 'claude/**' ]
+    paths: [ 'stock-app/tools/probe/**', '.github/workflows/stock-probe.yml' ]
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: 探測資料來源
+        run: for f in stock-app/tools/probe/*.mjs; do node "$f"; done 2>&1 | tee probe-out.txt
+      # 輸出另存成 Releases 的檔案（radar-data-vug13iw701），不用登入 GitHub 也能下載來看
+      - name: 發布探測輸出
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload radar-data-vug13iw701 probe-out.txt --clobber

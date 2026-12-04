@@ -1,0 +1,78 @@
+apply plugin: 'com.android.application'
+
+android {
+    namespace "tw.ltotokkimo.stockradar"
+    compileSdk rootProject.ext.compileSdkVersion
+    defaultConfig {
+        applicationId "tw.ltotokkimo.stockradar"
+        minSdkVersion rootProject.ext.minSdkVersion
+        targetSdkVersion rootProject.ext.targetSdkVersion
+        // 每次 GitHub 打包自動加一，手機才會當成新版本覆蓋安裝
+        versionCode((System.getenv("GITHUB_RUN_NUMBER") ?: "1").toInteger())
+        versionName "1.0." + (System.getenv("GITHUB_RUN_NUMBER") ?: "0")
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        aaptOptions {
+             // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
+             // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
+            ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
+        }
+    }
+    // 固定的簽章，讓每次更新都能直接覆蓋安裝、保留手機裡的持股資料（個人使用，非上架用）
+    signingConfigs {
+        stable {
+            storeFile file("stock-radar.keystore")
+            storePassword "android"
+            keyAlias "stockradar"
+            keyPassword "android"
+        }
+    }
+    // release 打包時的 lintVital 檢查只會擋住打包、不影響功能；個人使用不上架，關掉
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
+    }
+    buildTypes {
+        debug {
+            signingConfig signingConfigs.stable
+        }
+        // 發布給手機的是 release（不可除錯；Play 安全防護比較不會把它當成可疑的測試版），簽章和 debug 相同，所以可以直接覆蓋更新、資料保留
+        release {
+            signingConfig signingConfigs.stable
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+repositories {
+    flatDir{
+        dirs '../capacitor-cordova-android-plugins/src/main/libs', 'libs'
+    }
+}
+
+dependencies {
+    implementation fileTree(include: ['*.jar'], dir: 'libs')
+    implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
+    implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
+    implementation project(':capacitor-android')
+    // 手機內建文字辨識（中文模型打包在 App 裡，離線可用）
+    implementation 'com.google.mlkit:text-recognition-chinese:16.0.1'
+    // 持股警示推播：背景每 15 分鐘檢查（11/23）
+    implementation 'androidx.work:work-runtime:2.9.1'
+    testImplementation "junit:junit:$junitVersion"
+    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
+    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
+    implementation project(':capacitor-cordova-android-plugins')
+}
+
+apply from: 'capacitor.build.gradle'
+
+try {
+    def servicesJSON = file('google-services.json')
+    if (servicesJSON.text) {
+        apply plugin: 'com.google.gms.google-services'
+    }
+} catch(Exception e) {
+    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
+}

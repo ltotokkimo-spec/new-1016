@@ -1066,6 +1066,10 @@ function check(ok, name, detail = "") {
     await page.waitForSelector('[data-testid="turnacct-pos-item"]', { timeout: 20000 }).catch(() => {});
     const ta = await page.evaluate(() => ({ pos: [...document.querySelectorAll('[data-testid="turnacct-pos-item"]')].map((e) => e.innerText.replace(/\s+/g, " ")), stop: document.querySelector('[data-testid="turnacct-stop"]')?.innerText.replace(/\s+/g, " ") || "", water: document.querySelector('[data-testid="turnacct-water"]')?.innerText.replace(/\s+/g, " ") || document.querySelector('[data-testid="turnacct"]')?.innerText.replace(/\s+/g, " ").slice(0, 400) || "" }));
     log("剛轉強實單", JSON.stringify(ta).slice(0, 600));
+    { // 12/4 使用者：手動新增成交後沒有提示 → 儲存後要顯示「已記錄：買進 …」，再打開表單時預設「買進」
+      const done = await page.$eval('[data-testid="manual-done"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+      check(/已記錄：買進 .+ 10 股 @2,000/.test(done), "手動新增成交儲存後顯示「已記錄：買進 …」", done);
+    }
     // 12/3 使用者：剛轉強實單的水位條沒有秀出來。原因：水位條（簡易版）的軌道被加上 position:relative，蓋掉樣式裡的 absolute＋inset:0，高度變 0、整條看不到 → 檢查水位條實際有高度、有色塊
     const bar = await page.evaluate(() => { const t = document.querySelector('[data-testid="turnacct-bar"] .wb-track'); const r = t?.getBoundingClientRect(); return { h: r?.height ?? -1, w: r?.width ?? -1, segs: t ? [...t.children].filter((c) => c.getBoundingClientRect().width > 0).length : 0 }; });
     log("剛轉強實單水位條", JSON.stringify(bar));

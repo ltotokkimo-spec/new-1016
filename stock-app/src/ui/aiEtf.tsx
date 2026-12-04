@@ -1374,14 +1374,19 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dua
 function DualManual({ acct = "dual" }: { acct?: "dual" | "turn" }) {
   const [open, setOpen] = useState(false);
   const [side, setSide] = useState<"buy" | "sell">("buy");
-  const [code, setCode] = useState(""), [shares, setShares] = useState(""), [price, setPrice] = useState(""), [err, setErr] = useState("");
-  if (!open) return <button class="btn secondary block" style={{ marginTop: "12px" }} onClick={() => setOpen(true)} data-testid="dualreal-manual">手動新增一筆成交</button>;
+  const [code, setCode] = useState(""), [shares, setShares] = useState(""), [price, setPrice] = useState(""), [err, setErr] = useState(""), [done, setDone] = useState("");
+  // 12/4 使用者：新增後沒有提示、買賣選擇停在上次的狀態 → 每次打開都預設「買進」，儲存後顯示剛記了什麼
+  if (!open) return <>
+    {done && <div class="notice" style={{ marginTop: "12px", fontSize: "13px" }} data-testid="manual-done">✅ {done}</div>}
+    <button class="btn secondary block" style={{ marginTop: "12px" }} onClick={() => { setSide("buy"); setCode(""); setShares(""); setPrice(""); setErr(""); setDone(""); setOpen(true); }} data-testid="dualreal-manual">手動新增一筆成交</button>
+  </>;
   const save = async () => {
     const c = code.trim().toUpperCase(), nm = getState().prices[c]?.name;
     if (!c || !(Number(shares) > 0) || !(Number(price) > 0)) return setErr("請填代號、股數與成交價");
     if (!nm) return setErr("找不到這個代號（只支援上市櫃股票與 ETF）");
     if (side === "sell") { const held = positions((acct === "turn" ? getState().turnAcct : getState().dualReal)?.trades ?? []).find((p) => p.code === c)?.shares ?? 0; if (Number(shares) > held) return setErr(held ? `你只有 ${held.toLocaleString()} 股，賣出股數不能超過` : "目前沒有這檔持股可以賣"); }
     await (acct === "turn" ? addTurnAcctTrades : addDualTrades)([{ date: taipeiToday(), code: c, name: nm, side, shares: Math.round(Number(shares)), price: Number(price) }]);
+    setDone(`已記錄：${side === "buy" ? "買進" : "賣出"} ${nm} ${Math.round(Number(shares)).toLocaleString()} 股 @${Number(price).toLocaleString()}${side === "sell" ? "（賣出會減少持股；要新增持股請選「買進」）" : ""}`);
     setOpen(false); setCode(""); setShares(""); setPrice(""); setErr("");
   };
   return (
@@ -1619,21 +1624,26 @@ export interface SellDraft { code: string; shares: number; price?: number; n: nu
 function ManualTrade({ draft }: { draft?: SellDraft }) {
   const [open, setOpen] = useState(false);
   const [code, setCode] = useState(""), [side, setSide] = useState<"buy" | "sell">("buy"), [shares, setShares] = useState(""), [price, setPrice] = useState("");
-  const [err, setErr] = useState("");
+  const [err, setErr] = useState(""), [done, setDone] = useState("");
   // 按持股列的「賣出」：打開表單，帶入代號、全部股數與現價，捲到表單
   useEffect(() => {
     if (!draft) return;
     setOpen(true); setSide(draft.side ?? "sell"); setCode(draft.code); setShares(draft.side === "buy" ? "" : String(draft.shares)); setPrice(draft.price ? String(draft.price) : ""); setErr("");
     setTimeout(() => document.querySelector('[data-testid="etf-trade-form"]')?.scrollIntoView({ behavior: "smooth", block: "center" }), 80);
   }, [draft?.n]);
-  if (!open) return <button class="btn secondary block" onClick={() => { setSide("buy"); setCode(""); setShares(""); setPrice(""); setErr(""); setOpen(true); }}>手動新增一筆成交</button>;
+  if (!open) return <>
+    {done && <div class="notice" style={{ fontSize: "13px" }} data-testid="manual-done">✅ {done}</div>}
+    <button class="btn secondary block" onClick={() => { setSide("buy"); setCode(""); setShares(""); setPrice(""); setErr(""); setDone(""); setOpen(true); }}>手動新增一筆成交</button>
+  </>;
   const save = async () => {
     const c = code.trim().toUpperCase();
     if (!c || !(Number(shares) > 0) || !(Number(price) > 0)) return setErr("請填代號、股數與成交價");
     const pos = positions(getState().aiEtf.trades).find((p) => p.code === c);
     const held = pos?.shares ?? 0;
     if (side === "sell" && Number(shares) > held) return setErr(held ? `你只有 ${held.toLocaleString()} 股，賣出股數不能超過` : "目前沒有這檔持股可以賣");
-    await addEtfTrades([{ date: taipeiToday(), code: c, name: getState().prices[c]?.name ?? pos?.name ?? c, side, shares: Number(shares), price: Number(price) }]);
+    const nm = getState().prices[c]?.name ?? pos?.name ?? c;
+    await addEtfTrades([{ date: taipeiToday(), code: c, name: nm, side, shares: Number(shares), price: Number(price) }]);
+    setDone(`已記錄：${side === "buy" ? "買進" : "賣出"} ${nm} ${Number(shares).toLocaleString()} 股 @${Number(price).toLocaleString()}${side === "sell" ? "（賣出會減少持股；要新增持股請選「買進」）" : ""}`);
     setOpen(false); setCode(""); setShares(""); setPrice(""); setErr("");
   };
   return (

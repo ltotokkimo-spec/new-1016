@@ -248,7 +248,13 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
           {s.market !== "US" ? <>・外資5日 <span class={cls(s.foreign5)}>{lots(s.foreign5)}</span></> : <>・相對大盤 <span class={cls(s.rsVsIndex1m)}>{fmtPct(s.rsVsIndex1m)}</span></>}
         </div>
         {s.blocked?.length && !s.refOnly ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)" }} data-testid="blocked-why">未列買入：{s.blocked.join("、")}</div> : null}
-        {quad && <div class="sub" style={{ whiteSpace: "normal" }} data-testid="quad-info">外資60日 <span class={cls(quad.flow60)}>{(quad.flow60 * 100).toFixed(1)}%</span>・近5日 <span class={cls(quad.flow5)} data-testid={quad.flow5 < 0 ? "quad-sell5" : undefined}>{quad.flow5 < 0 ? "⚠賣超 " : "買超 "}{(Math.abs(quad.flow5) * 100).toFixed(0)}%</span>・成交 <b class="num">{quad.value20 >= 1e8 ? `${(quad.value20 / 1e8).toFixed(quad.value20 >= 1e10 ? 0 : 1)} 億` : `${Math.round(quad.value20 / 1e4).toLocaleString("zh-TW")} 萬`}</b>・波動 {(quad.vol60 * 100).toFixed(1)}%・營收年增 <span class={cls(quad.yoy3)}>{fmtPct(quad.yoy3, 0)}</span></div>}
+        {quad && <div class="sub" style={{ whiteSpace: "normal", display: "flex", flexWrap: "wrap", gap: "1px 10px" }} data-testid="quad-info">
+          <span style={{ whiteSpace: "nowrap" }}>外資60日 <span class={cls(quad.flow60)}>{(quad.flow60 * 100).toFixed(1)}%</span></span>
+          <span style={{ whiteSpace: "nowrap" }}>近5日 <span class={cls(quad.flow5)} data-testid={quad.flow5 < 0 ? "quad-sell5" : undefined}>{quad.flow5 < 0 ? "⚠賣超 " : "買超 "}{(Math.abs(quad.flow5) * 100).toFixed(0)}%</span></span>
+          <span style={{ whiteSpace: "nowrap" }}>成交 <b class="num">{quad.value20 >= 1e8 ? `${(quad.value20 / 1e8).toFixed(quad.value20 >= 1e10 ? 0 : 1)} 億` : `${Math.round(quad.value20 / 1e4).toLocaleString("zh-TW")} 萬`}</b></span>
+          <span style={{ whiteSpace: "nowrap" }}>波動 {(quad.vol60 * 100).toFixed(1)}%</span>
+          <span style={{ whiteSpace: "nowrap" }}>營收年增 <span class={cls(quad.yoy3)}>{fmtPct(quad.yoy3, 0)}</span></span>
+        </div>}
         {turn && <>
           <div class="sub" style={{ whiteSpace: "normal" }} data-testid="turn-info">離20日線 {fmtPct(turn.gap20)}・MACD {turn.turnedAgo ? `${turn.turnedAgo} 天前` : "今天"}翻正</div>
           <div class="sub" style={{ whiteSpace: "normal" }} data-testid="turn-stop">停損參考 <b class="num">{fmtPrice(turn.stop, s.market)}</b></div>
@@ -262,7 +268,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
       </div>
       <div>
         <RatingPill rating={s.refOnly ? "參考" : s.rating} rebound={s.rebound} />
-        {quad ? <div class="score num" data-testid="quad-rank">四因子 第 {quad.rank} 名<br /><span class="muted" style={{ fontSize: "11px" }}>買入評分 {s.score}・四因子評分 {Math.round(quad.score * 100)}</span></div> : <div class="score num">分數 {s.score}</div>}
+        {quad ? <div class="score num" data-testid="quad-rank" style={{ textAlign: "right", lineHeight: 1.5, marginTop: "4px" }}><b>四因子 第 {quad.rank} 名</b><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>買入評分 {s.score}</div><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>四因子評分 {Math.round(quad.score * 100)}</div></div> : <div class="score num">分數 {s.score}</div>}
       </div>
     </button>
   );

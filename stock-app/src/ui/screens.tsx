@@ -268,7 +268,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
       </div>
       <div>
         <RatingPill rating={s.refOnly ? "參考" : s.rating} rebound={s.rebound} />
-        {quad ? <div class="score num" data-testid="quad-rank" style={{ textAlign: "right", lineHeight: 1.5, marginTop: "4px" }}><b>四因子 第 {quad.rank} 名</b><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>買入評分 {s.score}</div><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>四因子評分 {Math.round(quad.score * 100)}</div></div> : <div class="score num">分數 {s.score}</div>}
+        {quad ? <div class="score num" data-testid="quad-rank" style={{ textAlign: "right", lineHeight: 1.5, marginTop: "4px" }}><b>四因子 第 {quad.rank} 名</b><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>四因子評分 {Math.round(quad.score * 100)}</div><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>買入評分 {s.score}</div></div> : <div class="score num">分數 {s.score}</div>}
       </div>
     </button>
   );

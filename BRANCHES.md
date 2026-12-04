@@ -12,3 +12,4 @@
 | `ccr-96febe01-gslcyh`、`ccr-49037cee-sa6xu4`、`ccr-156ddd51-8wksay`、`ccr-b318eeb9-hgx38m`、`claude/zealous-heisenberg-v007zo` | **已併入別的分支，可刪**（內容分別在主線的 LINE 頭像、資金水位卡片範本、`stock-ai/`、`gold-radar-model/`，以及 bold-bell 的 `test-log-viewer/`）。最後 commit 編號在 `HANDOFF.md`「分支整理」 | 否 |
 
 規則：新工作先看這張表，能放進上面某一條就不要開新分支；開了新分支要在這裡加一列說明。
+使用者 12/4 決定：舊分支先不動，避免誤刪；之後新增或調整分支一律在這裡補上用途。

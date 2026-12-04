@@ -985,11 +985,12 @@ function TurnAcctScreen() {
   const newBuys = (d?.pending ?? []).filter((o) => o.side === "buy").map((o) => ({ code: o.code, name: o.name }));
   const b40 = d?.plan?.bench40;
   const weak = !!b40 && !b40.above;
-  // 補位：今日剛轉強名單（選股頁同一份）扣掉被 Claude 否決的；觀察組沒有新買進訊號時，實單從這裡找新股票
-  const btG = useStore((st) => st.backtest);
-  useEffect(() => { if (!getState().backtest) void refreshBacktest().catch(() => {}); }, []);
-  const vetoSet = new Set((d?.vetoes ?? []).map((x) => x.code));
-  const fillers = (getState().backtest)?.data.turning?.picks.filter((x) => !vetoSet.has(x.code)).map((x) => ({ code: x.code, name: x.name })) ?? [];
+  // 補位（12/4 使用者要和觀察組一致）：用雲端算好的觀察組候選（剛轉強＋的進場條件與順序：成交金額大的優先、已排除 Claude 否決），
+  // 每個產業最多 3 檔（和觀察組一樣，連你已持有的算進去）
+  const sectorOf = (code: string) => getState().tw.scored.find((x) => x.code === code)?.sector ?? "其他";
+  const secCount = new Map<string, number>();
+  for (const p of pos) secCount.set(sectorOf(p.code), (secCount.get(sectorOf(p.code)) ?? 0) + 1);
+  const fillers = (d?.fill ?? []).filter((x) => { const sec = x.sector || sectorOf(x.code); const n = secCount.get(sec) ?? 0; if (n >= 3 || pos.some((p) => p.code === x.code)) return false; secCount.set(sec, n + 1); return true; }).map((x) => ({ code: x.code, name: x.name }));
   const plan = twReady ? turnAcctOrders({ etf, newBuys, fillers, price: orderPx, weak, name }) : { orders: [], skipped: [] };
   const orders: DualOrder[] = plan.orders.map((o) => ({ code: o.code, name: o.name, side: o.side, shares: o.shares, price: o.price, target: 0, now: 0, reason: o.reason }));
   const flags: Record<string, string> = {};

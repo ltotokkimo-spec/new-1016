@@ -312,7 +312,9 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
     if (m && raw) { const at = (k: number) => m.adj[k - m.start]; let t = 0, n = 0; for (let k = j - 39; k <= j; k++) { const x = at(k); if (x > 0) { t += x; n++; } }
       const a = at(j); if (n === 40 && a > 0) { const ma = r2((t / 40) * (raw / a)); bench40 = { date: c.dates[j], close: raw, ma, above: raw >= ma }; } }
   }
-  return { ...v, pending, ...(lastVetoes ? { vetoes: lastVetoes } : {}), ...(curGroups ? { groups: curGroups } : {}), ...(curTarget ? { targets: Object.fromEntries([...curTarget].map(([k, w]) => [k, Math.round(w * 1e6) / 1e6])), targetsDate: curTargetDate } : {}), plan: { every, lastDecision, nextStock, ...(bench40 ? { bench40 } : {}), ...(dual ? { growthEvery: GROWTH.every, lastGrowth } : {}), band: wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade } };
+  // 剛轉強實單補位候選（12/4 使用者要和觀察組一致）：同一套進場條件與順序，排除下一個交易日有效的 Claude 否決
+  const fill = turn && turnPick && v.asOf ? (() => { const vt = vetoAt(v.asOf); return turnPick.fill(c.N - 1).filter((x) => !vt.has(x.code)).slice(0, 8).map((x) => ({ code: x.code, name: name(x.code, c.N - 1), sector: x.sector })); })() : undefined;
+  return { ...v, pending, ...(fill ? { fill } : {}), ...(lastVetoes ? { vetoes: lastVetoes } : {}), ...(curGroups ? { groups: curGroups } : {}), ...(curTarget ? { targets: Object.fromEntries([...curTarget].map(([k, w]) => [k, Math.round(w * 1e6) / 1e6])), targetsDate: curTargetDate } : {}), plan: { every, lastDecision, nextStock, ...(bench40 ? { bench40 } : {}), ...(dual ? { growthEvery: GROWTH.every, lastGrowth } : {}), band: wide ? STEADY.wideBand : mom ? 0 : cons ? CONS.band : turn ? TURN2.band : dual ? DUAL.band : lead || ai ? LEAD.band : WATCH.minTrade } };
 }
 
 /** 共識股用：某組在某天收盤後的持股（該天以前所有成交累計，股數 > 0） */

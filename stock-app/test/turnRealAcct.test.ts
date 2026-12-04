@@ -56,12 +56,12 @@ describe("剛轉強實單：要下的單", () => {
     expect(s.ma20).toBeCloseTo(114.5, 5); // 最近 20 根：105..124
     expect(posSignal(bars.slice(0, 10), "20261106").ma20).toBeUndefined();
   });
-  it("補位：沒有新訊號時從今日剛轉強名單補，最多 3 檔、不重複持有、標示補位", () => {
+  it("補位：沒有新訊號時從觀察組候選補，預設最多 2 檔（和觀察組每天最多新增 2 檔一致）、不重複持有、標示補位", () => {
     const e = acct([T("a", "20261203", "1111", "buy", 10, 100)], 1_000_000);
     const fillers = ["1111", "2222", "3333", "4444", "5555"].map((code) => ({ code, name: code }));
     const r = turnAcctOrders({ etf: e, newBuys: [], fillers, price: () => 100, signal: () => undefined, weak: false, name: nm });
     const buys = r.orders.filter((o) => o.side === "buy");
-    expect(buys.map((o) => o.code)).toEqual(["2222", "3333", "4444"]);
+    expect(buys.map((o) => o.code)).toEqual(["2222", "3333"]);
     expect(buys[0].reason).toContain("補位");
     expect(buys[0].reason).toContain("停損 92");
   });

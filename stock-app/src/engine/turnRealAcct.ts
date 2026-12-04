@@ -78,11 +78,11 @@ export function turnAcctOrders(o: {
     orders.push({ code: b.code, name: b.name, side: "buy", shares, price: px, kind: "new", reason: `剛轉強＋的新買進訊號：每檔約淨值 ${(TURN_REAL.weight * (o.weak ? TURN_REAL.weakFactor : 1) * 100).toFixed(1)}%（${Math.round(per).toLocaleString()} 元），停損 ${turnAcctStop(px)}` });
   }
   // 12/4 使用者：剛轉強＋觀察組滿檔、沒有新訊號時，實單也想有新股票可買。
-  // 補位：從「今日剛轉強名單」（選股頁同一份、已排除被 Claude 否決的）挑還沒持有的，同樣每檔約淨值 9%，最多補 maxFill 檔（預設 3），
+  // 補位：從雲端算好的觀察組候選 fill（同一套進場條件與順序：成交金額大的優先、已排除被 Claude 否決的；每個產業最多 3 檔由呼叫端處理）挑還沒持有的，同樣每檔約淨值 9%，最多補 maxFill 檔（預設 2＝觀察組每天最多新增 2 檔），
   // 只在實單還沒滿 10 檔且有現金時補；訊號品質和觀察組新訊號一樣（站上 20 日線 0～5%、MACD 剛翻正、外資＋投信買超），但不是觀察組的持股，所以另外標示。
   let filled = 0;
   for (const b of o.fillers ?? []) {
-    if (filled >= (o.maxFill ?? 3)) break;
+    if (filled >= (o.maxFill ?? 2)) break;
     if (seen.has(b.code)) continue;
     seen.add(b.code);
     if (heldAfter.has(b.code) || heldAfter.size >= TURN_REAL.maxN) continue;

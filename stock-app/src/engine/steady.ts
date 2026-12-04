@@ -558,12 +558,45 @@ export const STOP_VARIANTS: { key: string; label: string; exit: "fix" | "trail" 
 export const TURNV2 = { regimeMa: 40, trail: 0.12, perDay: 4 } as const;
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
-export type TurnPicker = Picker & { held: () => Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }> };
+export type TurnPicker = Picker & { held: () => Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>; fill: (j: number) => { code: string; sector: string }[] };
 export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail" | "fix" | "lock" | "tp"; lockGain?: number; hold?: number; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): TurnPicker {
   const ind = new Map<string, Indicators>();
   const get = (code: string) => { let x = ind.get(code); if (!x) { const s = c.series.get(code); if (!s) return undefined; x = indicators(s.adj); ind.set(code, x); } return x; };
   const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>();
   const bench = c.series.get(BENCH);
+  const buildCands = (j: number, includeHeld: boolean) => {
+      const cands: { code: string; value: number; sector: string }[] = [];
+      const blocked = o.block?.(j); // 剛轉強＋：Claude 否決的不買新的（已持有的照原規則出場）
+      for (const [code, row] of c.rows[j]) {
+        if ((!includeHeld && held.has(code)) || isEtf(code) || !isCommonStock(code) || blocked?.has(code)) continue;
+        const value = row[4];
+        if (!(value >= (o.strict ? TURN2.minValue : 5e7))) continue;
+        const s = c.series.get(code); if (!s) continue;
+        const p = j - s.start; if (p < 80 || p >= s.adj.length) continue;
+        const x = get(code)!; const cl = s.adj[p];
+        const gap = cl / x.ma20[p] - 1;
+        if (!(gap > 0 && gap <= 0.05) || !(x.osc[p] > 0)) continue;
+        const within = o.strict ? 3 : 5;
+        let k = 1; while (k <= within && x.osc[p - k] > 0) k++;
+        if (k > within) continue;
+        const f = (jj: number) => c.flows[jj]?.get(code);
+        if (o.strict) {
+          if (!(x.rsi[p] >= 50 && x.rsi[p] <= 65) || !(cl > x.ma60[p])) continue;
+          let crossed = false; for (let q = 1; q <= 3; q++) if (s.adj[p - q] <= x.ma20[p - q]) crossed = true;
+          if (!crossed) continue;
+          if (!(cl / s.adj[p - 20] - 1 < TURN2.maxRet1m)) continue;
+          let f5 = 0; for (let q = 0; q < 5; q++) f5 += f(j - q)?.[1] ?? 0;
+          if (!(f5 > 0) || !((f(j)?.[1] ?? 0) > 0) || !((f(j - 1)?.[1] ?? 0) > 0)) continue;
+        } else {
+          if (!(x.rsi[p] < 70) || !(cl >= x.ma60[p] * 0.98)) continue;
+          let f5 = 0; for (let q = 0; q < 5; q++) { const r = f(j - q); f5 += (r?.[1] ?? 0) + (r?.[2] ?? 0); }
+          if (!(f5 > 0)) continue;
+        }
+        cands.push({ code, value, sector: c.sector.get(code) ?? "其他" });
+      }
+      cands.sort((a, b) => b.value - a.value); // 成交金額大的優先
+    return cands;
+  };
   const pick = ((j: number) => {
     // 1. 出場
     for (const [code, h] of [...held]) {
@@ -591,36 +624,7 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
     // 2. 進場
     const regimeOk = !o.regime || !(px(bench, j) < ma(bench, j, o.regimeMa ?? 60));
     if (regimeOk && held.size < TURN2.maxN) {
-      const cands: { code: string; value: number; sector: string }[] = [];
-      const blocked = o.block?.(j); // 剛轉強＋：Claude 否決的不買新的（已持有的照原規則出場）
-      for (const [code, row] of c.rows[j]) {
-        if (held.has(code) || isEtf(code) || !isCommonStock(code) || blocked?.has(code)) continue;
-        const value = row[4];
-        if (!(value >= (o.strict ? TURN2.minValue : 5e7))) continue;
-        const s = c.series.get(code); if (!s) continue;
-        const p = j - s.start; if (p < 80 || p >= s.adj.length) continue;
-        const x = get(code)!; const cl = s.adj[p];
-        const gap = cl / x.ma20[p] - 1;
-        if (!(gap > 0 && gap <= 0.05) || !(x.osc[p] > 0)) continue;
-        const within = o.strict ? 3 : 5;
-        let k = 1; while (k <= within && x.osc[p - k] > 0) k++;
-        if (k > within) continue;
-        const f = (jj: number) => c.flows[jj]?.get(code);
-        if (o.strict) {
-          if (!(x.rsi[p] >= 50 && x.rsi[p] <= 65) || !(cl > x.ma60[p])) continue;
-          let crossed = false; for (let q = 1; q <= 3; q++) if (s.adj[p - q] <= x.ma20[p - q]) crossed = true;
-          if (!crossed) continue;
-          if (!(cl / s.adj[p - 20] - 1 < TURN2.maxRet1m)) continue;
-          let f5 = 0; for (let q = 0; q < 5; q++) f5 += f(j - q)?.[1] ?? 0;
-          if (!(f5 > 0) || !((f(j)?.[1] ?? 0) > 0) || !((f(j - 1)?.[1] ?? 0) > 0)) continue;
-        } else {
-          if (!(x.rsi[p] < 70) || !(cl >= x.ma60[p] * 0.98)) continue;
-          let f5 = 0; for (let q = 0; q < 5; q++) { const r = f(j - q); f5 += (r?.[1] ?? 0) + (r?.[2] ?? 0); }
-          if (!(f5 > 0)) continue;
-        }
-        cands.push({ code, value, sector: c.sector.get(code) ?? "其他" });
-      }
-      cands.sort((a, b) => b.value - a.value); // 成交金額大的優先
+      const cands = buildCands(j, false);
       const per = new Map<string, number>();
       for (const code of held.keys()) { const sec = c.sector.get(code) ?? "其他"; per.set(sec, (per.get(sec) ?? 0) + 1); }
       let added = 0;
@@ -637,6 +641,8 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
     return new Map([...held].map(([code, h]) => [code, h.half ? TURN2.weight / 2 : TURN2.weight]));
   }) as TurnPicker;
   pick.held = () => held;
+  // 12/4 使用者：剛轉強實單要和觀察組一致。給實單補位用：同樣的候選條件與順序（成交金額大的優先），不看觀察組是否滿檔或持有；大盤濾網不過就沒有
+  pick.fill = (j: number) => (!o.regime || !(px(bench, j) < ma(bench, j, o.regimeMa ?? 60)) ? buildCands(j, true).map((x) => ({ code: x.code, sector: x.sector })) : []);
   return pick;
 }
  // 目標權重（合計 ≤ 1，其餘現金）

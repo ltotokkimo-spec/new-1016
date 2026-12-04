@@ -28,6 +28,7 @@ export interface VirtualEtf extends AiEtf {
   targetsDate?: string;
   vetoes?: DualVeto[]; // 雙引擎＋：最後一個資料日仍有效的新聞否決
   vetoChecks?: VetoCheck[]; // 剛轉強＋：最近幾天 Claude 的否決檢查紀錄（turn-veto.json 的 checks）
+  fill?: { code: string; name: string; sector: string }[]; // 剛轉強系列：最後資料日符合觀察組進場條件的候選（成交金額大的優先、已排除有效否決），給剛轉強實單在觀察組滿檔時補位（12/4）
   vetoEver?: number; // 剛轉強＋：否決清單累計筆數（含已解除）
   groups?: Record<string, "growth" | "steady" | "both">; // 雙引擎：目標名單裡每檔屬於成長組、低波動組或兩組都有（11/15，清單上標分類）
 }

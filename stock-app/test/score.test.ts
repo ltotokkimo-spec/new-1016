@@ -57,12 +57,18 @@ describe("評分與評等", () => {
   });
   // 12/3 推薦績效檢討：台股買入條件收緊
   const base = universe.slice(0, 30);
-  it("台股一週漲 15%～20% 不給買入（原本 20%）", () => {
+  it("台股一週漲 15%～20% 可以給買入（12/4 放回 20%），並提醒追高風險", () => {
     const r = scoreStocks([...base, mk("W16", "半導體", 0.6, 3e7, { ret1w: 0.16, ret3m: 1.5 })]).scored.find((s) => s.code === "W16")!;
     expect(r.score).toBeGreaterThanOrEqual(70);
+    expect(r.rating).toBe("買入");
+    expect(r.reasons.join()).toContain("追高風險較高");
+  });
+  it("台股一週漲超過 20% 不給買入，並寫出被擋的原因", () => {
+    const r = scoreStocks([...base, mk("W21", "半導體", 0.6, 3e7, { ret1w: 0.21, ret3m: 1.5 })]).scored.find((s) => s.code === "W21")!;
+    expect(r.score).toBeGreaterThanOrEqual(70);
     expect(r.rating).toBe("觀望");
-    expect(r.reasons.join()).toContain("超過 15%");
-    expect(r.blocked?.join()).toContain("近1週漲 16.0%");
+    expect(r.reasons.join()).toContain("超過 20%");
+    expect(r.blocked?.join()).toContain("近1週漲 21.0%");
     expect(r.blocked?.join()).not.toContain("未達 70");
   });
   it("台股近 1 月或近 3 月為負不給買入，並寫出原因", () => {

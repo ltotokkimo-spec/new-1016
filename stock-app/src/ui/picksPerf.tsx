@@ -54,7 +54,7 @@ export function PicksPerfCard({ book = "TW", open: openStock }: { book?: PickBoo
         <div class="muted" style={{ fontSize: "12px" }}>{pp?.data.start ? `${pretty(pp.data.start)} 起每天記下${listWord(book)}、之後不改${s && s.x.n < MIN_N ? `・樣本 ${s.x.n} 筆，還不夠下結論` : ""}` : `每天收盤後記下${listWord(book)}，之後不改`}</div>
       </button>
       {book === "US" ? <UsStamp asOf={pp?.data.dataTo} generatedAt={pp?.data.generatedAt} fetchedAt={pp?.fetchedAt} />
-        : <DataStamp label="推薦績效" asOf={pp?.data.dataTo} generatedAt={pp?.data.generatedAt} fetchedAt={pp?.fetchedAt} id="stamp-picks-perf" />}
+        : <DataStamp label="推薦績效" asOf={pp?.data.dataTo} generatedAt={pp?.data.generatedAt} fetchedAt={pp?.fetchedAt} id="stamp-picks-perf" refresh={() => refreshPicksPerf(book)} />}
       {open && <PicksPerfSheet book={book} onClose={() => setOpen(false)} open={openStock} />}
     </>
   );

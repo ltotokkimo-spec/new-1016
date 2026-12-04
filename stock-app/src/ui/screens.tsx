@@ -11,7 +11,7 @@ import {
   LIVE_MS,
   findScored, getFetcher, getKv, getState, holdingViews, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
-  addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshActiveEtf, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
+  addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
 import { BROKERS, brokerOf, mergeHoldings, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
@@ -322,7 +322,7 @@ function QuadCard({ quad }: { quad: QuadResult }) {
         「↳ 5日買超／賣超」是把四因子名單依外資近 5 日方向分開看：名單用外資近 60 日排名，近期才轉賣的股票（例如長榮）仍可能排前面，這兩列比較它們之後的表現，賣超那列比較差才代表近期轉賣值得避開。勝率＝隔天收盤買進、20 個交易日後是賺的比例；超額＝比當天全部股票的平均多多少。回測是 {ymd(quad.hist.from)}～{ymd(quad.hist.to)}，這段資料在訂規則前已經看過，數字偏樂觀，而且勝率有一大部分來自這段期間大型股領漲。
         追蹤從 {prettyW(quad.track.start)} 起每個交易日算一次，{t20 > 0 ? `20 日已有 ${t20} 天` : t5 > 0 ? `20 日還沒滿、5 日已有 ${t5} 天` : "還沒有滿 5 日的結果"}；要累積到約明年 1 月中才比較得出好壞，在那之前不要只看這份名單下單。根據 {prettyW(quad.asOf)} 收盤，每天傍晚更新。
       </div>
-      <DataStamp label="四因子名單" asOf={quad.asOf} generatedAt={quad.generatedAt} fetchedAt={getState().quad?.fetchedAt} id="stamp-quad" />
+      <DataStamp label="四因子名單" asOf={quad.asOf} generatedAt={quad.generatedAt} fetchedAt={getState().quad?.fetchedAt} id="stamp-quad" refresh={refreshQuad} />
     </div>
   );
 }
@@ -338,7 +338,7 @@ function TurnCard({ turn }: { turn: NonNullable<BacktestResult["turning"]> }) {
       </div>
       {x && <div style={{ marginTop: "6px" }}>過去評等日符合的股票，之後 20 個交易日：平均 <b class={cls(x.avg)}>{fmtPct(x.avg)}</b>・上漲機率 {Math.round(x.win * 100)}%・贏過一半股票 {Math.round(x.beat * 100)}%（{x.n} 筆）</div>}
       <div class="muted" style={{ fontSize: "12px", marginTop: "4px" }}>根據 {prettyW(turn.asOf)} 收盤，每天傍晚更新。剛起漲的股票也常站不穩又跌回，一定要設停損；過去表現不代表未來。</div>
-      <DataStamp label="剛轉強名單" asOf={turn.asOf} generatedAt={getState().backtest?.data.generatedAt} fetchedAt={getState().backtest?.fetchedAt} id="stamp-turn" />
+      <DataStamp label="剛轉強名單" asOf={turn.asOf} generatedAt={getState().backtest?.data.generatedAt} fetchedAt={getState().backtest?.fetchedAt} id="stamp-turn" refresh={refreshBacktest} />
     </div>
   );
 }
@@ -385,7 +385,7 @@ function BacktestCard({ market }: { market: Market }) {
         </div>
         <div class="muted" style={{ fontSize: "12px" }}>{pretty(bt.data.from)}～{pretty(bt.data.to)} 每週評等一次，共 {u.signals} 次・過去表現不代表未來</div>
       </button>
-      <DataStamp label="回測與評等" asOf={bt.data.dataTo} generatedAt={bt.data.generatedAt} fetchedAt={bt.fetchedAt} id="stamp-backtest" />
+      <DataStamp label="回測與評等" asOf={bt.data.dataTo} generatedAt={bt.data.generatedAt} fetchedAt={bt.fetchedAt} id="stamp-backtest" refresh={refreshBacktest} />
       {open && <BacktestSheet market={market} onClose={() => setOpen(false)} />}
     </>
   );

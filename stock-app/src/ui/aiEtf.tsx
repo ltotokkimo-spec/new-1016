@@ -2244,6 +2244,7 @@ function CashReserve({ v, nav, marketValue, kind, price }: { v: VirtualEtf; nav:
 }
 
 function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide" | "regime" | "lead" | "ai" | "rule" | "realkeep" | "turn" | "turnplus" | "turnv2" | "dual" | "dualplus" | "cons" | "mom" | "fii" | "big" }) {
+  const [vTradesOpen, setVTradesOpen] = useState(() => { try { return localStorage.getItem("vTradesOpen") === "1"; } catch { return false; } }); // 12/4 使用者：所有成交紀錄都能收合展開（預設收合，記住上次的選擇）
   const isTurnV2 = kind === "turnv2", isTurnPlus = kind === "turnplus", isKeep = kind === "realkeep", isWide = kind === "wide", isRegime = kind === "regime", isLead = kind === "lead", isAi = kind === "ai", isRule = kind === "rule", isTurn = kind === "turn", isCons = kind === "cons", isMom = kind === "mom", isFii = kind === "fii", isBig = kind === "big", isPlus = kind === "dualplus", isDual = kind === "dual";
   const isWatch = kind !== "virtual"; // 三個規則自動計算的觀察組合共用版面
   const vt = useStore((s) => (isTurnV2 ? s.turnV2 : isTurnPlus ? s.turnPlus : isKeep ? s.realKeep : isFii ? s.fii : isBig ? s.big : isMom ? s.mom : isCons ? s.cons : isPlus ? s.dualPlus : isDual ? s.dual : isTurn ? s.turn : isRule ? s.rule : isAi ? s.ai : isLead ? s.lead : isWide ? s.wide : isRegime ? s.regime : isWatch ? s.watch : s.virtual));
@@ -2421,8 +2422,9 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
 
       {v.trades.length > 0 && (
         <>
-          <div class="section-title"><span>虛擬成交紀錄</span><span>{v.trades.length} 筆</span></div>
-          <div class="card" style={{ padding: "6px 10px" }} data-testid="virtual-trades">
+          <details open={vTradesOpen} onToggle={(e) => { const o = (e.currentTarget as HTMLDetailsElement).open; setVTradesOpen(o); try { localStorage.setItem("vTradesOpen", o ? "1" : "0"); } catch { /* 記不住沒關係 */ } }} data-testid="virtual-trades-box">
+          <summary class="section-title" style={{ cursor: "pointer", listStyle: "none" }} data-testid="virtual-trades-toggle"><span>{vTradesOpen ? "▾" : "▸"} 虛擬成交紀錄</span><span>{v.trades.length} 筆・{vTradesOpen ? "點一下收合" : "點一下展開"}</span></summary>
+          {vTradesOpen && <div class="card" style={{ padding: "6px 10px" }} data-testid="virtual-trades">
             {[...v.trades].reverse().map((t) => (
               <div class="row" style={{ justifyContent: "space-between", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }}>
                 <TradeLine t={t} pnl={tradePnl[t.id]} over={overV[t.id]} />
@@ -2431,8 +2433,9 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
             {(v.cancelled ?? []).slice(-5).reverse().map((c) => (
               <div class="muted" style={{ padding: "6px 0", fontSize: "12px" }}>{pretty(c.date)} {c.name} 委託未成交：{c.reason}</div>
             ))}
-          </div>
-          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6, marginTop: "6px" }}>{TRADE_HINT}</div>
+          </div>}
+          </details>
+          {vTradesOpen && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6, marginTop: "6px" }}>{TRADE_HINT}</div>}
         </>
       )}
       <div class="muted" style={{ fontSize: "11px", lineHeight: 1.6, marginTop: "12px" }}>{isWatch ? "這是用虛擬資金照固定規則的模擬，用來觀察規則的效果；回測只有約 1.5 年且多頭，不保證未來；不是真的下單，也不是投資建議。" : "這是 Claude 用虛擬資金的模擬操作，用來觀察建議的效果；不是真的下單，也不是投資建議。"}</div>

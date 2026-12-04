@@ -997,6 +997,13 @@ function check(ok, name, detail = "") {
   }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => null);
   log("即時價", JSON.stringify(livePx));
   check(!!livePx && livePx.every((t) => /(現價|試搓(?:舊價)?|收盤).*\d/.test(t)), "Claude 虛擬操作持股顯示即時價（證交所 mis）");
+  { // 12/4 使用者：所有成交紀錄都能收合展開（預設收合）→ 先確認收合、點開後才有紀錄、再點一下收回
+    const closed = await page.$eval('[data-testid="virtual-trades-box"]', (e) => ({ open: e.open, card: !!e.querySelector('[data-testid="virtual-trades"]') })).catch(() => null);
+    check(!!closed && !closed.open && !closed.card, "虛擬成交紀錄預設收合", JSON.stringify(closed));
+    await page.evaluate(() => document.querySelector('[data-testid="virtual-trades-toggle"]')?.scrollIntoView({ block: "center" }));
+    await page.click('[data-testid="virtual-trades-toggle"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="virtual-trades-toggle"]')?.click()));
+    await page.waitForSelector('[data-testid="virtual-trades"]', { timeout: 5000 }).catch(() => {});
+  }
   const vTrades = await page.$eval('[data-testid="virtual-trades"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(/成交價 [\d.,]+/.test(vTrades) && !vTrades.includes("@"), "虛擬成交紀錄寫「成交價」、不再用 @ 符號", vTrades.slice(0, 120));
   const schedV = await page.$eval('[data-testid="virtual-schedule"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");

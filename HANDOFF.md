@@ -385,7 +385,7 @@
 ## 每週六週報：選股實績／剛轉強實績勝率表（12/4 使用者要求）
 週檢視排程 `trig_0129JaJsqZgMovqR8QUpy2Wy` 第六段每週輸出：台股買入與剛轉強的 5/10/20 日勝率表（全部／新條件 12/4 起／舊條件／本週新滿，含比上週）、分組、條件調整檢視；結論只提選項，**調整由使用者決定**，排程不得自行改 score.ts。表存在 `stock-app/virtual/WEEKLY.md`（最新在上），使用者每週看。首次 12/5，剛轉強 5 日結果約 12/10 才有。
 
-## 分支整理（12/4 夜，使用者要求減少分支）
+## 分支整理（12/4 夜，使用者要求減少分支；每條分支用途見根目錄 `BRANCHES.md`）
 - 4 個 `ccr-*` 分支各 1 個金雷達相關 commit，已 cherry-pick 進本分支：LINE 頭像（c613143）、資金水位卡片範本 `water-templates.html`（c0e229a）、選股 AI 流程 `stock-ai/`（8ce0e06）、選股預測模型計畫 `gold-radar-model/README.md`（f3cc771）。原分支最後 commit：ccr-96febe01-gslcyh=821534b、ccr-49037cee-sa6xu4=9676128、ccr-156ddd51-8wksay=7b2157b、ccr-b318eeb9-hgx38m=ff7635e。
 - 工具專案獨立分支：`claude/bold-bell-czdpb1`（USS 測試資料工具 `summary-merge/`，並已合併 `test-log-viewer/`）、`claude/ecstatic-planck-0r4r8o`（MechCAD `cad-tool/`）。舊 `claude/zealous-heisenberg-v007zo` 最後 commit d40537a，已併入 bold-bell。
 - 必留：`claude/conversation-start-guide-ya0q8x`（每日排程觸發回測的 ref）、`main`、`stock-radar-log`。

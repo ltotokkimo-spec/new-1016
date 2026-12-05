@@ -2047,12 +2047,13 @@ function UpdateBody({ compact }: { compact?: boolean }) {
 function UpdateNotes({ notes }: { notes: string }) {
   const [all, setAll] = useState(false);
   const { shown, hidden } = latestNotes(notes);
-  const list = all ? [...shown, ...hidden] : shown;
+  const MORE = 15; // 12/5 使用者：展開後 356 項太長，只多顯示最近 15 項
+  const list = all ? [...shown, ...hidden.slice(0, MORE)] : shown;
   return (
     <div class="muted" style={{ fontSize: "13px", lineHeight: 1.6 }} data-testid="update-notes">
       <div style={{ fontWeight: 600, marginBottom: "2px" }}>最新更新</div>
       {list.map((x) => <div>{x}</div>)}
-      {hidden.length > 0 && <button class="linkbtn" onClick={() => setAll(!all)}>{all ? "收起舊的更新" : `看更早的 ${hidden.length} 項更新`}</button>}
+      {hidden.length > 0 && <button class="linkbtn" onClick={() => setAll(!all)}>{all ? "收起舊的更新" : `看更早的 ${Math.min(hidden.length, MORE)} 項更新`}</button>}
     </div>
   );
 }

@@ -23,7 +23,7 @@ import { appendPicks, applyFinal, assertAppendOnly, assertFinalAppendOnly, BOOK_
 import { UsLoader } from "../src/data/usLoader";
 import type { KV } from "../src/lib/kv";
 
-const [cacheDir = ".bt-cache", outFile = "backtest.json", factorsFile = "factors.json", compareFile = "scorecompare.json", steadyFile = "steady.json", watchFile = "n5.json", wideFile = "wide.json", regimeFile = "regime.json", leadFile = "lead.json", aiFile = "ai.json", realFile = "real.json", turnFile = "turn.json", dualFile = "dual.json", quadFile = "quad.json", dualPlusFile = "dualplus.json", consFile = "consensus.json", momFile = "mom.json", activeHistFile = "active-etf-hist.json", activeTrackFile = "active-track.json", fiiFile = "fii.json", bigFile = "big.json", realKeepFile = "realkeep.json", turnPlusFile = "turnplus.json", turnV2File = "turnv2.json", turnRevFile = "turnrev.json"] = process.argv.slice(2);
+const [cacheDir = ".bt-cache", outFile = "backtest.json", factorsFile = "factors.json", compareFile = "scorecompare.json", steadyFile = "steady.json", watchFile = "n5.json", wideFile = "wide.json", regimeFile = "regime.json", leadFile = "lead.json", aiFile = "ai.json", realFile = "real.json", turnFile = "turn.json", dualFile = "dual.json", quadFile = "quad.json", dualPlusFile = "dualplus.json", consFile = "consensus.json", momFile = "mom.json", activeHistFile = "active-etf-hist.json", activeTrackFile = "active-track.json", fiiFile = "fii.json", bigFile = "big.json", realKeepFile = "realkeep.json", turnPlusFile = "turnplus.json", turnV2File = "turnv2.json", turnRevFile = "turnrev.json", turnPlusRevFile = "turnplusrev.json"] = process.argv.slice(2);
 fs.mkdirSync(cacheDir, { recursive: true });
 
 const fileKV = (dir: string): KV => {
@@ -315,6 +315,11 @@ try {
   const w = { ...runWatch(days, companies, { mode: "turnplus", vetoes }), vetoChecks: checks, vetoEver: vetoes.length };
   fs.writeFileSync(turnPlusFile, JSON.stringify(w));
   log(`剛轉強＋觀察組合：${w.start} 起，資料日 ${w.asOf || "（尚未開始）"}，成交 ${w.trades.length} 筆，淨值 ${w.nav.at(-1)?.nav ?? WATCH.budget}，否決清單 ${vetoes.length} 筆（有效 ${w.vetoes?.length ?? 0}），明天委託 ${w.pending.length} 筆`);
+  // 剛轉強實單 TURN+（使用者 12/6 同意把剛轉強實單改成 TURN+，附一鍵退回）：剛轉強 v2（0050 跌破 40 日線不買新的、移動停損 12%）＋近 3 個月營收年增 > 0＋每天最多新增 2 檔，同樣套用 Claude 否決；
+  // 另存 turnplusrev.json，App 的「剛轉強實單」選到 TURN+ 時用它的 pending／fill；退回舊規則就讀 turnplus.json。營收資料沒載入時 watch 會標 revMissing，App 顯示「營收資料缺漏，暫停買新的」
+  const wr = { ...runWatch(days, companies, { mode: "turnplusrev", vetoes, ...(rev ? { rev } : {}) }), vetoChecks: checks, vetoEver: vetoes.length };
+  fs.writeFileSync(turnPlusRevFile, JSON.stringify(wr));
+  log(`剛轉強實單 TURN+：${wr.start} 起，資料日 ${wr.asOf || "（尚未開始）"}，成交 ${wr.trades.length} 筆，待買 ${wr.pending.length} 筆，補位 ${wr.fill?.length ?? 0} 檔，營收缺漏 ${wr.revMissing ? "是" : "否"}`);
 } catch (e) { log("剛轉強＋觀察組合失敗（不影響回測）：", e); }
 // 四因子選股名單（使用者 11/15：和現有「買入」並列顯示、一起追蹤）：需要歷史月營收；沒有營收就不產生名單（App 會顯示沒有資料）
 try {

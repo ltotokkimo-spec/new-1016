@@ -4,7 +4,7 @@
 import { cashFlow, positions, recordNav, valuate, type EtfTrade } from "./aiEtf";
 import type { BtDay } from "./backtest";
 import { DUALPLUS, buyCodesAt, aiTargets, aPicks, buildCtx, DUAL, GROWTH, growthPicks, type GrowthPick, LEAD, leadTargets, MOM, momPicker, FII, fiiTargets, BIG, bigTargets, REAL, REAL_KEEP, realTargets, regimeStep, STEADY, TURN2, TURNV2, TURNREV, turnPicker, wideTargets } from "./steady";
-import type { RevTable } from "./revHist";
+import { revFactors, type RevTable } from "./revHist";
 import type { DualVeto } from "./virtualEtf";
 import { addNote, newVirtual, type PendingOrder, type SchedulePlan, type VirtualEtf } from "./virtualEtf";
 import { isCommonStock, type Company } from "../data/tw";
@@ -32,10 +32,10 @@ const pc = (x: number, d = 1) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`;
  * mode "dual"：雙引擎（使用者 11/14 同意上線）：成長組五成（每 20 個交易日重選，需要 opts.rev 歷史月營收）＋方案 A 五成（每 5 個交易日重選）。
  *   雙引擎＋（11/18 使用者要求乾淨重新開始）起始日是 DUALPLUS.rankFrom（11/17）：新規則從 11/17 收盤的判斷起算，歷史不含舊規則；原版雙引擎起始日是 DUAL.start（規則定案前最後一個資料日 11/13），不是其他組的 10/23：規則是看過 11/13 以前的資料才訂的，從定案日起算才是真正的事後觀察。
  */
-export function runWatch(days: BtDay[], companies: Company[], opts: { start?: string; budget?: number; now?: number; mode?: "n5" | "wide" | "regime" | "lead" | "ai" | "real" | "turn" | "dual" | "dualplus" | "consensus" | "mom" | "fii" | "big" | "realkeep" | "turnplus" | "turnv2" | "turnrev"; rev?: RevTable; vetoes?: DualVeto[]; rankFrom?: string; buyAt?: (j: number) => ReadonlySet<string>; yoyFrom?: string; minYoy?: number; votes?: (date: string) => ReadonlyMap<string, string[]>; activeAt?: (date: string) => ReadonlyMap<string, number> } = {}): VirtualEtf {
-  const wide = opts.mode === "wide", regime = opts.mode === "regime", lead = opts.mode === "lead", ai = opts.mode === "ai", keep = opts.mode === "realkeep", real = opts.mode === "real" || keep, turnPlus = opts.mode === "turnplus", turnV2 = opts.mode === "turnv2", turnRev = opts.mode === "turnrev", turn = opts.mode === "turn" || turnPlus || turnV2 || turnRev, cons = opts.mode === "consensus", mom = opts.mode === "mom", fii = opts.mode === "fii", big = opts.mode === "big", plus = opts.mode === "dualplus", dual = opts.mode === "dual" || plus;
+export function runWatch(days: BtDay[], companies: Company[], opts: { start?: string; budget?: number; now?: number; mode?: "n5" | "wide" | "regime" | "lead" | "ai" | "real" | "turn" | "dual" | "dualplus" | "consensus" | "mom" | "fii" | "big" | "realkeep" | "turnplus" | "turnv2" | "turnrev" | "turnplusrev"; rev?: RevTable; vetoes?: DualVeto[]; rankFrom?: string; buyAt?: (j: number) => ReadonlySet<string>; yoyFrom?: string; minYoy?: number; votes?: (date: string) => ReadonlyMap<string, string[]>; activeAt?: (date: string) => ReadonlyMap<string, number> } = {}): VirtualEtf {
+  const wide = opts.mode === "wide", regime = opts.mode === "regime", lead = opts.mode === "lead", ai = opts.mode === "ai", keep = opts.mode === "realkeep", real = opts.mode === "real" || keep, turnPlus = opts.mode === "turnplus", turnV2 = opts.mode === "turnv2", turnRev = opts.mode === "turnrev", turnPlusRev = opts.mode === "turnplusrev", turn = opts.mode === "turn" || turnPlus || turnV2 || turnRev || turnPlusRev, cons = opts.mode === "consensus", mom = opts.mode === "mom", fii = opts.mode === "fii", big = opts.mode === "big", plus = opts.mode === "dualplus", dual = opts.mode === "dual" || plus;
   // 雙引擎＋：當天有效的新聞否決（代號 → 否決）
-  const vetoAt = (d: string) => new Map((plus || turnPlus ? opts.vetoes ?? [] : []).filter((x) => x.from <= d && (!x.until || d <= x.until)).map((x) => [x.code, x]));
+  const vetoAt = (d: string) => new Map((plus || turnPlus || turnPlusRev ? opts.vetoes ?? [] : []).filter((x) => x.from <= d && (!x.until || d <= x.until)).map((x) => [x.code, x]));
   let lastA: Map<string, number> | undefined;
   const rankFrom = opts.rankFrom ?? DUALPLUS.rankFrom;
   const minYoy = opts.minYoy ?? DUALPLUS.minYoy;
@@ -72,7 +72,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
   // 剛轉強（使用者 11/04 選 T1-混合）：每天收盤判斷；選股器自己記住持股的買進日與買進價，所以要從起始日每天依序呼叫
   // 剛轉強＋（11/30 使用者）：同一套規則，只是 Claude 否決的股票不買新的。判斷日 j 收盤後決定、j+1 收盤成交；Claude 在 j+1 的 16:40 查新聞寫否決，雲端回測在那之後才記成交，所以用成交日（j+1）當天有效的否決
   // 12/6 使用者：剛轉強 TURN+（研究結論：剛轉強 v2 ＋ 近 3 月營收年增 > 0 才進場 ＋ 每天最多新增 2 檔；觀察用，不影響實單）。營收條件用 turnPicker 的 revPositive（沒資料或年增 ≤ 0 的不買新的，已持有的照原規則出場）
-  const turnPick = turnRev ? turnPicker(c, { strict: false, regime: true, regimeMa: TURNV2.regimeMa, exit: "trail", trail: TURNV2.trail, perDay: TURNREV.perDay, revPositive: true }) : turnV2 ? turnPicker(c, { strict: false, regime: true, regimeMa: TURNV2.regimeMa, exit: "trail", trail: TURNV2.trail, perDay: TURNV2.perDay }) : turn ? turnPicker(c, { strict: false, regime: false, exit: "trail", trail: TURNV2.trail, ...(turnPlus ? { block: (j: number) => new Set(vetoAt(c.dates[Math.min(j + 1, c.N - 1)]).keys()) } : {}) }) : undefined;
+  const turnPick = turnRev || turnPlusRev ? turnPicker(c, { strict: false, regime: true, regimeMa: TURNV2.regimeMa, exit: "trail", trail: TURNV2.trail, perDay: TURNREV.perDay, revPositive: true, ...(turnPlusRev ? { block: (j: number) => new Set(vetoAt(c.dates[Math.min(j + 1, c.N - 1)]).keys()) } : {}) }) : turnV2 ? turnPicker(c, { strict: false, regime: true, regimeMa: TURNV2.regimeMa, exit: "trail", trail: TURNV2.trail, perDay: TURNV2.perDay }) : turn ? turnPicker(c, { strict: false, regime: false, exit: "trail", trail: TURNV2.trail, ...(turnPlus ? { block: (j: number) => new Set(vetoAt(c.dates[Math.min(j + 1, c.N - 1)]).keys()) } : {}) }) : undefined;
   const momPick = mom ? momPicker(c, { regime: true, regimeMa: MOM.regimeMa, ...(opts.activeAt ? { bonus: (j: number) => opts.activeAt!(c.dates[j]) } : {}) }) : undefined; // 11/27 使用者看完回測選 M3：加大盤濾網 // 強勢股：選股器記住買進後最高價（移動停損），所以也要從起始日每天依序呼叫
   const stops: Record<string, number> = {};
   for (let j = j0; j < c.N; j++) {
@@ -165,11 +165,11 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
       }
       const adds = [...t.keys()].filter((code) => !hold.has(code)), drops = [...hold.keys()].filter((code) => !t.has(code));
       const nm = (list: string[]) => (list.length ? list.map((code) => `${name(code, j)}${code}`).join("、") : "無");
-      if (turnRev) {
+      if (turnRev || turnPlusRev) {
         const b = close(BENCH, j), m = c.series.get(BENCH);
         let s40 = 0, n40 = 0; if (m) for (let k = j - TURNV2.regimeMa + 1; k <= j; k++) { const p = m.adj[k - m.start]; if (p > 0) { s40 += p; n40++; } }
         const adjB = m ? m.adj[j - m.start] : NaN, on = n40 === TURNV2.regimeMa && adjB >= s40 / n40;
-        text += `\n本日判斷（剛轉強 TURN+）：0050 ${on ? `在 ${TURNV2.regimeMa} 日線之上，可以買新的` : `跌破 ${TURNV2.regimeMa} 日線，不買新的（持股照停損出場）`}${b ? `（收盤 ${b}）` : ""}。剛轉強訊號再加「近 3 個月營收年增 > 0」才買，每天最多新增 ${TURNREV.perDay} 檔、每檔 ${Math.round(TURN2.weight * 100)}%、最多 ${TURN2.maxN} 檔；持有 ${t.size} 檔。下一個交易日收盤價調整，新增：${nm(adds)}；賣出：${nm(drops)}（跌破買進價 8%，或從買進後最高收盤跌 ${Math.round(TURNV2.trail * 100)}%）。`;
+        text += `\n本日判斷（${turnPlusRev ? "剛轉強實單 TURN+" : "剛轉強 TURN+"}）：0050 ${on ? `在 ${TURNV2.regimeMa} 日線之上，可以買新的` : `跌破 ${TURNV2.regimeMa} 日線，不買新的（持股照停損出場）`}${b ? `（收盤 ${b}）` : ""}。剛轉強訊號再加「近 3 個月營收年增 > 0」才買，每天最多新增 ${TURNREV.perDay} 檔、每檔 ${Math.round(TURN2.weight * 100)}%、最多 ${TURN2.maxN} 檔；持有 ${t.size} 檔。下一個交易日收盤價調整，新增：${nm(adds)}；賣出：${nm(drops)}（跌破買進價 8%，或從買進後最高收盤跌 ${Math.round(TURNV2.trail * 100)}%）。`;
       } else if (turnV2) {
         const b = close(BENCH, j), m = c.series.get(BENCH);
         let s40 = 0, n40 = 0; if (m) for (let k = j - TURNV2.regimeMa + 1; k <= j; k++) { const p = m.adj[k - m.start]; if (p > 0) { s40 += p; n40++; } }
@@ -177,7 +177,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
         text += `\n本日判斷（剛轉強 v2）：0050 ${on ? `在 ${TURNV2.regimeMa} 日線之上，可以買新的` : `跌破 ${TURNV2.regimeMa} 日線，不買新的（持股照停損出場）`}${b ? `（收盤 ${b}）` : ""}。剛轉強訊號每天最多新增 ${TURNV2.perDay} 檔、每檔 ${Math.round(TURN2.weight * 100)}%、最多 ${TURN2.maxN} 檔；持有 ${t.size} 檔。下一個交易日收盤價調整，新增：${nm(adds)}；賣出：${nm(drops)}（跌破買進價 8%，或從買進後最高收盤跌 ${Math.round(TURNV2.trail * 100)}%）。`;
       } else
       text += `\n本日判斷：剛轉強訊號（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超）每天最多新增 2 檔、每檔 ${Math.round(TURN2.weight * 100)}%、最多 ${TURN2.maxN} 檔；持有 ${t.size} 檔。下一個交易日收盤價調整，新增：${nm(adds)}；賣出：${nm(drops)}（跌破買進價 8%，或滿 20 個交易日後跌破 20 日線）。`;
-      if (turnPlus) { const vs = [...vetoAt(c.dates[Math.min(j + 1, c.N - 1)]).values()]; if (vs.length) text += `\nClaude 否決中（不買新的）：${vs.map((x) => `${x.name ?? name(x.code, j)}${x.code}（${x.reason}）`).join("、")}。`; }
+      if (turnPlus || turnPlusRev) { const vs = [...vetoAt(c.dates[Math.min(j + 1, c.N - 1)]).values()]; if (vs.length) text += `\nClaude 否決中（不買新的）：${vs.map((x) => `${x.name ?? name(x.code, j)}${x.code}（${x.reason}）`).join("、")}。`; }
     } else if (real && (decide || stopped.length || keepOut.length)) {
       const stopSet = new Set([...stopped, ...keepOut].map((p) => p.code));
       let t: Map<string, number>;
@@ -309,8 +309,13 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
   }
   const every = wide || lead || turn || cons || mom || !(regime || ai || real || dual || fii || big) ? 1 : ai ? WATCH.aiEvery : real ? REAL.every : dual ? DUAL.every : fii ? FII.every : big ? BIG.every : WATCH.every;
   const nextStock = lastDayTarget ? [...lastDayTarget.values()].reduce((a, b) => a + b, 0) : undefined; // 明天調整完的股票目標比重（其餘是現金）
-  const lastVetoes = (plus || turnPlus) && v.asOf ? [...vetoAt(v.asOf).values()].map((x) => ({ ...x, name: x.name ?? name(x.code, c.N - 1) })) : undefined;
+  const lastVetoes = (plus || turnPlus || turnPlusRev) && v.asOf ? [...vetoAt(v.asOf).values()].map((x) => ({ ...x, name: x.name ?? name(x.code, c.N - 1) })) : undefined;
   if (mom || turn) v = { ...v, stops: { ...stops } };
+  // TURN+（營收版）：營收資料沒載入或最新營收覆蓋太少時，一檔都選不出來——不能默默變成「全部不買」，要在資料裡標出來，App 顯示「營收資料缺漏，暫停買新的」
+  if ((turnRev || turnPlusRev) && v.asOf) {
+    let have = 0, all = 0; for (const code of c.rows[c.N - 1].keys()) { if (!isCommonStock(code)) continue; all++; if (c.rev && revFactors(c.rev, code, c.dates[c.N - 1])) have++; }
+    if (have === 0 || have < all * 0.3) v = { ...v, revMissing: true }; // 覆蓋不到三成＝營收沒載入或最新月份還沒公布齊
+  }
   // 剛轉強系列：最後一個資料日 0050 收盤（未還原）與 40 日線（用還原價的比例換回收盤價刻度），給 App 的剛轉強實單試算判斷大盤強弱
   let bench40: SchedulePlan["bench40"];
   if (turn) {

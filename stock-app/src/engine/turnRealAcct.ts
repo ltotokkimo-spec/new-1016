@@ -5,6 +5,7 @@
 // 本檔只算「要下哪些單」，不碰帳；記帳用 AiEtf 與 engine/aiEtf.ts 同一套。
 import { cashFlow, FEE, positions, TRAIL, valuate, type AiEtf, type EtfTrade } from "./aiEtf";
 import { TURN_REAL } from "./turnReal";
+import type { VirtualEtf } from "./virtualEtf";
 
 export const TURN_ACCT = { budget: 100_000, holdDays: 20 } as const;
 
@@ -95,4 +96,16 @@ export function turnAcctOrders(o: {
     orders.push({ code: b.code, name: b.name, side: "buy", shares, price: px, kind: "new", reason: `補位：今日剛轉強名單（剛轉強＋觀察組沒有新訊號／已滿檔）。每檔約淨值 ${(TURN_REAL.weight * (o.weak ? TURN_REAL.weakFactor : 1) * 100).toFixed(1)}%，停損 ${turnAcctStop(px)}（買進價 −${TURN_REAL.stop * 100}%）` });
   }
   return { orders, skipped };
+}
+
+/** 剛轉強實單的選股規則（使用者 12/6 同意改成 TURN+，附一鍵退回舊規則）：turnrev＝TURN+（剛轉強 v2＋近 3 個月營收年增 > 0＋每天最多新增 2 檔，Claude 否決照樣不買）；plus＝舊規則（剛轉強＋） */
+export type TurnRule = "turnrev" | "plus";
+export const DEFAULT_TURN_RULE: TurnRule = "turnrev";
+export interface TurnAcctSource { data?: VirtualEtf; label: string; halt?: string }
+/** 依規則挑出實單用的雲端資料；TURN+ 的資料還沒產生、或營收資料缺漏時 halt 會有說明，呼叫端要暫停買新的（已持有的照停損出場），不能默默變成全部不買或偷偷退回舊規則 */
+export function turnAcctSource(rule: TurnRule, plus?: VirtualEtf, plusRev?: VirtualEtf): TurnAcctSource {
+  if (rule === "plus") return { data: plus, label: "舊規則（剛轉強＋）" };
+  if (!plusRev) return { label: "TURN+", halt: "TURN+ 的清單還沒下載到（雲端每天收盤後更新），暫停買新的；已持有的照停損出場。可按下面「退回舊規則」。" };
+  if (plusRev.revMissing) return { data: plusRev, label: "TURN+", halt: "營收資料缺漏，暫停買新的（已持有的照停損出場）。" };
+  return { data: plusRev, label: "TURN+" };
 }

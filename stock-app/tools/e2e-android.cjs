@@ -1070,6 +1070,16 @@ function check(ok, name, detail = "") {
     { // 12/4 使用者：「複製兩本實單給週檢視」改成三本（加剛轉強實單），三個實單分頁都要有這顆按鈕
       const rx = await page.$eval('[data-testid="review-export"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
       check(/複製三本實單給週檢視/.test(rx), "剛轉強實單分頁有「複製三本實單給週檢視」按鈕", rx);
+    { // 12/6 使用者：剛轉強實單改選股規則 TURN+（預設），並有一鍵退回舊規則的開關；畫面要寫明規則與風險
+      const rule = await page.$eval('[data-testid="turn-rule"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+      check(/選股規則：TURN\+/.test(rule) && /營收年增/.test(rule) && /每天最多新增 2 檔/.test(rule) && /歷史回測/.test(rule) && /退回舊規則/.test(rule), "剛轉強實單分頁寫明選股規則是 TURN+（營收年增、每天最多新增 2 檔、只有歷史回測的風險）並有「退回舊規則」開關", rule.slice(0, 260));
+      await page.click('[data-testid="turn-rule-switch"]');
+      const rule2 = await page.waitForFunction(() => /舊規則（剛轉強＋）/.test(document.querySelector('[data-testid="turn-rule"]')?.innerText || ""), null, { timeout: 5000 }).then(() => true).catch(() => false);
+      check(rule2, "按「退回舊規則」後選股規則改成舊規則（剛轉強＋）", String(rule2));
+      await page.click('[data-testid="turn-rule-switch"]');
+      const rule3 = await page.waitForFunction(() => /選股規則：TURN\+/.test(document.querySelector('[data-testid="turn-rule"]')?.innerText || ""), null, { timeout: 5000 }).then(() => true).catch(() => false);
+      check(rule3, "再按「改用 TURN+」可以切回 TURN+", String(rule3));
+    }
     }
     await page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.scrollIntoView({ block: "center" }));
     await page.click('[data-testid="dualreal-manual"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.click()));

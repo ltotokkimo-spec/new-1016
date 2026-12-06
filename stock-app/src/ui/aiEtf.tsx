@@ -3,12 +3,12 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
+  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
 import { turnRealPlan, TURN_REAL } from "../engine/turnReal";
-import { holdSince, posSignal, turnAcctOrders, turnAcctStop, turnAcctStopNow, TURN_ACCT, type PosSignal } from "../engine/turnRealAcct";
+import { DEFAULT_TURN_RULE, holdSince, posSignal, turnAcctOrders, turnAcctSource, turnAcctStop, turnAcctStopNow, TURN_ACCT, type PosSignal, type TurnRule } from "../engine/turnRealAcct";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import type { Scored } from "../engine/score";
 import type { VirtualEtf } from "../engine/virtualEtf";
@@ -945,13 +945,16 @@ function PxPill({ code, q, close, tid = "dualreal-pxpill" }: { code: string; q?:
 function TurnAcctScreen() {
   const cashPlanMkt = useStore((s) => s.virtual?.data.cashPlan); // 大盤水位目標（和我的實單同一份，12/3 使用者要實單都有水位表）
   useEffect(() => { if (!getState().virtual) void refreshVirtual().catch(() => {}); }, []);
-  const ta = useStore((s) => s.turnAcct), plusG = useStore((s) => s.turnPlus);
+  const ta = useStore((s) => s.turnAcct), plusG = useStore((s) => s.turnPlus), plusRevG = useStore((s) => s.turnPlusRev);
+  const rule: TurnRule = useStore((s) => s.turnRule) ?? DEFAULT_TURN_RULE, ruleSince = useStore((s) => s.turnRuleSince);
   useStore((s) => s.prices);
   const twReady = useStore((s) => s.tw.status === "ready");
   const etf = ta ?? emptyEtf(TURN_ACCT.budget);
   useEffect(() => { if (!plusG || Date.now() - plusG.fetchedAt > 10 * 60_000) void refreshTurnPlus(); }, []);
+  useEffect(() => { if (!plusRevG || Date.now() - plusRevG.fetchedAt > 10 * 60_000) void refreshTurnPlusRev(); }, []);
   useEffect(() => { if (twReady) void snapshotTurnAcctNav(); }, [twReady]);
-  const d = plusG?.data;
+  const src = turnAcctSource(rule, plusG?.data, plusRevG?.data); // 12/6：實單選股規則 TURN+（可一鍵退回舊規則剛轉強＋）
+  const d = src.data;
   const name = (code: string) => getState().prices[code]?.name ?? d?.last?.[code]?.name ?? code;
   const live = useStore((s) => s.live);
   const asOfDay = getState().tw.asOf ?? "";
@@ -982,15 +985,15 @@ function TurnAcctScreen() {
     return () => { alive = false; };
   }, [posKey]);
   useEffect(() => { if (pos.length) void refreshLive([...pos.map((p) => p.code), "0050"]); }, [posKey]);
-  const newBuys = (d?.pending ?? []).filter((o) => o.side === "buy").map((o) => ({ code: o.code, name: o.name }));
+  const newBuys = src.halt ? [] : (d?.pending ?? []).filter((o) => o.side === "buy").map((o) => ({ code: o.code, name: o.name }));
   const b40 = d?.plan?.bench40;
-  const weak = !!b40 && !b40.above;
+  const weak = rule === "plus" && !!b40 && !b40.above; // TURN+：0050 在 40 日線之下就不買新的（雲端清單已經是空的），不再用「減半」
   // 補位（12/4 使用者要和觀察組一致）：用雲端算好的觀察組候選（剛轉強＋的進場條件與順序：成交金額大的優先、已排除 Claude 否決），
   // 每個產業最多 3 檔（和觀察組一樣，連你已持有的算進去）
   const sectorOf = (code: string) => getState().tw.scored.find((x) => x.code === code)?.sector ?? "其他";
   const secCount = new Map<string, number>();
   for (const p of pos) secCount.set(sectorOf(p.code), (secCount.get(sectorOf(p.code)) ?? 0) + 1);
-  const fillers = (d?.fill ?? []).filter((x) => { const sec = x.sector || sectorOf(x.code); const n = secCount.get(sec) ?? 0; if (n >= 3 || pos.some((p) => p.code === x.code)) return false; secCount.set(sec, n + 1); return true; }).map((x) => ({ code: x.code, name: x.name }));
+  const fillers = (src.halt ? [] : d?.fill ?? []).filter((x) => { const sec = x.sector || sectorOf(x.code); const n = secCount.get(sec) ?? 0; if (n >= 3 || pos.some((p) => p.code === x.code)) return false; secCount.set(sec, n + 1); return true; }).map((x) => ({ code: x.code, name: x.name }));
   const plan = twReady ? turnAcctOrders({ etf, newBuys, fillers, price: orderPx, weak, name }) : { orders: [], skipped: [] };
   const orders: DualOrder[] = plan.orders.map((o) => ({ code: o.code, name: o.name, side: o.side, shares: o.shares, price: o.price, target: 0, now: 0, reason: o.reason }));
   const flags: Record<string, string> = {};
@@ -1007,7 +1010,7 @@ function TurnAcctScreen() {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      await Promise.all([refreshTurnPlus(), refreshLive(liveCodes, [], true)]);
+      await Promise.all([refreshTurnPlus(), refreshTurnPlusRev(), refreshLive(liveCodes, [], true)]);
       setLiveOn(true);
       const got = liveCodes.filter((c) => { const q = getState().live[c]; return q && q.date && q.date >= asOfDay; }).length;
       setStamp(got > 0 ? `已重新整理（${taipeiClock(Date.now())}）：名單用最新的、股數用即時價重算（${got} 檔有即時價）` : `已重新整理（${taipeiClock(Date.now())}）：沒抓到即時價，仍用最近收盤價`);
@@ -1026,7 +1029,16 @@ function TurnAcctScreen() {
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
           買：剛轉強＋明天要買的新訊號（站上 20 日線 0～5%、MACD 5 天內翻正、RSI&lt;70、外資＋投信 5 日買超；Claude 查過新聞、被否決的不買），每檔約淨值 9%、最多 10 檔，零股。
           賣：收盤跌破停損價就賣。停損價＝max（買進價 −8%〔均價 × 0.92〕，買進後最高收盤 ×（1 − 12%）），只升不降：價格創高、停損價自動往上拉（移動停損 12%，12/3 起和各組一樣）。
-          大盤濾網：0050 收盤在 40 日線之下時，每檔只買一半。本金預設 {TURN_ACCT.budget.toLocaleString()} 元，到下面「資金水位」改。資料只存在這支手機。
+          {rule === "turnrev" ? "大盤濾網（TURN+）：0050 收盤在 40 日線之下時不買新的（持股照停損出場）。" : "大盤濾網：0050 收盤在 40 日線之下時，每檔只買一半。"}
+          本金預設 {TURN_ACCT.budget.toLocaleString()} 元，到下面「資金水位」改。資料只存在這支手機。
+        </div>
+        <div class={rule === "turnrev" ? "notice" : "muted"} style={{ fontSize: "12.5px", lineHeight: 1.7 }} data-testid="turn-rule">
+          <b>選股規則：{rule === "turnrev" ? `TURN+（${ruleSince ? prettyW(ruleSince) : "今天"} 起生效）` : `舊規則（剛轉強＋）${ruleSince ? `，${prettyW(ruleSince)} 起` : ""}`}</b>
+          {rule === "turnrev"
+            ? "：剛轉強 v2（0050 收盤在 40 日線之下就不買新的、移動停損 12%、買進價 −8% 停損）＋進場多加「近 3 個月累計營收年增 > 0」（沒營收資料的不買）＋每天最多新增 2 檔；Claude 否決的一樣不買。風險：TURN+ 目前只有歷史回測（2017～2026，7 個起始點高度重疊，組合是看過歷史後挑的），前瞻驗證 12/7 才開始、約 3 月初才有 60 個交易日可檢討，實際績效可能低於回測；建議小部位開始，並記下實際成交和「自組ETF → 剛轉強 營收版」紙上成績的差異。"
+            : "：照「剛轉強＋」下單（0050 在 40 日線之下每檔減半，不含營收條件）。想用 TURN+ 可以按下面改回。"}
+          {src.halt && <div style={{ color: "#b25e00", fontWeight: 700, marginTop: "4px" }} data-testid="turn-rule-halt">⚠ {src.halt}</div>}
+          <div style={{ marginTop: "6px" }}><button class="btn secondary" onClick={() => void setTurnRule(rule === "turnrev" ? "plus" : "turnrev")} data-testid="turn-rule-switch">{rule === "turnrev" ? "↩ 退回舊規則（剛轉強＋）" : "改用 TURN+（營收版）"}</button></div>
         </div>
         {b40 ? <div class={b40.above ? "muted" : "notice"} style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="turnacct-regime">{b40.above ? `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之上，每檔買足 9%。` : `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之下，每檔只買一半（約 4.5%）。`}</div> : null}
       </div>
@@ -2323,7 +2335,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
         {intraday && <div class="date-hint" data-testid="virtual-live">⏱ {intraday.trial ? "開盤前試搓價估算" : "盤中即時估算"}（{intraday.time.slice(0, 5)}），每 30 秒更新；收盤後改用收盤價</div>}
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
           {v.asOf ? <>資料日 {prettyW(v.asOf)} 收盤・</> : <>今天收盤後第一次更新・</>}{isTurnRev
-            ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。這是研究結論的觀察組：買賣規則和「剛轉強 v2」完全一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超；0050 跌破 40 日線不買新的；買進價 −8% 或最高收盤 −12% 取較高者停損），只多兩條：① 近 3 個月累計營收年增率要大於 0（沒有營收資料的不買）；② 每天最多新增 2 檔（v2 是 4 檔）。每檔 9%、最多 10 檔，其餘現金。2017～2026 回測（7 個不同起始點）年化 26～28%、夏普 1.6～1.8、最大回撤約 −20%，勝過原版剛轉強與 0050；但條件是看過歷史才組出來的、起始點彼此高度重疊，前瞻驗證還在進行，實際多半會比回測差，只是觀察，不影響實單。12/6 新增，從 12/7 起算（之前沒有成交）。"
+            ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。這是研究結論的觀察組：買賣規則和「剛轉強 v2」完全一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超；0050 跌破 40 日線不買新的；買進價 −8% 或最高收盤 −12% 取較高者停損），只多兩條：① 近 3 個月累計營收年增率要大於 0（沒有營收資料的不買）；② 每天最多新增 2 檔（v2 是 4 檔）。每檔 9%、最多 10 檔，其餘現金。2017～2026 回測（7 個不同起始點）年化 26～28%、夏普 1.6～1.8、最大回撤約 −20%，勝過原版剛轉強與 0050；但條件是看過歷史才組出來的、起始點彼此高度重疊，前瞻驗證還在進行，實際多半會比回測差，只是觀察，不影響實單。12/6 新增，和其他組一樣 10/23 起算；12/6 以前的買賣是用 TURN+ 規則回填重算的歷史（不是真的成交）。「前瞻驗證」才是從 12/7 起累積。"
             : isTurnV2
             ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。選股訊號和「剛轉強」一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超），改三條：① 大盤濾網：0050 收盤跌破 40 日線時不買新的（持股照停損出場）；② 出場改成移動停損：從買進後最高收盤價跌 12% 才賣（漲多了等於自動停利），買進價 −8% 照樣停損，不再看「滿 20 天跌破 20 日線」；③ 每天最多新增 4 檔（原版 2 檔）。每檔 9%、最多 10 檔、每產業最多 3 檔，其餘現金。11/30 條件搜尋（2025/7～2026/11）：總報酬 +208% 對原版 +73%、0050 +79%，最大回檔 −8% 對原版 −23%，前後兩段都贏；這兩條（濾網＋移動停損）在停損 6～10%、每天 2～4 檔都贏原版，不是剛好調到的數字。但條件是看過資料才挑的、只有 1.4 年、以多頭為主，實際多半會比回測差。和其他組一樣 10/23 起算，11/30 以前是回填。"
             : isTurnPlus

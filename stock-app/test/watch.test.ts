@@ -305,6 +305,42 @@ describe("剛轉強 營收版 TURN+（12/6：剛轉強 v2＋近 3 月營收年�
   });
 });
 
+describe("剛轉強實單 TURN+（12/6：實單用的 turnplusrev 模式＝TURN+＋Claude 否決）", () => {
+  const sd = makeSwingDays(), st = sd[60].date;
+  const mk = (bad: (i: number) => boolean) => {
+    const months: { ym: string; rows: RevEntry[] }[] = [];
+    for (let k = 0; k < 26; k++) months.push({ ym: prevYm("202610", k), rows: companies.map((c, i) => [c.code, bad(i) ? 400 : 1000 + (26 - k) * (40 - i), 500 + i * 20] as RevEntry) });
+    return revTable(months);
+  };
+  it("營收年增 ≤ 0 的股票不買、補位名單也不列；其餘規則和 TURN+ 觀察組一致（沒有否決時成交完全相同）", () => {
+    const bad = (i: number) => i % 3 === 0;
+    const rev = mk(bad);
+    const badCodes = new Set(companies.filter((_, i) => bad(i)).map((c) => c.code));
+    const r = runWatch(sd, companies, { start: st, now: 0, mode: "turnplusrev", rev, vetoes: [] });
+    expect(r.trades.length).toBeGreaterThan(0);
+    expect(r.trades.some((t) => badCodes.has(t.code))).toBe(false);
+    expect((r.fill ?? []).some((x) => badCodes.has(x.code))).toBe(false);
+    expect(r.revMissing).toBeUndefined();
+    expect(r.notes.some((n) => n.text.includes("剛轉強實單 TURN+"))).toBe(true);
+    expect(r.trades).toEqual(runWatch(sd, companies, { start: st, now: 0, mode: "turnrev", rev }).trades);
+  });
+  it("缺營收資料：不能默默變成「全部不買」，資料要標 revMissing（App 顯示暫停買新的），而且一檔都不買", () => {
+    const r = runWatch(sd, companies, { start: st, now: 0, mode: "turnplusrev", vetoes: [] });
+    expect(r.trades.length).toBe(0);
+    expect(r.revMissing).toBe(true);
+    expect(runWatch(sd, companies, { start: st, now: 0, mode: "turnv2" }).trades.length).toBeGreaterThan(0);
+  });
+  it("Claude 否決的照樣不買：被否決的股票不出現在成交與補位名單", () => {
+    const rev = mk(() => false);
+    const base = runWatch(sd, companies, { start: st, now: 0, mode: "turnplusrev", rev, vetoes: [] });
+    const first = base.trades.find((t) => t.side === "buy")!.code;
+    const vetoes = [{ code: first, from: sd[sd.length - 1].date, reason: "測試否決" }]; // sd 是新到舊，最舊的一天起整段都否決
+    const r = runWatch(sd, companies, { start: st, now: 0, mode: "turnplusrev", rev, vetoes });
+    expect(r.trades.some((t) => t.code === first)).toBe(false);
+    expect((r.fill ?? []).some((x) => x.code === first)).toBe(false);
+  });
+});
+
 describe("雙引擎觀察組合（11/14 使用者同意上線：成長組五成＋低波動組五成）", () => {
   // 合成月營收：代號越小年增率越高，全部每月創高
   const months: { ym: string; rows: RevEntry[] }[] = [];

@@ -30,7 +30,7 @@ import { twHistory } from "./data/history";
 import { setAlertWatch, type AlertWatchItem } from "./lib/alerts";
 import { parseRevenue, revenueUrls, type Revenue } from "./data/revenue";
 import { DUAL_REAL } from "./engine/dualReal";
-import { TURN_ACCT, holdSince, turnAcctStop, turnAcctStopNow } from "./engine/turnRealAcct";
+import { TURN_ACCT, DEFAULT_TURN_RULE, holdSince, turnAcctStop, turnAcctStopNow, type TurnRule } from "./engine/turnRealAcct";
 import { applyTrail, editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, trailPeak, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
 
 // Claude 每個交易日收盤後更新的虛擬自組 ETF（存在 GitHub 分支上，App 只讀取顯示）
@@ -56,6 +56,7 @@ export const CONS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/do
 export const ACTIVE_TRACK_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/active-track.json"; // 主動式 ETF 主動加碼追蹤（11/27）
 export const REALKEEP_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/realkeep.json"; // 實單規則＋續抱（11/30）
 export const TURNPLUS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnplus.json"; // 剛轉強＋Claude 否決（11/30）
+export const TURNPLUSREV_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnplusrev.json"; // 剛轉強實單 TURN+（12/6）
 export const TURNREV_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnrev.json"; // 剛轉強 TURN+（12/6）
 export const TURNV2_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnv2.json"; // 剛轉強 v2（11/30）
 export const FII_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/fii.json"; // 外資買超組（11/28）
@@ -139,6 +140,8 @@ export interface State {
   mom?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 強勢股觀察組合（11/27）
   turnV2?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 剛轉強 v2（11/30）
   turnRev?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 剛轉強 TURN+（12/6）
+  turnPlusRev?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 剛轉強實單 TURN+（12/6：TURN+ 規則＋Claude 否決，實單用）
+  turnRule?: TurnRule; turnRuleSince?: string; // 剛轉強實單選股規則（12/6 預設 TURN+，可一鍵退回舊規則；只存手機本機）
   turnPlus?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 剛轉強＋Claude 否決（11/30）
   realKeep?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 實單規則＋續抱（11/30）
   fii?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 外資買超組（11/28）
@@ -266,6 +269,13 @@ async function initInner() {
   if (tv0) set({ turnV2: tv0 });
   const tr0 = await kv.get<State["turnRev"]>("turnRev");
   if (tr0) set({ turnRev: tr0 });
+  const tpr0 = await kv.get<State["turnPlusRev"]>("turnPlusRev");
+  if (tpr0) set({ turnPlusRev: tpr0 });
+  { // 剛轉強實單規則：第一次更新到這版時預設 TURN+、記下生效日；使用者退回舊規則後下次開啟維持他的選擇
+    const tr = await kv.get<{ rule: TurnRule; since: string }>("turnAcctRule");
+    if (tr && (tr.rule === "turnrev" || tr.rule === "plus")) set({ turnRule: tr.rule, turnRuleSince: tr.since });
+    else { const v = { rule: DEFAULT_TURN_RULE, since: taipeiToday() }; await kv.set("turnAcctRule", v); set({ turnRule: v.rule, turnRuleSince: v.since }); }
+  }
   const tp0 = await kv.get<State["turnPlus"]>("turnPlus");
   if (tp0) set({ turnPlus: tp0 });
   const rk0 = await kv.get<State["realKeep"]>("realKeep");
@@ -913,9 +923,12 @@ export async function refreshFii() { await refreshGroup("fii", FII_URL); }
 export async function refreshRealKeep() { await refreshGroup("realKeep", REALKEEP_URL); }
 export async function refreshTurnPlus() { await refreshGroup("turnPlus", TURNPLUS_URL); }
 export async function refreshTurnV2() { await refreshGroup("turnV2", TURNV2_URL); }
+export async function refreshTurnPlusRev() { await refreshGroup("turnPlusRev", TURNPLUSREV_URL); }
+/** 剛轉強實單改選股規則（TURN+ ↔ 舊規則剛轉強＋）：只換清單來源，不動帳 */
+export async function setTurnRule(rule: TurnRule) { const v = { rule, since: taipeiToday() }; set({ turnRule: rule, turnRuleSince: v.since }); await kv.set("turnAcctRule", v); }
 export async function refreshTurnRev() { await refreshGroup("turnRev", TURNREV_URL); }
 export async function refreshBig() { await refreshGroup("big", BIG_URL); }
-async function refreshGroup(key: "fii" | "big" | "realKeep" | "turnPlus" | "turnV2" | "turnRev", url: string) {
+async function refreshGroup(key: "fii" | "big" | "realKeep" | "turnPlus" | "turnV2" | "turnRev" | "turnPlusRev", url: string) {
   try {
     const data = (await fetchData(url)) as VirtualEtf;
     if (data?.version !== 1 || !Array.isArray(data.trades)) throw new Error("格式不對");

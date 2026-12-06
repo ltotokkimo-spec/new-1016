@@ -254,30 +254,54 @@ describe("剛轉強觀察組合（11/04 使用者選 T1-混合）", () => {
 });
 
 
+// 剛轉強會產生訊號的合成資料：每檔股價做週期擺盪（含法人買超），回檔後翻正才會觸發站上 20 日線＋MACD 翻正
+function makeSwingDays(n = 260): BtDay[] {
+  const dates = weekdaysBack("20261023", n);
+  const codes = [...Array.from({ length: 30 }, (_, k) => String(2001 + k)), "0050"];
+  const price = new Map(codes.map((c) => [c, 100]));
+  const out: BtDay[] = [];
+  for (let t = dates.length - 1, step = 0; t >= 0; t--, step++) {
+    const quotes: QRow[] = [], flows: FRow[] = [];
+    for (const [k, c] of codes.entries()) {
+      const p0 = price.get(c)!;
+      const r = c === "0050" ? 0.002 : 0.003 + 0.02 * Math.sin((2 * Math.PI * step) / 30 + k * 0.7);
+      const p = +(p0 * (1 + r)).toFixed(4);
+      price.set(c, p);
+      quotes.push([c, `股${c}`, p, +(p - p0).toFixed(4), 5e8, 1e6]);
+      flows.push([c, 2e5, 1e5, 0]);
+    }
+    out.push({ date: dates[t], quotes, flows, tpexCodes: new Set() });
+  }
+  return out.reverse();
+}
 describe("剛轉強 營收版 TURN+（12/6：剛轉強 v2＋近 3 月營收年增 > 0＋每天最多 2 檔）", () => {
-  const mk = (bad: Set<string>) => {
+  const sd = makeSwingDays(), st = sd[60].date;
+  const mk = (bad: (i: number) => boolean) => {
     const months: { ym: string; rows: RevEntry[] }[] = [];
-    for (let k = 0; k < 26; k++) months.push({ ym: prevYm("202610", k), rows: companies.map((c, i) => [c.code, bad.has(c.code) ? 400 : 1000 + (26 - k) * (40 - i), 500 + i * 20] as RevEntry) });
+    for (let k = 0; k < 26; k++) months.push({ ym: prevYm("202610", k), rows: companies.map((c, i) => [c.code, bad(i) ? 400 : 1000 + (26 - k) * (40 - i), 500 + i * 20] as RevEntry) });
     return revTable(months);
   };
   it("沒有營收資料就一檔都不買新的；說明寫出營收條件", () => {
-    const r0 = runWatch(days, companies, { start: startAt, now: 0, mode: "turnrev" });
+    const r0 = runWatch(sd, companies, { start: st, now: 0, mode: "turnrev" });
     expect(r0.trades.length).toBe(0);
     expect(r0.notes.some((n) => n.text.includes("剛轉強 TURN+"))).toBe(true);
+    expect(runWatch(sd, companies, { start: st, now: 0, mode: "turnv2" }).trades.length).toBeGreaterThan(0); // 對照：同一份資料 v2 會買，所以上面是營收條件擋掉的
   });
-  it("營收年增 ≤ 0 的股票不買；每天最多新增 2 檔；不買 0050；現金不為負；結果穩定", () => {
-    const rev = mk(new Set());
-    const r = runWatch(days, companies, { start: startAt, now: 0, mode: "turnrev", rev });
-    const v2 = runWatch(days, companies, { start: startAt, now: 0, mode: "turnv2" });
+  it("營收年增 ≤ 0 的股票不買；有成交；不買 0050；現金不為負；結果穩定", () => {
+    const bad = (i: number) => i % 3 === 0;
+    const rev = mk(bad);
+    const r = runWatch(sd, companies, { start: st, now: 0, mode: "turnrev", rev });
+    expect(r.trades.length).toBeGreaterThan(0);
+    const badCodes = new Set(companies.filter((_, i) => bad(i)).map((c) => c.code));
+    expect(r.trades.some((t) => badCodes.has(t.code))).toBe(false);
     expect(r.trades.some((t) => t.code === "0050")).toBe(false);
     expect(valuate(r, (c) => r.last[c]?.close).cash).toBeGreaterThanOrEqual(-1);
-    expect(r.trades.length).toBeLessThanOrEqual(v2.trades.length);
-    expect(runWatch(days, companies, { start: startAt, now: 0, mode: "turnrev", rev }).trades).toEqual(r.trades);
-    const first = r.trades.find((t) => t.side === "buy");
-    if (first) {
-      const rb = runWatch(days, companies, { start: startAt, now: 0, mode: "turnrev", rev: mk(new Set([first.code])) });
-      expect(rb.trades.some((t) => t.code === first.code)).toBe(false);
-    }
+    expect(runWatch(sd, companies, { start: st, now: 0, mode: "turnrev", rev }).trades).toEqual(r.trades);
+  });
+  it("每天最多新增 2 檔（v2 是 4 檔）", () => {
+    const rev = mk(() => false);
+    const newPerDay = (v: ReturnType<typeof runWatch>) => { const held = new Set<string>(), m = new Map<string, number>(); for (const t of [...v.trades].sort((a, b) => a.date.localeCompare(b.date))) { if (t.side === "buy" && !held.has(t.code)) m.set(t.date, (m.get(t.date) ?? 0) + 1); if (t.side === "buy") held.add(t.code); else held.delete(t.code); } return Math.max(0, ...m.values()); };
+    expect(newPerDay(runWatch(sd, companies, { start: st, now: 0, mode: "turnrev", rev }))).toBeLessThanOrEqual(2);
   });
 });
 

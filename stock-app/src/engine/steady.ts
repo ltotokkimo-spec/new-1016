@@ -557,7 +557,7 @@ export const STOP_VARIANTS: { key: string; label: string; exit: "fix" | "trail" 
 ];
 export const TURNV2 = { regimeMa: 40, trail: 0.12, perDay: 4 } as const;
 /** 剛轉強 TURN+（12/6 使用者：研究結論 2017–2026 回測夏普 1.6～1.8、年化 26～28%，觀察用；進場多加近 3 月營收年增 > 0、每天最多新增 2 檔，其餘同剛轉強 v2） */
-export const TURNREV = { minYoy: 0, perDay: 2 } as const;
+export const TURNREV = { perDay: 2 } as const;
 /** 剛轉強的兩個實驗開關（12/6 另一個模型的研究：兩項通過事先登記的穩定性檢驗，但只是「值得前瞻觀察」，不是定論）。
  * 預設全部關閉＝現行行為完全不變；要開時改這裡（或 turnPicker 的 o.revPositive／o.perDay2），之後要等前瞻紙上投組累積 ≥60 個交易日檢討才決定。
  * revPositive：進場多加「近 3 個月累計營收年增率 > 0」（營收 11 日起才算已公布）；沒有營收資料或這檔缺資料就不選（與研究一致）。

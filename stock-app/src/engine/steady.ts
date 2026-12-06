@@ -558,10 +558,15 @@ export const STOP_VARIANTS: { key: string; label: string; exit: "fix" | "trail" 
 export const TURNV2 = { regimeMa: 40, trail: 0.12, perDay: 4 } as const;
 /** 剛轉強 TURN+（12/6 使用者：研究結論 2017–2026 回測夏普 1.6～1.8、年化 26～28%，觀察用；進場多加近 3 月營收年增 > 0、每天最多新增 2 檔，其餘同剛轉強 v2） */
 export const TURNREV = { minYoy: 0, perDay: 2 } as const;
+/** 剛轉強的兩個實驗開關（12/6 另一個模型的研究：兩項通過事先登記的穩定性檢驗，但只是「值得前瞻觀察」，不是定論）。
+ * 預設全部關閉＝現行行為完全不變；要開時改這裡（或 turnPicker 的 o.revPositive／o.perDay2），之後要等前瞻紙上投組累積 ≥60 個交易日檢討才決定。
+ * revPositive：進場多加「近 3 個月累計營收年增率 > 0」（營收 11 日起才算已公布）；沒有營收資料或這檔缺資料就不選（與研究一致）。
+ * perDay2：每日新增買進最多 2 檔（v2 原本 4 檔）。 */
+export const TURN_SWITCH = { revPositive: false, perDay2: false };
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
 export type TurnPicker = Picker & { held: () => Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>; fill: (j: number) => { code: string; sector: string }[] };
-export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail" | "fix" | "lock" | "tp"; lockGain?: number; hold?: number; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): TurnPicker {
+export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail" | "fix" | "lock" | "tp"; lockGain?: number; hold?: number; revPositive?: boolean; perDay2?: boolean; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): TurnPicker {
   const ind = new Map<string, Indicators>();
   const get = (code: string) => { let x = ind.get(code); if (!x) { const s = c.series.get(code); if (!s) return undefined; x = indicators(s.adj); ind.set(code, x); } return x; };
   const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>();
@@ -593,6 +598,7 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
           if (!(x.rsi[p] < 70) || !(cl >= x.ma60[p] * 0.98)) continue;
           let f5 = 0; for (let q = 0; q < 5; q++) { const r = f(j - q); f5 += (r?.[1] ?? 0) + (r?.[2] ?? 0); }
           if (!(f5 > 0)) continue;
+          if (o.revPositive ?? TURN_SWITCH.revPositive) { const rf = c.rev ? revFactors(c.rev, code, c.dates[j]) : undefined; if (!(rf && rf.yoy3 > 0)) continue; }
         }
         cands.push({ code, value, sector: c.sector.get(code) ?? "其他" });
       }
@@ -631,7 +637,7 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
       for (const code of held.keys()) { const sec = c.sector.get(code) ?? "其他"; per.set(sec, (per.get(sec) ?? 0) + 1); }
       let added = 0;
       for (const x of cands) {
-        if (held.size >= TURN2.maxN || added >= (o.perDay ?? TURN2.newPerDay)) break;
+        if (held.size >= TURN2.maxN || added >= ((o.perDay2 ?? TURN_SWITCH.perDay2) ? Math.min(2, o.perDay ?? TURN2.newPerDay) : (o.perDay ?? TURN2.newPerDay))) break;
         if ((per.get(x.sector) ?? 0) >= TURN2.perSector) continue;
         const s = c.series.get(x.code)!;
         const nx = px(s, j + 1);

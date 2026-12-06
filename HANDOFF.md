@@ -389,3 +389,6 @@
 - 4 個 `ccr-*` 分支各 1 個金雷達相關 commit，已 cherry-pick 進本分支：LINE 頭像（c613143）、資金水位卡片範本 `water-templates.html`（c0e229a）、選股 AI 流程 `stock-ai/`（8ce0e06）、選股預測模型計畫 `gold-radar-model/README.md`（f3cc771）。原分支最後 commit：ccr-96febe01-gslcyh=821534b、ccr-49037cee-sa6xu4=9676128、ccr-156ddd51-8wksay=7b2157b、ccr-b318eeb9-hgx38m=ff7635e。
 - 工具專案獨立分支：`claude/bold-bell-czdpb1`（USS 測試資料工具 `summary-merge/`，並已合併 `test-log-viewer/`）、`claude/ecstatic-planck-0r4r8o`（MechCAD `cad-tool/`）。舊 `claude/zealous-heisenberg-v007zo` 最後 commit d40537a，已併入 bold-bell。
 - 必留：`claude/conversation-start-guide-ya0q8x`（每日排程觸發回測的 ref）、`main`、`stock-radar-log`。
+
+## 剛轉強實驗開關（12/6，預設關閉）
+另一個對話（私有庫 gold-radar-model）的研究：剛轉強加「近3月營收年增>0」、每日新增 2 檔，歷史回測較好但只是「值得前瞻觀察」（同一段歷史挑出來的組合，非獨立驗證）。App 端只加了開關：`stock-app/src/engine/steady.ts` 的 `TURN_SWITCH = { revPositive: false, perDay2: false }`（或 turnPicker 的 `o.revPositive`／`o.perDay2`），預設關閉、現行實單邏輯不變，測試在 `test/steady.test.ts`。**前瞻紙上投組（自 12/7 起）累積 ≥60 個交易日（約 3/4 之後）才檢討要不要開；在那之前不要改成 true。** 12/6 已用 App 程式與他的 Python 在同一份兩年資料比對：每日候選名單 380/383 天完全相同，規則寫法一致。

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { BtDay } from "../src/engine/backtest";
-import { AI_CODES, aiTargets, buildCtx, formatSteady, inverseVolWeights, runSteady, STEADY, trendFit } from "../src/engine/steady";
+import { AI_CODES, aiTargets, buildCtx, formatSteady, inverseVolWeights, runSteady, STEADY, TURN_SWITCH, trendFit, turnPicker } from "../src/engine/steady";
 import { weekdaysBack } from "../src/lib/dates";
 import type { FRow, QRow } from "../src/data/twLoader";
 
@@ -110,5 +110,51 @@ describe("AI 供應鏈權重", () => {
     const plain = aiTargets(c, j, { weight: "cap", maxWeight: 1 }), tr = aiTargets(c, j, { weight: "cap", trend: true, maxWeight: 1 });
     expect(tr.get("2454") ?? 0).toBeLessThan(plain.get("2454")!);
     expect([...tr.values()].reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
+  });
+});
+
+describe("剛轉強實驗開關（12/6）：預設關閉、不影響現行行為", () => {
+  it("預設兩個開關都是關閉", () => {
+    expect(TURN_SWITCH).toEqual({ revPositive: false, perDay2: false });
+  });
+  // 合成資料：24 檔「上升趨勢＋30 天週期起伏」、相位不同，法人每天買超、成交金額夠大，這樣每天都有幾檔剛轉強的候選
+  const days = (() => {
+    const dates = weekdaysBack("20261016", 260).slice().reverse();
+    const codes = [...Array.from({ length: 24 }, (_, k) => String(3001 + k)), "0050"];
+    const at = (cd: string, k: number, t: number) => +(cd === "0050" ? 100 * (1 + 0.001 * t) : 100 * (1 + 0.002 * t) * (1 + 0.05 * Math.sin((2 * Math.PI * (t + (k % 6) * 5)) / 30))).toFixed(4);
+    return dates.map((d, t) => {
+      const quotes: QRow[] = [], flows: FRow[] = [];
+      codes.forEach((cd, k) => {
+        const p = at(cd, k, t);
+        quotes.push([cd, `股${cd}`, p, t ? +(p - at(cd, k, t - 1)).toFixed(4) : 0, 5e8, 1e6]); flows.push([cd, 5e5, 5e5, 0]);
+      });
+      return { date: d, quotes, flows, tpexCodes: new Set<string>() } as BtDay;
+    }).reverse();
+  })();
+  const c = buildCtx(days, Array.from({ length: 24 }, (_, k) => ({ code: String(3001 + k), name: "", industry: `產業${k % 12}` })));
+  const run = (o: object) => {
+    const pk = turnPicker(c, { strict: false, regime: false, ...o });
+    const ins: string[] = [];
+    let seen = new Set<string>(), maxNew = 0;
+    for (let j = 0; j < c.N; j++) {
+      pk(j);
+      const now = new Set(pk.held().keys());
+      const nw = [...now].filter((k) => !seen.has(k));
+      ins.push(...nw.map((k) => `${c.dates[j]}:${k}`)); maxNew = Math.max(maxNew, nw.length);
+      seen = now;
+    }
+    return { ins, maxNew };
+  };
+  it("不給開關＝明確關閉：每天的進場完全一樣（而且合成資料真的有進場，不是空測試）", () => {
+    const a = run({}), b = run({ revPositive: false, perDay2: false });
+    expect(a.ins.length).toBeGreaterThan(0);
+    expect(b.ins).toEqual(a.ins);
+  });
+  it("營收年增>0 開啟但沒有營收資料：一檔都不選（與研究一致，缺資料就不選）", () => {
+    expect(run({ revPositive: true }).ins.length).toBe(0);
+  });
+  it("每日新增 2 檔：單日新增不超過 2 檔，開關關閉時 perDay 4 可以超過 2", () => {
+    expect(run({ perDay: 4, perDay2: true }).maxNew).toBeLessThanOrEqual(2);
+    expect(run({ perDay: 4 }).maxNew).toBeGreaterThan(2);
   });
 });

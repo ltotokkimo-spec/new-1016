@@ -556,6 +556,8 @@ export const STOP_VARIANTS: { key: string; label: string; exit: "fix" | "trail" 
   { key: "S3_tp10", label: "S3 達標先賣：獲利 ≥10% 且收盤跌破 5 日線就賣（另有 −8% 固定停損）", exit: "tp" },
 ];
 export const TURNV2 = { regimeMa: 40, trail: 0.12, perDay: 4 } as const;
+/** 剛轉強 TURN+（12/6 使用者：研究結論 2017–2026 回測夏普 1.6～1.8、年化 26～28%，觀察用；進場多加近 3 月營收年增 > 0、每天最多新增 2 檔，其餘同剛轉強 v2） */
+export const TURNREV = { minYoy: 0, perDay: 2 } as const;
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
 export type TurnPicker = Picker & { held: () => Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>; fill: (j: number) => { code: string; sector: string }[] };

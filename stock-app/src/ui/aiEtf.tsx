@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshBacktest, refreshTurnV2, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
+  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
@@ -1682,8 +1682,8 @@ function openPos(code: string, codes: string[], e?: any) {
 
 export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => void } = {}) {
   openStock = open;
-  type Mode = "compare" | "virtual" | "regime" | "ai" | "rule" | "realkeep" | "turn" | "turnplus" | "turnv2" | "dual" | "dualplus" | "mom" | "fii" | "big" | "weekly" | "dualReal" | "turnReal" | "real";
-  const [mode, setMode] = useState<Mode>(() => { try { const m = localStorage.getItem("aietfMode"); return m === "real" || m === "dualReal" || m === "turnReal" || m === "rule" || m === "realkeep" || m === "turn" || m === "turnplus" || m === "turnv2" || m === "dual" || m === "dualplus" || m === "mom" || m === "fii" || m === "big" || m === "weekly" || m === "regime" || m === "ai" || m === "compare" ? m : "virtual"; } catch { return "virtual"; } });
+  type Mode = "compare" | "virtual" | "regime" | "ai" | "rule" | "realkeep" | "turn" | "turnplus" | "turnv2" | "turnrev" | "dual" | "dualplus" | "mom" | "fii" | "big" | "weekly" | "dualReal" | "turnReal" | "real";
+  const [mode, setMode] = useState<Mode>(() => { try { const m = localStorage.getItem("aietfMode"); return m === "real" || m === "dualReal" || m === "turnReal" || m === "rule" || m === "realkeep" || m === "turn" || m === "turnplus" || m === "turnv2" || m === "turnrev" || m === "dual" || m === "dualplus" || m === "mom" || m === "fii" || m === "big" || m === "weekly" || m === "regime" || m === "ai" || m === "compare" ? m : "virtual"; } catch { return "virtual"; } });
   const pick = (m: Mode) => { setMode(m); try { localStorage.setItem("aietfMode", m); } catch { /* 不重要 */ } };
   // 11/18 使用者：底部「自組ETF」的紅點看不出在指哪裡。紅點是「我的實單」有持股跌破停損／被評離場，所以在子分頁「我的實單」按鈕上也標紅點與檔數
   useStore((s) => ({ e: s.aiEtf, p: s.prices, l: s.live, a: s.tw.asOf }));
@@ -1701,6 +1701,7 @@ export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => v
         <button aria-pressed={mode === "turn"} onClick={() => pick("turn")} data-testid="mode-turn">剛轉強</button>
         <button aria-pressed={mode === "turnplus"} onClick={() => pick("turnplus")} data-testid="mode-turnplus">剛轉強＋</button>
         <button aria-pressed={mode === "turnv2"} onClick={() => pick("turnv2")} data-testid="mode-turnv2">剛轉強 v2</button>
+        <button aria-pressed={mode === "turnrev"} onClick={() => pick("turnrev")} data-testid="mode-turnrev">剛轉強 營收版</button>
         <button aria-pressed={mode === "dual"} onClick={() => pick("dual")} data-testid="mode-dual">雙引擎</button>
         <button aria-pressed={mode === "dualplus"} onClick={() => pick("dualplus")} data-testid="mode-dualplus">雙引擎＋</button>
         <button aria-pressed={mode === "mom"} onClick={() => pick("mom")} data-testid="mode-mom">強勢股</button>
@@ -1921,7 +1922,7 @@ function UpdateStamp({ asOf, updatedAt, fetchedAt, lagging }: { asOf?: string; u
 
 /** 總評比：Claude 虛擬操作（第一組）和三個規則自動計算的觀察組合放在一起看，也和 0050 比 */
 function CompareView() {
-  const ruleG = useStore((s) => s.rule), keepG = useStore((s) => s.realKeep), turnG = useStore((s) => s.turn), turnPlusG = useStore((s) => s.turnPlus), turnV2G = useStore((s) => s.turnV2), momG = useStore((s) => s.mom), fiiG = useStore((s) => s.fii), bigG = useStore((s) => s.big), dualG = useStore((s) => s.dual), dualPlusG = useStore((s) => s.dualPlus);
+  const ruleG = useStore((s) => s.rule), keepG = useStore((s) => s.realKeep), turnG = useStore((s) => s.turn), turnPlusG = useStore((s) => s.turnPlus), turnV2G = useStore((s) => s.turnV2), turnRevG = useStore((s) => s.turnRev), momG = useStore((s) => s.mom), fiiG = useStore((s) => s.fii), bigG = useStore((s) => s.big), dualG = useStore((s) => s.dual), dualPlusG = useStore((s) => s.dualPlus);
   const myEtf = useStore((s) => s.aiEtf);
   const dualRealEtf = useStore((s) => s.dualReal); // 雙引擎實單（11/15 使用者要加進總評比）
   const turnRealEtf = useStore((s) => s.turnAcct); // 剛轉強實單（12/3 新增，12/3 使用者要在總評比看到）
@@ -1931,8 +1932,8 @@ function CompareView() {
   const turnRealG = useMemo(() => { if (!turnRealEtf) return undefined; const v = valuate(turnRealEtf, etfPrice); return realAsGroup(turnRealEtf, { date: taipeiToday(), nav: Math.round(v.nav), bench: Math.round(v.bench) }); }, [turnRealEtf, myPrices]);
   const virtual = useStore((s) => s.virtual), regime = useStore((s) => s.regime), aiG = useStore((s) => s.ai), steady = useStore((s) => s.steady);
   const [busy, setBusy] = useState(false);
-  const reload = async () => { setBusy(true); await Promise.all([refreshVirtual(), refreshRegime(), refreshAi(), refreshRule(), refreshRealKeep(), refreshTurn(), refreshTurnPlus(), refreshTurnV2(), refreshMom(), refreshFii(), refreshBig(), refreshDual(), refreshDualPlus(), refreshSteady()]); setBusy(false); };
-  useEffect(() => { const old = (x?: { fetchedAt: number }) => !x || Date.now() - x.fetchedAt > 10 * 60_000; if (old(virtual) || old(regime) || old(aiG) || old(ruleG) || old(keepG) || old(turnG) || old(turnPlusG) || old(turnV2G) || old(momG) || old(fiiG) || old(bigG) || old(dualG) || old(dualPlusG) || !steady) reload(); }, []);
+  const reload = async () => { setBusy(true); await Promise.all([refreshVirtual(), refreshRegime(), refreshAi(), refreshRule(), refreshRealKeep(), refreshTurn(), refreshTurnPlus(), refreshTurnV2(), refreshTurnRev(), refreshMom(), refreshFii(), refreshBig(), refreshDual(), refreshDualPlus(), refreshSteady()]); setBusy(false); };
+  useEffect(() => { const old = (x?: { fetchedAt: number }) => !x || Date.now() - x.fetchedAt > 10 * 60_000; if (old(virtual) || old(regime) || old(aiG) || old(ruleG) || old(keepG) || old(turnG) || old(turnPlusG) || old(turnV2G) || old(turnRevG) || old(momG) || old(fiiG) || old(bigG) || old(dualG) || old(dualPlusG) || !steady) reload(); }, []);
   const groups = [
     { key: "virtual", label: "Claude 虛擬操作（第一組，Claude 每天判斷）", short: "Claude 虛擬", v: virtual?.data, bt: undefined as string | undefined },
     { key: "regime", label: "攻守輪動（Claude 自訂規則）", short: "攻守輪動", v: regime?.data, bt: "R1_regime" },
@@ -1942,6 +1943,7 @@ function CompareView() {
     { key: "turn", label: "剛轉強（買進價 −8% 停損＋最高價 −12% 移動停損，12/3 起）", short: "剛轉強", v: turnG?.data, bt: "S1_trail12" },
     { key: "turnplus", label: "剛轉強＋Claude 否決（同規則，Claude 查新聞否決的新股票不買，11/30 新增）", short: "剛轉強＋", v: turnPlusG?.data, bt: undefined as string | undefined },
     { key: "turnv2", label: "剛轉強 v2（40 日線濾網＋移動停損 12%＋每天最多 4 檔，11/30 新增）", short: "剛轉強 v2", v: turnV2G?.data, bt: "T4_turnV2" },
+    { key: "turnrev", label: "剛轉強 營收版 TURN+（剛轉強 v2＋近 3 月營收年增 > 0＋每天最多 2 檔，12/6 新增）", short: "剛轉強 營收版", v: turnRevG?.data },
     { key: "dual", label: "雙引擎（成長組五成＋低波動組五成，11/13 起算）", short: "雙引擎", v: dualG?.data, bt: "D1_dual" },
     { key: "dualplus", label: "雙引擎＋（外資條件＋Claude 新聞否決＋候選限定選股頁買入，12/4 起成長組營收年增 ≥ 20%，11/17 起算）", short: "雙引擎＋", v: dualPlusG?.data, bt: "D4_dualPlus" },
     { key: "mom", label: "強勢股（20 日漲 20%＋創新高＋量增，移動停損 8%，大盤濾網）", short: "強勢股", v: momG?.data, bt: "M7_momRegime40" },
@@ -2236,6 +2238,7 @@ function CashReserve({ v, nav, marketValue, kind, price }: { v: VirtualEtf; nav:
   const nextStock = v.plan?.nextStock;
   const wl = waterLevel(v as unknown as AiEtf, price);
   const policy: Record<string, string> = {
+    turnrev: "和剛轉強 v2 一樣：每檔 9%、最多 10 檔，沒有符合條件（含營收年增 > 0）的就放現金；0050 跌破 40 日線時不買新的，持股賣掉後就變現金。",
     turnv2: "每檔 9%、最多 10 檔，沒有符合條件的就放現金；0050 跌破 40 日線時不買新的，持股賣掉後就變現金，所以大盤轉弱時現金會慢慢變多。",
     turnplus: "和剛轉強一樣：每檔 9%、最多 10 檔，沒有符合條件的就放現金；被 Claude 否決的股票跳過，改買下一檔符合條件的（沒有就放現金）。",
     realkeep: "和實單規則一樣，8 檔等權、留約 4% 現金；續抱中的持股不賣也不減碼，所以換股時新買的只用剩下的現金，買不滿的部分就是現金。",
@@ -2263,14 +2266,14 @@ function CashReserve({ v, nav, marketValue, kind, price }: { v: VirtualEtf; nav:
   );
 }
 
-function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide" | "regime" | "lead" | "ai" | "rule" | "realkeep" | "turn" | "turnplus" | "turnv2" | "dual" | "dualplus" | "cons" | "mom" | "fii" | "big" }) {
+function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide" | "regime" | "lead" | "ai" | "rule" | "realkeep" | "turn" | "turnplus" | "turnv2" | "turnrev" | "dual" | "dualplus" | "cons" | "mom" | "fii" | "big" }) {
   const [vTradesOpen, setVTradesOpen] = useState(() => { try { return localStorage.getItem("vTradesOpen") === "1"; } catch { return false; } }); // 12/4 使用者：所有成交紀錄都能收合展開（預設收合，記住上次的選擇）
-  const isTurnV2 = kind === "turnv2", isTurnPlus = kind === "turnplus", isKeep = kind === "realkeep", isWide = kind === "wide", isRegime = kind === "regime", isLead = kind === "lead", isAi = kind === "ai", isRule = kind === "rule", isTurn = kind === "turn", isCons = kind === "cons", isMom = kind === "mom", isFii = kind === "fii", isBig = kind === "big", isPlus = kind === "dualplus", isDual = kind === "dual";
+  const isTurnRev = kind === "turnrev", isTurnV2 = kind === "turnv2", isTurnPlus = kind === "turnplus", isKeep = kind === "realkeep", isWide = kind === "wide", isRegime = kind === "regime", isLead = kind === "lead", isAi = kind === "ai", isRule = kind === "rule", isTurn = kind === "turn", isCons = kind === "cons", isMom = kind === "mom", isFii = kind === "fii", isBig = kind === "big", isPlus = kind === "dualplus", isDual = kind === "dual";
   const isWatch = kind !== "virtual"; // 三個規則自動計算的觀察組合共用版面
-  const vt = useStore((s) => (isTurnV2 ? s.turnV2 : isTurnPlus ? s.turnPlus : isKeep ? s.realKeep : isFii ? s.fii : isBig ? s.big : isMom ? s.mom : isCons ? s.cons : isPlus ? s.dualPlus : isDual ? s.dual : isTurn ? s.turn : isRule ? s.rule : isAi ? s.ai : isLead ? s.lead : isWide ? s.wide : isRegime ? s.regime : isWatch ? s.watch : s.virtual));
+  const vt = useStore((s) => (isTurnRev ? s.turnRev : isTurnV2 ? s.turnV2 : isTurnPlus ? s.turnPlus : isKeep ? s.realKeep : isFii ? s.fii : isBig ? s.big : isMom ? s.mom : isCons ? s.cons : isPlus ? s.dualPlus : isDual ? s.dual : isTurn ? s.turn : isRule ? s.rule : isAi ? s.ai : isLead ? s.lead : isWide ? s.wide : isRegime ? s.regime : isWatch ? s.watch : s.virtual));
   const live = useStore((s) => s.live);
   const [busy, setBusy] = useState(false);
-  const reload = async () => { setBusy(true); await (isTurnV2 ? refreshTurnV2() : isTurnPlus ? refreshTurnPlus() : isKeep ? refreshRealKeep() : isFii ? refreshFii() : isBig ? refreshBig() : isMom ? refreshMom() : isCons ? refreshCons() : isPlus ? refreshDualPlus() : isDual ? refreshDual() : isTurn ? refreshTurn() : isRule ? refreshRule() : isAi ? refreshAi() : isLead ? refreshLead() : isWide ? refreshWide() : isRegime ? refreshRegime() : isWatch ? refreshWatch() : refreshVirtual()); setBusy(false); };
+  const reload = async () => { setBusy(true); await (isTurnRev ? refreshTurnRev() : isTurnV2 ? refreshTurnV2() : isTurnPlus ? refreshTurnPlus() : isKeep ? refreshRealKeep() : isFii ? refreshFii() : isBig ? refreshBig() : isMom ? refreshMom() : isCons ? refreshCons() : isPlus ? refreshDualPlus() : isDual ? refreshDual() : isTurn ? refreshTurn() : isRule ? refreshRule() : isAi ? refreshAi() : isLead ? refreshLead() : isWide ? refreshWide() : isRegime ? refreshRegime() : isWatch ? refreshWatch() : refreshVirtual()); setBusy(false); };
   useEffect(() => { if (!vt || Date.now() - vt.fetchedAt > 10 * 60_000) reload(); }, []);
   // 即時價：打開時抓一次，交易時段每 30 秒更新
   const codes = vt ? [...positions(vt.data.trades).filter((p) => p.shares > 0).map((p) => p.code), ...vt.data.pending.map((o) => o.code), "0050"] : [];
@@ -2281,7 +2284,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
     const t = setInterval(() => { if (livePolling()) refreshLive(codes); }, LIVE_MS);
     return () => clearInterval(t);
   }, [codeKey]);
-  const who = isTurnV2 ? "剛轉強 v2 觀察組合" : isTurnPlus ? "剛轉強＋觀察組合" : isKeep ? "實單規則＋續抱觀察組合" : isFii ? "外資買超觀察組合" : isBig ? "大型股觀察組合" : isMom ? "強勢股觀察組合" : isCons ? "共識股觀察組合" : isPlus ? "雙引擎＋觀察組合" : isDual ? "雙引擎觀察組合" : isTurn ? "剛轉強觀察組合" : isRule ? "實單規則觀察組合" : isAi ? "AI 供應鏈觀察組合" : isLead ? "權值強化觀察組合" : isRegime ? "攻守輪動觀察組合" : isWide ? "全個股觀察組合" : isWatch ? "N5 觀察組合" : "Claude 的虛擬操作";
+  const who = isTurnRev ? "剛轉強 營收版（TURN+）觀察組合" : isTurnV2 ? "剛轉強 v2 觀察組合" : isTurnPlus ? "剛轉強＋觀察組合" : isKeep ? "實單規則＋續抱觀察組合" : isFii ? "外資買超觀察組合" : isBig ? "大型股觀察組合" : isMom ? "強勢股觀察組合" : isCons ? "共識股觀察組合" : isPlus ? "雙引擎＋觀察組合" : isDual ? "雙引擎觀察組合" : isTurn ? "剛轉強觀察組合" : isRule ? "實單規則觀察組合" : isAi ? "AI 供應鏈觀察組合" : isLead ? "權值強化觀察組合" : isRegime ? "攻守輪動觀察組合" : isWide ? "全個股觀察組合" : isWatch ? "N5 觀察組合" : "Claude 的虛擬操作";
   if (!vt) return <div class="empty">{busy ? `下載${who}紀錄中…` : `還沒有下載到${who}紀錄，請確認網路後再試一次。`}<div><button class="btn secondary" onClick={reload} disabled={busy} style={{ marginTop: "8px" }}>重新下載</button></div></div>;
   const v = vt.data;
   // 即時報價比 Claude 最後一次收盤更新還新，就用即時價（盤中＝現價，收盤後＝當天收盤）
@@ -2298,7 +2301,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
     <div data-testid="virtual-view">
       <div class="card stack" data-testid="virtual-summary">
         <div class="row" style={{ justifyContent: "space-between" }}>
-          <b>{isTurnV2 ? "剛轉強 v2 觀察組合（40 日線濾網＋移動停損）" : isTurnPlus ? "剛轉強＋觀察組合（剛轉強＋Claude 新聞否決）" : isKeep ? "實單規則＋續抱觀察組合（賺錢且在 60 日線上就續抱）" : isFii ? "外資買超觀察組合（外資近 20 日買超前 10 檔）" : isBig ? "大型股觀察組合（成交金額前 50 大＋60 日線濾網）" : isMom ? "強勢股觀察組合（個股＋ETF，移動停損）" : isCons ? "共識股觀察組合（綜合各規則組，不放 0050）" : isPlus ? "雙引擎＋觀察組合（雙引擎＋外資條件＋Claude 新聞否決）" : isDual ? "雙引擎觀察組合（成長組＋低波動組各半，不放 0050）" : isTurn ? "剛轉強觀察組合（規則自動，不放 0050）" : isRule ? "實單規則觀察組合（我的實單的選股規則）" : isAi ? "AI 供應鏈觀察組合（Claude 設計，不放 0050）" : isLead ? "權值強化觀察組合（Claude 設計，不放 0050）" : isRegime ? "攻守輪動觀察組合（Claude 自訂規則）" : isWide ? "全個股觀察組合（不放 0050、不限檔數）" : isWatch ? "N5 觀察組合（0050 五成＋方案 A 五成）" : "Claude 虛擬自組 ETF"}</b>
+          <b>{isTurnRev ? "剛轉強 營收版（TURN+）觀察組合（剛轉強 v2＋營收年增 > 0＋每天最多 2 檔）" : isTurnV2 ? "剛轉強 v2 觀察組合（40 日線濾網＋移動停損）" : isTurnPlus ? "剛轉強＋觀察組合（剛轉強＋Claude 新聞否決）" : isKeep ? "實單規則＋續抱觀察組合（賺錢且在 60 日線上就續抱）" : isFii ? "外資買超觀察組合（外資近 20 日買超前 10 檔）" : isBig ? "大型股觀察組合（成交金額前 50 大＋60 日線濾網）" : isMom ? "強勢股觀察組合（個股＋ETF，移動停損）" : isCons ? "共識股觀察組合（綜合各規則組，不放 0050）" : isPlus ? "雙引擎＋觀察組合（雙引擎＋外資條件＋Claude 新聞否決）" : isDual ? "雙引擎觀察組合（成長組＋低波動組各半，不放 0050）" : isTurn ? "剛轉強觀察組合（規則自動，不放 0050）" : isRule ? "實單規則觀察組合（我的實單的選股規則）" : isAi ? "AI 供應鏈觀察組合（Claude 設計，不放 0050）" : isLead ? "權值強化觀察組合（Claude 設計，不放 0050）" : isRegime ? "攻守輪動觀察組合（Claude 自訂規則）" : isWide ? "全個股觀察組合（不放 0050、不限檔數）" : isWatch ? "N5 觀察組合（0050 五成＋方案 A 五成）" : "Claude 虛擬自組 ETF"}</b>
           <span class="muted" style={{ fontSize: "12px" }}>虛擬資金 {fmtMoney(v.budget)}・{pretty(v.start)} 開始</span>
         </div>
         <UpdateStamp asOf={v.asOf || undefined} updatedAt={v.updatedAt} fetchedAt={vt?.fetchedAt} />
@@ -2319,7 +2322,9 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
         <SchedulePlanView v={v} isClaude={!isWatch} />
         {intraday && <div class="date-hint" data-testid="virtual-live">⏱ {intraday.trial ? "開盤前試搓價估算" : "盤中即時估算"}（{intraday.time.slice(0, 5)}），每 30 秒更新；收盤後改用收盤價</div>}
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
-          {v.asOf ? <>資料日 {prettyW(v.asOf)} 收盤・</> : <>今天收盤後第一次更新・</>}{isTurnV2
+          {v.asOf ? <>資料日 {prettyW(v.asOf)} 收盤・</> : <>今天收盤後第一次更新・</>}{isTurnRev
+            ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。這是研究結論的觀察組：買賣規則和「剛轉強 v2」完全一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超；0050 跌破 40 日線不買新的；買進價 −8% 或最高收盤 −12% 取較高者停損），只多兩條：① 近 3 個月累計營收年增率要大於 0（沒有營收資料的不買）；② 每天最多新增 2 檔（v2 是 4 檔）。每檔 9%、最多 10 檔，其餘現金。2017～2026 回測（7 個不同起始點）年化 26～28%、夏普 1.6～1.8、最大回撤約 −20%，勝過原版剛轉強與 0050；但條件是看過歷史才組出來的、起始點彼此高度重疊，前瞻驗證還在進行，實際多半會比回測差，只是觀察，不影響實單。12/6 新增，從 12/7 起算（之前沒有成交）。"
+            : isTurnV2
             ? "由規則自動計算（不需要 Claude），每個交易日收盤後更新（約 17:00）。選股訊號和「剛轉強」一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超），改三條：① 大盤濾網：0050 收盤跌破 40 日線時不買新的（持股照停損出場）；② 出場改成移動停損：從買進後最高收盤價跌 12% 才賣（漲多了等於自動停利），買進價 −8% 照樣停損，不再看「滿 20 天跌破 20 日線」；③ 每天最多新增 4 檔（原版 2 檔）。每檔 9%、最多 10 檔、每產業最多 3 檔，其餘現金。11/30 條件搜尋（2025/7～2026/11）：總報酬 +208% 對原版 +73%、0050 +79%，最大回檔 −8% 對原版 −23%，前後兩段都贏；這兩條（濾網＋移動停損）在停損 6～10%、每天 2～4 檔都贏原版，不是剛好調到的數字。但條件是看過資料才挑的、只有 1.4 年、以多頭為主，實際多半會比回測差。和其他組一樣 10/23 起算，11/30 以前是回填。"
             : isTurnPlus
             ? "由規則自動計算，加上 Claude 每天查新聞。買賣規則和「剛轉強」完全一樣（站上 20 日線 0～5%、MACD 5 天內翻正、RSI<70、外資＋投信 5 日買超；停損：買進價 −8% 與最高收盤 −12% 取較高者（移動停損，12/3 起）；每天最多新增 2 檔、每檔 9%、最多 10 檔），只多一條：Claude 每個交易日 16:40 查明天要買的新股票的新聞、法人與重大訊息，有明確重大利空（處置股、大幅增資稀釋、公告重大虧損、違約停工等，寫得出日期與來源）就否決、不買；已持有的照原規則出場，Claude 不能叫它提早賣或延後停損。用來看「Claude 看新聞」對剛轉強有沒有幫助。11/30 新增，10/23～11/30 還沒有否決，和剛轉強一模一樣，之後才會開始不同。"
@@ -2370,7 +2375,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
       {!isWatch && <CashGauge fx={{ etf: v as unknown as AiEtf, price: px, tid: "virtual" }} plan={v.cashPlan} nav={val.nav} marketValue={val.marketValue} pendingNet={v.pending.reduce((t, o) => t + (o.side === "buy" ? 1 : -1) * o.shares * (o.limit ?? px(o.code) ?? 0), 0)} />}
       {isTurn && <TurnFullHint v={v} />}
       {isTurn && <TurnRealCalc v={v} />}
-      {(isTurn || isTurnPlus || isTurnV2) && <TurnRules current={kind} />}
+      {(isTurn || isTurnPlus || isTurnV2 || isTurnRev) && <TurnRules current={kind} />}
       {isWatch && <CashReserve v={v} nav={val.nav} marketValue={val.marketValue} kind={kind} price={px} />}
       <DailyCompare v={v} liveNav={intraday ? val.nav : undefined} liveBench={intraday ? val.bench : undefined} />
       <PnlCard etf={v} nav={val.nav} bench={val.bench} tid="pnl" />
@@ -2413,9 +2418,9 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
                     {(() => {
                       // 12/3 使用者：剛轉強的個股要標停損價，各組都是移動停損 12%：停損價＝max（買進價 −8%，買進後最高收盤 −12%）。
                       // 雲端資料有逐檔的停損價（v.stops）就用它；舊資料還沒更新時退回「買進價 −8%」
-                      const st = v.stops?.[p.code] ?? (isTurn || isTurnPlus || isTurnV2 ? Math.round(p.avgCost * (1 - TURN_REAL.stop) * 100) / 100 : undefined);
+                      const st = v.stops?.[p.code] ?? (isTurn || isTurnPlus || isTurnV2 || isTurnRev ? Math.round(p.avgCost * (1 - TURN_REAL.stop) * 100) / 100 : undefined);
                       if (!st) return null;
-                      const note = isTurn || isTurnPlus || isTurnV2 ? "移動停損：max（買進價 −8%，最高收盤 −12%），收盤跌破隔天賣" : v.trailed?.[p.code] && Math.abs(trailStopPx(v.trailed[p.code]) - st) < 0.006 ? `移動停損：最高收盤 ${fmtPrice(v.trailed[p.code])} −${TRAIL * 100}%，收盤跌破隔天賣` : "收盤跌破隔天賣";
+                      const note = isTurn || isTurnPlus || isTurnV2 || isTurnRev ? "移動停損：max（買進價 −8%，最高收盤 −12%），收盤跌破隔天賣" : v.trailed?.[p.code] && Math.abs(trailStopPx(v.trailed[p.code]) - st) < 0.006 ? `移動停損：最高收盤 ${fmtPrice(v.trailed[p.code])} −${TRAIL * 100}%，收盤跌破隔天賣` : "收盤跌破隔天賣";
                       return <div class="sub num" style={{ whiteSpace: "normal" }} data-testid="virtual-pos-stop">停損 <b>{fmtPrice(st)}</b>{c ? <>（現價距停損 {fmtPct(c / st - 1)}）</> : null}{note && <span class="muted">・{note}</span>}</div>;
                     })()}
                   </div>

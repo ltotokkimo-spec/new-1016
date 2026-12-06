@@ -56,6 +56,7 @@ export const CONS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/do
 export const ACTIVE_TRACK_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/active-track.json"; // 主動式 ETF 主動加碼追蹤（11/27）
 export const REALKEEP_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/realkeep.json"; // 實單規則＋續抱（11/30）
 export const TURNPLUS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnplus.json"; // 剛轉強＋Claude 否決（11/30）
+export const TURNREV_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnrev.json"; // 剛轉強 TURN+（12/6）
 export const TURNV2_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/turnv2.json"; // 剛轉強 v2（11/30）
 export const FII_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/fii.json"; // 外資買超組（11/28）
 export const BIG_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/big.json"; // 大型股組（11/28）
@@ -137,6 +138,7 @@ export interface State {
   cons?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 共識股觀察組合（11/27）
   mom?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 強勢股觀察組合（11/27）
   turnV2?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 剛轉強 v2（11/30）
+  turnRev?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 剛轉強 TURN+（12/6）
   turnPlus?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 剛轉強＋Claude 否決（11/30）
   realKeep?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 實單規則＋續抱（11/30）
   fii?: { data: VirtualEtf; fetchedAt: number; error?: string }; // 外資買超組（11/28）
@@ -262,6 +264,8 @@ async function initInner() {
   if (mom0) set({ mom: mom0 });
   const tv0 = await kv.get<State["turnV2"]>("turnV2");
   if (tv0) set({ turnV2: tv0 });
+  const tr0 = await kv.get<State["turnRev"]>("turnRev");
+  if (tr0) set({ turnRev: tr0 });
   const tp0 = await kv.get<State["turnPlus"]>("turnPlus");
   if (tp0) set({ turnPlus: tp0 });
   const rk0 = await kv.get<State["realKeep"]>("realKeep");
@@ -909,8 +913,9 @@ export async function refreshFii() { await refreshGroup("fii", FII_URL); }
 export async function refreshRealKeep() { await refreshGroup("realKeep", REALKEEP_URL); }
 export async function refreshTurnPlus() { await refreshGroup("turnPlus", TURNPLUS_URL); }
 export async function refreshTurnV2() { await refreshGroup("turnV2", TURNV2_URL); }
+export async function refreshTurnRev() { await refreshGroup("turnRev", TURNREV_URL); }
 export async function refreshBig() { await refreshGroup("big", BIG_URL); }
-async function refreshGroup(key: "fii" | "big" | "realKeep" | "turnPlus" | "turnV2", url: string) {
+async function refreshGroup(key: "fii" | "big" | "realKeep" | "turnPlus" | "turnV2" | "turnRev", url: string) {
   try {
     const data = (await fetchData(url)) as VirtualEtf;
     if (data?.version !== 1 || !Array.isArray(data.trades)) throw new Error("格式不對");

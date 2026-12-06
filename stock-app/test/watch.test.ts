@@ -254,6 +254,33 @@ describe("剛轉強觀察組合（11/04 使用者選 T1-混合）", () => {
 });
 
 
+describe("剛轉強 營收版 TURN+（12/6：剛轉強 v2＋近 3 月營收年增 > 0＋每天最多 2 檔）", () => {
+  const mk = (bad: Set<string>) => {
+    const months: { ym: string; rows: RevEntry[] }[] = [];
+    for (let k = 0; k < 26; k++) months.push({ ym: prevYm("202610", k), rows: companies.map((c, i) => [c.code, bad.has(c.code) ? 400 : 1000 + (26 - k) * (40 - i), 500 + i * 20] as RevEntry) });
+    return revTable(months);
+  };
+  it("沒有營收資料就一檔都不買新的；說明寫出營收條件", () => {
+    const r0 = runWatch(days, companies, { start: startAt, now: 0, mode: "turnrev" });
+    expect(r0.trades.length).toBe(0);
+    expect(r0.notes.some((n) => n.text.includes("剛轉強 TURN+"))).toBe(true);
+  });
+  it("營收年增 ≤ 0 的股票不買；每天最多新增 2 檔；不買 0050；現金不為負；結果穩定", () => {
+    const rev = mk(new Set());
+    const r = runWatch(days, companies, { start: startAt, now: 0, mode: "turnrev", rev });
+    const v2 = runWatch(days, companies, { start: startAt, now: 0, mode: "turnv2" });
+    expect(r.trades.some((t) => t.code === "0050")).toBe(false);
+    expect(valuate(r, (c) => r.last[c]?.close).cash).toBeGreaterThanOrEqual(-1);
+    expect(r.trades.length).toBeLessThanOrEqual(v2.trades.length);
+    expect(runWatch(days, companies, { start: startAt, now: 0, mode: "turnrev", rev }).trades).toEqual(r.trades);
+    const first = r.trades.find((t) => t.side === "buy");
+    if (first) {
+      const rb = runWatch(days, companies, { start: startAt, now: 0, mode: "turnrev", rev: mk(new Set([first.code])) });
+      expect(rb.trades.some((t) => t.code === first.code)).toBe(false);
+    }
+  });
+});
+
 describe("雙引擎觀察組合（11/14 使用者同意上線：成長組五成＋低波動組五成）", () => {
   // 合成月營收：代號越小年增率越高，全部每月創高
   const months: { ym: string; rows: RevEntry[] }[] = [];

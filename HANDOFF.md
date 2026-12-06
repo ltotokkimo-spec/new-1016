@@ -392,3 +392,5 @@
 
 ## 剛轉強實驗開關（12/6，預設關閉）
 另一個對話（私有庫 gold-radar-model）的研究：剛轉強加「近3月營收年增>0」、每日新增 2 檔，歷史回測較好但只是「值得前瞻觀察」（同一段歷史挑出來的組合，非獨立驗證）。App 端只加了開關：`stock-app/src/engine/steady.ts` 的 `TURN_SWITCH = { revPositive: false, perDay2: false }`（或 turnPicker 的 `o.revPositive`／`o.perDay2`），預設關閉、現行實單邏輯不變，測試在 `test/steady.test.ts`。**前瞻紙上投組（自 12/7 起）累積 ≥60 個交易日（約 3/4 之後）才檢討要不要開；在那之前不要改成 true。** 12/6 已用 App 程式與他的 Python 在同一份兩年資料比對：每日候選名單 380/383 天完全相同，規則寫法一致。
+
+12/6 已合併「剛轉強 營收版」觀察組（分支 claude/turn-rev-group，來自另一個對話的研究）：自組ETF 多一組，雲端輸出 turnrev.json（`watch.ts` mode `turnrev`＝turnPicker＋revPositive＋每天最多 2 檔）。純觀察；實單開關 TURN_SWITCH 仍關閉，前瞻 ≥60 交易日（約 3 月初）才檢討。待確認：12/7 16:40 之後雲端回測有產生並上傳 turnrev.json、App 出現該組。

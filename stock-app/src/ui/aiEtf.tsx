@@ -654,12 +654,12 @@ export function modelAnalysisText(codes: string[], name: (c: string) => string, 
   const d = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
   return `【模型分析】${d} 名單：${codes.map((c) => `${name(c)}(${c})`).join("、")}`;
 }
-function ModelAnalysisButton({ codes, name }: { codes: string[]; name: (c: string) => string }) {
+function ModelAnalysisButton({ codes, name, tid = "model-analysis" }: { codes: string[]; name: (c: string) => string; tid?: string }) {
   const [msg, setMsg] = useState("");
   const text = modelAnalysisText(codes, name);
   return (
     <div class="stack" style={{ gap: "4px" }} data-testid="model-analysis-box">
-      <a class="btn secondary block" href={MODEL_ANALYSIS_URL} target="_blank" rel="noreferrer" data-testid="model-analysis"
+      <a class="btn secondary block" href={MODEL_ANALYSIS_URL} target="_blank" rel="noreferrer" data-testid={tid}
         onClick={() => copyText(text, (ok) => setMsg(ok ? "已複製名單，貼到研究對話送出即可" : "複製失敗，請長按下面的文字手動複製"))}>🧠 模型分析（複製名單並開研究對話）</a>
       {msg && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="model-analysis-msg">{msg}</div>}
       <div class="muted num" style={{ fontSize: "11.5px", overflowWrap: "anywhere" }}>{text}</div>
@@ -1385,6 +1385,7 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dua
       <div style={{ fontSize: "13.5px" }}>共 {rows.length} 筆：賣出 {sells} 筆、買進 {buys} 筆（先賣後買）。右邊兩格是「股數」和「股價」，用最近收盤價估算，可改成實際成交的股數與價格；沒成交的取消勾選。</div>
       <button class="btn secondary block" onClick={() => fillLive(rows.map((_, i) => i))} data-testid="dualreal-px-all">↻ 全部帶入現價</button>
       {pxMsg && <div class="muted" style={{ fontSize: "12px" }} data-testid="dualreal-px-msg">{pxMsg}</div>}
+      {orders.length > 0 && <ModelAnalysisButton codes={[...new Set(orders.map((o) => o.code))]} name={(c) => orders.find((o) => o.code === c)?.name ?? c} tid={acct === "turn" ? "model-analysis-turn" : "model-analysis-dual"} />}
       {rows.map((r, i) => (
         <div class="row" style={{ gap: "6px", alignItems: "center", borderBottom: "1px solid var(--line)", paddingBottom: "6px" }} data-testid="dualreal-order">
           <input type="checkbox" checked={r.keep} disabled={isDone(r)} onChange={(e) => upd(i, { keep: (e.target as HTMLInputElement).checked })} aria-label={`記錄 ${r.name}`} />
@@ -2864,6 +2865,7 @@ function RealEtfScreen() {
             : plan && parsed && <><DateHint asOf={etf.planAsOf} latest={st.asOf} what="付費版" /><AiReportView r={{ ...plan, text: planReadable(parsed, nameOf) }} /></>}
         </>
       )}
+      {showFill && agreed && agreed.go.length > 0 && <div style={{ marginTop: "10px" }}><ModelAnalysisButton codes={[...new Set(agreed.go.map((x) => x.code))]} name={(c) => getState().prices[c]?.name ?? c} tid="model-analysis-real" /></div>}
       {showFill && (
         <div style={{ marginTop: "10px" }}><PlanFill key={fillKey} items={agreed!.go} planKey={fillKey!} cash={Math.max(0, v.cash - Math.max(0, etf.cashReserve ?? 0))} stops={fillParsed!.stops} source={fillSrc === "pro" ? "Claude Pro" : "Claude API"} asOf={fillSrc === "pro" ? etf.proAsOf : etf.planAsOf} at={fillSrc === "pro" ? etf.proAt : etf.planAt} /></div>
       )}

@@ -8,3 +8,17 @@ describe("模型分析按鈕文字（12/8）", () => {
     expect(t).toBe("【模型分析】2026-12-08 名單：台積電(2330)、達發(6526)");
   });
 });
+
+import { sizingHint } from "../src/ui/aiEtf";
+describe("建議部位顯示（12/8）", () => {
+  const sz = { asOf: "20261207", weights: { "9933": 0.113 } };
+  it("依總資金與股價換算股數", () => {
+    expect(sizingHint(sz, "9933", 1_000_000, 100, "20261208")).toEqual({ pct: 0.113, shares: 1130 });
+  });
+  it("不在表中、沒價格、資料太舊都不顯示", () => {
+    expect(sizingHint(sz, "2330", 1_000_000, 100, "20261208")).toBeUndefined();
+    expect(sizingHint(sz, "9933", 1_000_000, undefined, "20261208")).toBeUndefined();
+    expect(sizingHint(sz, "9933", 1_000_000, 100, "20261215")).toBeUndefined();
+    expect(sizingHint(undefined, "9933", 1_000_000, 100)).toBeUndefined();
+  });
+});

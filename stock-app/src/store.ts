@@ -35,6 +35,9 @@ import { applyTrail, editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidi
 
 // Claude 每個交易日收盤後更新的虛擬自組 ETF（存在 GitHub 分支上，App 只讀取顯示）
 export const WEEKLY_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/WEEKLY.md"; // 週報（11/28：每週六檢視）
+/** 12/8：研究對話每晚算好的「依波動調整的建議部位」（只顯示參考，不影響下單股數）；放在研究對話的公開庫 */
+export const SIZING_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/sizing.json";
+export interface SizingData { version: number; asOf: string; poolMedianVol: number; weights: Record<string, number> }
 export const VIRTUAL_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/v-2wy3g7efad1c.json";
 // N5 觀察組合（0050 五成＋方案 A 五成）：每天回測工作流程跑完後發布，同樣的格式
 export const WATCH_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/n5.json";
@@ -129,6 +132,7 @@ export interface State {
   spend: { at: number; usd: number; kind: string }[]; // 這支手機呼叫 Claude 的實際花費紀錄
   backtest?: { data: BacktestResult; fetchedAt: number };
   virtual?: { data: VirtualEtf; fetchedAt: number; error?: string };
+  sizing?: { data: SizingData; fetchedAt: number };
   watch?: { data: VirtualEtf; fetchedAt: number; error?: string };
   wide?: { data: VirtualEtf; fetchedAt: number; error?: string };
   regime?: { data: VirtualEtf; fetchedAt: number; error?: string };
@@ -797,6 +801,16 @@ export async function refreshUsLive(symbols: string[]) {
     set({ live: { ...state.live, ...got }, liveAt: Date.now() });
   } catch { /* 抓不到就顯示最近收盤 */ }
   finally { liveBusy.us = false; }
+}
+
+/** 下載建議部位表；失敗就沿用上次的（沒有就不顯示） */
+export async function refreshSizing() {
+  if (state.sizing && Date.now() - state.sizing.fetchedAt < 10 * 60_000) return;
+  try {
+    const data = (await fetchData(SIZING_URL)) as SizingData;
+    if (data?.version !== 1 || !data.weights || typeof data.weights !== "object") throw new Error("格式不對");
+    set({ sizing: { data, fetchedAt: Date.now() } });
+  } catch { /* 沒下載到就不顯示建議部位 */ }
 }
 
 /** 下載 Claude 的虛擬自組 ETF；失敗就沿用上次下載的 */

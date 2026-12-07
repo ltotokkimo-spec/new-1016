@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
+  LIVE_MS, refreshSizing, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
@@ -669,7 +669,17 @@ function ModelAnalysisButton({ codes, name, tid = "model-analysis" }: { codes: s
 
 /** 多份 Claude App 回覆的比對表（11/12 使用者：問了 2 次看不出結論）：每檔一列、每份回覆一欄，最後一欄是結論 */
 interface ReplyInfo { label: string; at: number; p: ReturnType<typeof parsePlan> }
-function ConsensusCard({ replies, agreed, held }: { replies: ReplyInfo[]; agreed: ReturnType<typeof agreePlans>; held: Set<string> }) {
+/** 12/8：依波動調整的建議部位（研究對話回測通過：每檔比重 = 9% × 池中位數波動 ÷ 該股 20 日波動，限制 5%～13%）。只是參考，資料超過 5 天沒更新就不顯示 */
+export function sizingHint(sz: { asOf: string; weights: Record<string, number> } | undefined, code: string, nav: number, price: number | undefined, today = taipeiToday()): { pct: number; shares: number } | undefined {
+  const w = sz?.weights?.[code];
+  if (!sz || w === undefined || !(w > 0) || !(nav > 0) || !(price && price > 0)) return undefined;
+  const age = (Date.parse(`${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`) - Date.parse(`${sz.asOf.slice(0, 4)}-${sz.asOf.slice(4, 6)}-${sz.asOf.slice(6, 8)}`)) / 86_400_000;
+  if (!(age <= 5)) return undefined;
+  return { pct: w, shares: Math.floor((nav * w) / price) };
+}
+function ConsensusCard({ replies, agreed, held, nav }: { replies: ReplyInfo[]; agreed: ReturnType<typeof agreePlans>; held: Set<string>; nav: number }) {
+  const sizing = useStore((s) => s.sizing?.data);
+  useEffect(() => { void refreshSizing(); }, []);
   const name = (c: string) => getState().prices[c]?.name ?? c;
   const key = (x: { side: string; code: string }) => `${x.side}:${x.code}`;
   const verdict = new Map<string, "go" | "once" | "low">();
@@ -732,6 +742,7 @@ function ConsensusCard({ replies, agreed, held }: { replies: ReplyInfo[]; agreed
               <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px dashed var(--line)", lineHeight: 1.5 }} data-testid="consensus-result">
                 <b class={x.ok ? "up" : ""} style={{ fontSize: "14.5px" }}>{x.head}</b>
                 <div class="muted" style={{ fontSize: "12px" }}>{x.why}</div>
+                {r.side === "buy" && (() => { const h = sizingHint(sizing, r.code, nav, etfPrice(r.code)); return h ? <div class="num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="consensus-sizing">建議部位 <b>{(h.pct * 100).toFixed(1)}%</b>（約 {h.shares.toLocaleString()} 股）<span class="muted">・依波動調整，只供參考</span></div> : null; })()}
               </div>
             ); })()}
           </div>
@@ -2748,7 +2759,7 @@ function RealEtfScreen() {
   return (
     <div>
       <ProResume />
-      {fillSrc === "pro" && agreed && sameReplies.length > 0 && <ConsensusCard replies={sameReplies} agreed={agreed} held={new Set(pos.map((p) => p.code))} />}
+      {fillSrc === "pro" && agreed && sameReplies.length > 0 && <ConsensusCard replies={sameReplies} agreed={agreed} held={new Set(pos.map((p) => p.code))} nav={v.nav} />}
       <OrderList rows={orderRows} holds={holdRows} cash={v.cash} asOf={st.asOf} planAsOf={fillSrc === "pro" ? etf.proAsOf : etf.planAsOf} hasPlan={showFill} wait={pendingPlan && agreed ? { n: agreed.n, once: agreed.once.map((x) => ({ name: nameOf(x.code), code: x.code, side: x.side, count: x.count })), low: agreed.low.map((x) => ({ name: nameOf(x.code), code: x.code, side: x.side })) } : undefined} canAsk={!busy && !!st.apiKey && st.twReady} busy={busy} onAsk={ask} />
       <AlertCard alerts={alerts} onAsk={ask} canAsk={!busy && !!st.apiKey && st.twReady} asOf={st.asOf} />
       <div class="card stack" data-testid="etf-summary">

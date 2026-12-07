@@ -994,7 +994,9 @@ function TurnAcctScreen() {
   const secCount = new Map<string, number>();
   for (const p of pos) secCount.set(sectorOf(p.code), (secCount.get(sectorOf(p.code)) ?? 0) + 1);
   const fillers = (src.halt ? [] : d?.fill ?? []).filter((x) => { const sec = x.sector || sectorOf(x.code); const n = secCount.get(sec) ?? 0; if (n >= 3 || pos.some((p) => p.code === x.code)) return false; secCount.set(sec, n + 1); return true; }).map((x) => ({ code: x.code, name: x.name }));
-  const plan = twReady ? turnAcctOrders({ etf, newBuys, fillers, price: orderPx, weak, name }) : { orders: [], skipped: [] };
+  // 12/7：已持有的用「今天盤中現價」判斷停損（不必按 🔄）；新買的仍照收盤價／按 🔄 後的現價
+  const heldSet = new Set(pos.map((p) => p.code));
+  const plan = twReady ? turnAcctOrders({ etf, newBuys, fillers, price: (c) => (heldSet.has(c) ? nowPx(c) : orderPx(c)), weak, name }) : { orders: [], skipped: [] };
   const orders: DualOrder[] = plan.orders.map((o) => ({ code: o.code, name: o.name, side: o.side, shares: o.shares, price: o.price, target: 0, now: 0, reason: o.reason }));
   const flags: Record<string, string> = {};
   for (const o of orders) {
@@ -1073,7 +1075,7 @@ function TurnAcctScreen() {
               <div class="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap", gap: "8px", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }} data-testid="turnacct-pos-item">
                 <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} tid="turnacct-pxpill" /><br />
                   <span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・佔 {(w * 100).toFixed(1)}%</span><br />
-                  <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}<span class="muted">{trailing ? `・移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%` : "・買進價 −8%"}{day ? `・${day}` : ""}</span></span></span>
+                  <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}{px && px <= stop ? <b style={{ color: "#d32f2f", marginLeft: "6px" }} data-testid="turnacct-broke">已跌破停損</b> : null}<span class="muted">{trailing ? `・移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%` : "・買進價 −8%"}{day ? `・${day}` : ""}</span></span></span>
                 <span class={`num ${cls(r)}`} style={{ textAlign: "right", whiteSpace: "nowrap", flex: "none" }}>{Number.isFinite(r) ? <>報酬 {fmtPct(r, 1)}</> : "—"}<br /><span style={{ fontSize: "12px" }}>{px ? <>損益 {signedMoney((px - p.avgCost) * p.shares)} 元</> : ""}</span></span>
               </div>
             );
@@ -1131,7 +1133,8 @@ function DualRealScreen() {
   const orderPx = (c: string) => liveQ(c)?.price ?? etfPrice(c);
   const skipCodes = d?.targetsDate && etf.skipBuy?.asOf === d.targetsDate ? etf.skipBuy.codes : [];
   // 11/26：跌破停損／停利的持股也列進要下的單（和手機推播同一條件）；同一檔以離場為準
-  const exits = twReady ? dualExitOrders(etf, orderPx, name) : [];
+  const heldSet = new Set(pos.map((p) => p.code)); // 12/7：持股用今天盤中現價判斷停損停利，不必按 🔄
+  const exits = twReady ? dualExitOrders(etf, (c) => (heldSet.has(c) ? nowPx(c) : orderPx(c)), name) : [];
   const exitCodes = new Set(exits.map((o) => o.code));
   // 11/28 使用者：要下的單旁標示下次判斷日，以及是 5 日例行（低波動組重選）還是 20 日（成長組也重選）
   const nextJudge = d?.plan?.lastDecision ? (() => {
@@ -1235,7 +1238,7 @@ function DualRealScreen() {
             const r = px ? px / p.avgCost - 1 : NaN;
             return (
               <div class="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap", gap: "8px", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }}>
-                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><GroupTag groups={d?.groups} code={p.code} /><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} /><br /><span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)} 元・佔 {(w * 100).toFixed(1)}%（目標 {(tw * 100).toFixed(1)}%）</span><br />{(() => { const st = stopOf(p, etf.stops).stop, pk = etf.trailed?.[p.code]; return <span class="num" style={{ fontSize: "12px" }} data-testid="dualreal-stop">停損 <b>{fmtPrice(st)}</b><span class="muted">{pk !== undefined && Math.abs(trailStopPx(pk) - st) < 0.006 ? `・移動：最高 ${fmtPrice(pk)} −${TRAIL * 100}%` : "・預設成本 −10%"}</span></span>; })()}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><GroupTag groups={d?.groups} code={p.code} /><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} /><br /><span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)} 元・佔 {(w * 100).toFixed(1)}%（目標 {(tw * 100).toFixed(1)}%）</span><br />{(() => { const st = stopOf(p, etf.stops).stop, pk = etf.trailed?.[p.code]; return <span class="num" style={{ fontSize: "12px" }} data-testid="dualreal-stop">停損 <b>{fmtPrice(st)}</b>{px && px <= st ? <b style={{ color: "#d32f2f", marginLeft: "6px" }} data-testid="dualreal-broke">已跌破停損</b> : null}<span class="muted">{pk !== undefined && Math.abs(trailStopPx(pk) - st) < 0.006 ? `・移動：最高 ${fmtPrice(pk)} −${TRAIL * 100}%` : "・預設成本 −10%"}</span></span>; })()}</span>
                 <span class={`num ${cls(r)}`} style={{ textAlign: "right", whiteSpace: "nowrap", flex: "none" }}>{Number.isFinite(r) ? <>報酬 {fmtPct(r, 1)}</> : "—"}<br /><span style={{ fontSize: "12px" }}>{px ? <>損益 {signedMoney((px - p.avgCost) * p.shares)} 元</> : ""}</span></span>
               </div>
             );

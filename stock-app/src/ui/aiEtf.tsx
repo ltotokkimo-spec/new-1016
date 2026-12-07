@@ -648,6 +648,25 @@ function CompareCard({ api, pro, fillFrom, apiAt, proAt }: { api: PlanItem[]; pr
   );
 }
 
+/** 12/8 使用者：把最後的實單選股清單交給研究對話的模型解讀。只複製股名與代號（不含股數、價格、金額），再開研究對話，不經第三方。 */
+export const MODEL_ANALYSIS_URL = "https://claude.ai/code/session_01JrEEmbSKRfQgEXtQBTKNoK";
+export function modelAnalysisText(codes: string[], name: (c: string) => string, today = taipeiToday()): string {
+  const d = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
+  return `【模型分析】${d} 名單：${codes.map((c) => `${name(c)}(${c})`).join("、")}`;
+}
+function ModelAnalysisButton({ codes, name }: { codes: string[]; name: (c: string) => string }) {
+  const [msg, setMsg] = useState("");
+  const text = modelAnalysisText(codes, name);
+  return (
+    <div class="stack" style={{ gap: "4px" }} data-testid="model-analysis-box">
+      <a class="btn secondary block" href={MODEL_ANALYSIS_URL} target="_blank" rel="noreferrer" data-testid="model-analysis"
+        onClick={() => copyText(text, (ok) => setMsg(ok ? "已複製名單，貼到研究對話送出即可" : "複製失敗，請長按下面的文字手動複製"))}>🧠 模型分析（複製名單並開研究對話）</a>
+      {msg && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="model-analysis-msg">{msg}</div>}
+      <div class="muted num" style={{ fontSize: "11.5px", overflowWrap: "anywhere" }}>{text}</div>
+    </div>
+  );
+}
+
 /** 多份 Claude App 回覆的比對表（11/12 使用者：問了 2 次看不出結論）：每檔一列、每份回覆一欄，最後一欄是結論 */
 interface ReplyInfo { label: string; at: number; p: ReturnType<typeof parsePlan> }
 function ConsensusCard({ replies, agreed, held }: { replies: ReplyInfo[]; agreed: ReturnType<typeof agreePlans>; held: Set<string> }) {
@@ -718,6 +737,7 @@ function ConsensusCard({ replies, agreed, held }: { replies: ReplyInfo[]; agreed
           </div>
         ))}
       </div>}
+      {agreed.go.length > 0 && <ModelAnalysisButton codes={[...new Set(agreed.go.map((x) => x.code))]} name={name} />}
       <ReplyDetails replies={replies} held={held} name={name} />
       <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>同一檔、同方向（都買或都賣）在 2 份以上出現才算一致；股數取最少的那份，信心取最低的。「不動」＝那份回覆建議續抱，「沒提到」＝那份沒有這檔。最多比對同一天最近 3 份。</div>
     </div>

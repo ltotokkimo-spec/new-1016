@@ -742,7 +742,7 @@ function ConsensusCard({ replies, agreed, held, nav }: { replies: ReplyInfo[]; a
               <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px dashed var(--line)", lineHeight: 1.5 }} data-testid="consensus-result">
                 <b class={x.ok ? "up" : ""} style={{ fontSize: "14.5px" }}>{x.head}</b>
                 <div class="muted" style={{ fontSize: "12px" }}>{x.why}</div>
-                {r.side === "buy" && (() => { const h = sizingHint(sizing, r.code, nav, etfPrice(r.code)); return h ? <div class="num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="consensus-sizing">建議部位 <b>{(h.pct * 100).toFixed(1)}%</b>（約 {h.shares.toLocaleString()} 股）<span class="muted">・依波動調整，只供參考</span></div> : null; })()}
+                {r.side === "buy" && (() => { const h = sizingHint(sizing, r.code, nav, etfPrice(r.code)); return h ? <div class="num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="consensus-sizing">建議部位 <b>{(h.pct * 100).toFixed(1)}%</b>（約 {h.shares.toLocaleString()} 股）<span class="muted">・依波動調整，只供參考</span><div class="muted" style={{ fontSize: "11px" }}>參考用：此比重在 TURN+ 回測通過，實單規則回測未通過</div></div> : null; })()}
               </div>
             ); })()}
           </div>

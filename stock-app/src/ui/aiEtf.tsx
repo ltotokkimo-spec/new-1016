@@ -696,7 +696,8 @@ function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
   const v = modelViewOf(mv, code);
   if (!v) return null;
   const label = v.stance === "buy" ? "買進" : v.stance === "sell" ? "不看好" : "觀望"; // 0 票只是兩模型都沒排前 30%，不是賣出訊號（研究對話建議用「不看好」）
-  const extra = [v.votes !== undefined && v.of ? `${v.of} 個模型 ${v.votes} 個看多` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
+  const d = v.date ?? mv?.asOf ?? "";
+  const extra = [d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))} 收盤判讀` : "", v.votes !== undefined && v.of ? `${v.of} 個模型 ${v.votes} 個看多` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
   return (
     <>
       <span class={`mvtag ${v.stance}`} data-testid="model-view" data-stance={v.stance}>◎ 模型：{label}</span>
@@ -2872,7 +2873,7 @@ function RealEtfScreen() {
               return (
                 <div class="item" style={{ cursor: "pointer" }} onClick={(e) => openPos(p.code, pos.map((x) => x.code), e)} data-testid="real-pos-item">
                   <div style={{ minWidth: 0 }}>
-                    <div class="name" style={{ whiteSpace: "normal" }}>{p.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{p.code}</span> <span class="muted" style={{ fontWeight: 400 }}>›</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= (st.asOf ?? "") ? live[p.code] : undefined} close={etfPrice(p.code)} tid="real-pxpill" /><ModelTag code={p.code} /></div>
+                    <div class="name" style={{ whiteSpace: "normal" }}>{p.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{p.code}</span> <span class="muted" style={{ fontWeight: 400 }}>›</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= (st.asOf ?? "") ? live[p.code] : undefined} close={etfPrice(p.code)} tid="real-pxpill" /><ModelTag code={p.code} note /></div>
                     <div class="sub num" style={{ whiteSpace: "normal" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・<TwdPnl shares={p.shares} avgCost={p.avgCost} price={px} /><span style={{ whiteSpace: "nowrap" }}>佔 {Number.isFinite(mv) ? `${((mv / v.nav) * 100).toFixed(1)}%` : "—"}</span></div>
                     <CostValue shares={p.shares} avgCost={p.avgCost} price={px} />
                     <div class="sub row" style={{ gap: "8px" }}><StopEdit p={p} stops={etf.stops} peak={etf.trailed?.[p.code]} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap" }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setEditDraft({ code: p.code, n: Date.now() }); }} data-testid={`edit-btn-${p.code}`}>修改</button>{rating && <span class={`pill ${rating === "買入" ? "buy" : rating === "離場" ? "exit" : "hold"}`} style={{ fontSize: "11px" }} onClick={(e) => { e.stopPropagation(); window.alert(`App 評等：${rating}。這是金雷達依規則給這檔的評等（買入＝動能籌碼仍強、觀望＝中性、離場＝轉弱），只是標示，不是下單按鈕。要加買請按「加買」，要賣請按「賣出」。`); }}>評等 {rating}</span>}</span>{(() => {

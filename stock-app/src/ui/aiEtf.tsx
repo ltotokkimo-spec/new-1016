@@ -1,6 +1,8 @@
 // 「自組ETF」分頁：請 Claude 建議要買什麼、買幾股，照著實際下單後填入成交，追蹤淨值並和 0050 比較。
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
+import { ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag } from "./modelView";
+export { modelAnalysisText, modelViewOf, MODEL_ANALYSIS_URL } from "./modelView";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
   LIVE_MS, refreshSizing, refreshModelViews, saveModelNotes, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
@@ -648,115 +650,12 @@ function CompareCard({ api, pro, fillFrom, apiAt, proAt }: { api: PlanItem[]; pr
   );
 }
 
-/** 12/8 使用者：把最後的實單選股清單交給研究對話的模型解讀。只複製股名與代號（不含股數、價格、金額），再開研究對話，不經第三方。 */
-export const MODEL_ANALYSIS_URL = "https://claude.ai/code/session_01JrEEmbSKRfQgEXtQBTKNoK";
-export function modelAnalysisText(codes: string[], name: (c: string) => string, today = taipeiToday(), kind?: string): string {
-  const d = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
-  return `【模型分析${kind ? `・${kind}` : ""}】${d} 名單：${codes.map((c) => `${name(c)}(${c})`).join("、")}`;
-}
-/** 使用者貼回的逐檔文字評語（只存本機）：顯示在股名下面，超過 5 天不顯示 */
-function ModelNoteText({ code }: { code: string }) {
-  const n = useStore((s) => s.modelNotes?.[code]);
-  if (!n) return null;
-  const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
-  if (!(((ms(taipeiToday()) - ms(n.date)) / 86_400_000) <= 5)) return null;
-  const label = n.stance === "buy" ? "買進" : n.stance === "sell" ? "不看好" : "觀望";
-  return (
-    <div style={{ fontSize: "12px", lineHeight: 1.6, fontWeight: 400, whiteSpace: "normal", margin: "3px 0" }} data-testid="model-note">
-      <span class={`mvtag ${n.stance}`} style={{ marginLeft: 0 }}>評語：{label}</span> <span class="muted num">{Number(n.date.slice(4, 6))}/{Number(n.date.slice(6, 8))}</span>
-      <div>{n.text}</div>
-    </div>
-  );
-}
-function ModelNotePaste() {
-  const [msg, setMsg] = useState("");
-  const [manual, setManual] = useState("");
-  const apply = async (text: string) => {
-    const p = parseModelNotes(text);
-    if (!p) { setMsg("找不到評語：回覆最後要有 type 是 model-notes 的 json 區塊。可以請研究對話再附一次。"); return false; }
-    await saveModelNotes(p);
-    setMsg(`已存下 ${Object.keys(p.notes).length} 檔的評語（只存在這支手機）。`);
-    setManual("");
-    return true;
-  };
-  const paste = async () => {
-    setMsg("正在讀剪貼簿…");
-    try { await apply(await readClipboard(true)); } catch { setMsg("這支手機不讓 App 讀剪貼簿，請把回覆貼到下面的輸入框。"); }
-  };
-  return (
-    <div class="stack" style={{ gap: "4px" }} data-testid="model-note-paste">
-      <button class="btn secondary block" onClick={() => void paste()} data-testid="model-note-paste-btn">📥 貼上模型評語（從研究對話複製回覆後按）</button>
-      {msg && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="model-note-msg">{msg}</div>}
-      <details><summary class="muted" style={{ fontSize: "12px" }}>讀不到剪貼簿時手動貼上</summary>
-        <textarea rows={4} style={{ width: "100%" }} value={manual} onInput={(e) => setManual((e.currentTarget as HTMLTextAreaElement).value)} data-testid="model-note-manual" />
-        <button class="btn secondary mini" disabled={!manual.trim()} onClick={() => void apply(manual)} data-testid="model-note-manual-save">儲存評語</button>
-      </details>
-    </div>
-  );
-}
-function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste = false, kind, label = "模型分析" }: { codes: string[]; name: (c: string) => string; tid?: string; paste?: boolean; kind?: string; label?: string }) {
-  if (!codes.length) return null; // 這一種名單是空的就不顯示按鈕
-  const [msg, setMsg] = useState("");
-  const text = modelAnalysisText(codes, name, undefined, kind);
-  return (
-    <div class="stack" style={{ gap: "4px" }} data-testid="model-analysis-box">
-      <a class="btn secondary block" href={MODEL_ANALYSIS_URL} target="_blank" rel="noreferrer" data-testid={tid}
-        onClick={() => copyText(text, (ok) => setMsg(ok ? "已複製名單，貼到研究對話送出即可" : "複製失敗，請長按下面的文字手動複製"))}><ModelIcon />{label}（{codes.length} 檔・複製名單並開研究對話）</a>
-      {msg && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="model-analysis-msg">{msg}</div>}
-      <div class="muted num" style={{ fontSize: "11.5px", overflowWrap: "anywhere" }}>{text}</div>
-      {paste && <ModelNotePaste />}
-    </div>
-  );
-}
-
 function SwapBlockedNotice({ blocked, name }: { blocked: SwapBlock[]; name: (c: string) => string }) {
   if (!blocked.length) return null;
   return (
     <div class="notice" style={{ fontSize: "12.5px", lineHeight: 1.7 }} data-testid="swap-blocked">
       {blocked.map((b) => <div key={b.sell}>⛔ 換股門檻未達（差 {b.diff} 分，需 ≥{SWAP_GATE}）：{name(b.sell)} 續留、{name(b.buy)} 不買</div>)}
     </div>
-  );
-}
-
-/** 12/8 使用者：模型分析過的股票，在股名右邊標「模型：買進／觀望／賣出」（紅／黃／綠）；沒分析過、或分析超過 5 天的不標。只是模型的意見，不影響下單。 */
-export function modelViewOf(mv: { asOf: string; views: Record<string, { stance: string; date?: string }> } | undefined, code: string, today = taipeiToday()) {
-  const v = mv?.views?.[code] as ({ stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string }) | undefined;
-  if (!v || !["buy", "watch", "sell"].includes(v.stance)) return undefined;
-  const d = v.date ?? mv!.asOf;
-  const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
-  if (!/^\d{8}$/.test(d) || !(((ms(today) - ms(d)) / 86_400_000) <= 5)) return undefined;
-  return v;
-}
-/** 「模型」圖示：神經網路大腦（紫→粉漸層，12/8 使用者選的 B 款）；漸層 id 加前綴避免和頁面其他 id 撞名 */
-function ModelIcon() {
-  return (
-    <svg width="1.1em" height="1.1em" viewBox="0 0 64 64" aria-hidden="true" style={{ verticalAlign: "-0.2em", marginRight: "3px", flex: "none" }} data-testid="model-icon">
-      <defs><linearGradient id="sr-model-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c3aed" /><stop offset="1" stop-color="#ec4899" /></linearGradient></defs>
-      <path d="M32 7c-5-2-12 0-14 6-7 0-11 7-8 13-5 4-4 12 2 15 0 7 7 11 13 9 3 5 7 7 7 7s4-2 7-7c6 2 13-2 13-9 6-3 7-11 2-15 3-6-1-13-8-13-2-6-9-8-14-6z" fill="url(#sr-model-grad)" opacity=".15" />
-      <path d="M32 7c-5-2-12 0-14 6-7 0-11 7-8 13-5 4-4 12 2 15 0 7 7 11 13 9 3 5 7 7 7 7s4-2 7-7c6 2 13-2 13-9 6-3 7-11 2-15 3-6-1-13-8-13-2-6-9-8-14-6z" fill="none" stroke="url(#sr-model-grad)" stroke-width="3" />
-      <g stroke="url(#sr-model-grad)" stroke-width="1.8" fill="none"><path d="M20 20L32 16 44 20M20 20l-4 12 8 10M44 20l4 12-8 10M24 42l8 8 8-8M32 16v14M20 20l12 10 12-10M16 32h32M32 30l-8 12M32 30l8 12" /></g>
-      <g fill="#fff" stroke="url(#sr-model-grad)" stroke-width="2.2"><circle cx="32" cy="16" r="3.2" /><circle cx="20" cy="20" r="3.2" /><circle cx="44" cy="20" r="3.2" /><circle cx="16" cy="32" r="3.2" /><circle cx="48" cy="32" r="3.2" /><circle cx="32" cy="30" r="3.6" /><circle cx="24" cy="42" r="3.2" /><circle cx="40" cy="42" r="3.2" /><circle cx="32" cy="50" r="3.2" /></g>
-    </svg>
-  );
-}
-/** 模型判讀的免責小字：這個投票沒有通過交易驗證，只供參考（有任何一檔被標時顯示一次） */
-function ModelCaveat({ codes }: { codes: string[] }) {
-  const mv = useStore((s) => s.modelViews?.data);
-  if (!codes.some((c) => modelViewOf(mv, c))) return null;
-  return <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "2px 2px 6px" }} data-testid="model-caveat"><ModelIcon />模型判讀：{mv?.caveat || "參考用：兩模型投票未通過交易驗證"}。「不看好」＝兩個模型都沒排進前 30%，不是賣出訊號。</div>;
-}
-function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
-  const mv = useStore((s) => s.modelViews?.data);
-  const v = modelViewOf(mv, code);
-  if (!v) return null;
-  const label = v.stance === "buy" ? "買進" : v.stance === "sell" ? "不看好" : "觀望"; // 0 票只是兩模型都沒排前 30%，不是賣出訊號（研究對話建議用「不看好」）
-  const d = v.date ?? mv?.asOf ?? "";
-  const extra = [d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))} 收盤判讀` : "", v.votes !== undefined && v.of ? `${v.of} 個模型 ${v.votes} 個看多` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
-  return (
-    <>
-      <span class={`mvtag ${v.stance}`} data-testid="model-view" data-stance={v.stance}><ModelIcon />模型：{label}</span>
-      {note && extra && <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.5, fontWeight: 400 }} data-testid="model-view-note">{extra}</div>}
-    </>
   );
 }
 

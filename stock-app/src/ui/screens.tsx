@@ -6,12 +6,13 @@ import { nameLookup, parseOcrShots, soldByOmission, type OcrLine } from "../engi
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
+import { ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag } from "./modelView";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   LIVE_MS,
   findScored, getFetcher, getKv, getState, holdingViews, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
-  addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
+  addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
 import { BROKERS, brokerOf, mergeHoldings, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
@@ -820,6 +821,7 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const usAsOf = useStore((s) => s.us.asOf);
   // 持股即時價：台股用證交所、美股用 CNBC（盤中每 30 秒更新）
   const hs = useStore((s) => s.holdings);
+  useEffect(() => { void refreshModelViews(); }, []);
   const twCodes = hs.filter((h) => h.market !== "US").map((h) => h.code);
   const usCodes = hs.filter((h) => h.market === "US").map((h) => h.code);
   const codeKey = twCodes.join(",") + "|" + usCodes.join(",");
@@ -1007,6 +1009,15 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
         </details>
       )}
 
+      {views.length > 0 && (() => {
+        const mc = [...new Set(views.filter((v: any) => v.market !== "US").map((v: any) => v.code as string))];
+        return mc.length > 0 ? (
+          <div class="card stack" style={{ marginBottom: "12px" }} data-testid="hold-model">
+            <ModelCaveat codes={mc} />
+            <ModelAnalysisButton codes={mc} name={(c) => views.find((v: any) => v.code === c)?.name ?? c} kind="我的持股" label="現有持股分析" tid="model-analysis-hold" paste />
+          </div>
+        ) : null;
+      })()}
       {views.length > 0 && <PnlRecon views={views} fx={fx} />}
       {views.length > 0 && <RecoveryCard views={views} />}
 
@@ -1198,9 +1209,10 @@ function HoldingRow({ v, open, onEsb, fx, brokers }: { v: any; open: (s: Scored)
   return (
     <button class="item" onClick={() => (v.scored ? open(v.scored) : isEsb && onEsb?.(v))}>
       <div style={{ minWidth: 0 }}>
-        <div class="name">{v.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{v.code}</span>{brokers && <span class="muted" style={{ fontWeight: 400, fontSize: "11px", marginLeft: "6px" }} data-testid="hold-brokers">{brokers.map((b) => BROKERS.find((x) => x.key === b)!.label).join("＋")}</span>}</div>
+        <div class="name">{v.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{v.code}</span>{v.market !== "US" && <ModelTag code={v.code} />}{brokers && <span class="muted" style={{ fontWeight: 400, fontSize: "11px", marginLeft: "6px" }} data-testid="hold-brokers">{brokers.map((b) => BROKERS.find((x) => x.key === b)!.label).join("＋")}</span>}</div>
         <div class={`num ${cls(v.pnl)}`} style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px" }} data-testid="hold-pnl"><span class="lbl" style={{ fontFamily: "var(--font)", fontSize: "11px", fontWeight: 400, color: "var(--muted)", marginRight: "4px" }}>累計損益</span>{v.market === "US" && fx ? fmtNtd(v.pnl, fx) : fmtSigned(v.pnl, v.market)}<span style={{ whiteSpace: "nowrap" }}>（{fmtPct(v.pnlPct)}）</span></div>
         <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
+        {v.market !== "US" && <ModelNoteText code={v.code} />}
         <CostValue shares={v.shares} avgCost={v.cost} price={v.price} us={v.market === "US"} fx={fx} />
         <div class="sub" style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip" }} data-testid="hold-advice">{v.advice.join("；")}</div>
       </div>
@@ -2084,17 +2096,8 @@ function UpdateCard() {
 
 /** 把提問複製到剪貼簿，再打開 Claude App（或網頁）並帶入提問 */
 /** 複製文字到剪貼簿。要在離開 App 之前同步複製完，所以先用同步的 execCommand，失敗才用非同步的 clipboard API */
-export function copyText(text: string, done: (ok: boolean) => void) {
-  const ta = document.createElement("textarea");
-  ta.value = text; ta.setAttribute("readonly", ""); ta.style.position = "fixed"; ta.style.opacity = "0";
-  document.body.appendChild(ta); ta.select();
-  let ok = false;
-  try { ok = document.execCommand("copy"); } catch { /* 改用 clipboard API */ }
-  ta.remove();
-  if (ok) { done(true); return; }
-  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => done(true), () => done(false));
-  else done(false);
-}
+export { copyText } from "../lib/copy";
+import { copyText } from "../lib/copy";
 
 function ClaudeAppButton({ prompt }: { prompt: string }) {
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");

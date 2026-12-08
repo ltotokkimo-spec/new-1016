@@ -685,11 +685,17 @@ export function modelViewOf(mv: { asOf: string; views: Record<string, { stance: 
   if (!/^\d{8}$/.test(d) || !(((ms(today) - ms(d)) / 86_400_000) <= 5)) return undefined;
   return v;
 }
+/** 模型判讀的免責小字：這個投票沒有通過交易驗證，只供參考（有任何一檔被標時顯示一次） */
+function ModelCaveat({ codes }: { codes: string[] }) {
+  const mv = useStore((s) => s.modelViews?.data);
+  if (!codes.some((c) => modelViewOf(mv, c))) return null;
+  return <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "2px 2px 6px" }} data-testid="model-caveat">◎ 模型判讀：{mv?.caveat || "參考用：兩模型投票未通過交易驗證"}。「不看好」＝兩個模型都沒排進前 30%，不是賣出訊號。</div>;
+}
 function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
   const mv = useStore((s) => s.modelViews?.data);
   const v = modelViewOf(mv, code);
   if (!v) return null;
-  const label = v.stance === "buy" ? "買進" : v.stance === "sell" ? "賣出" : "觀望";
+  const label = v.stance === "buy" ? "買進" : v.stance === "sell" ? "不看好" : "觀望"; // 0 票只是兩模型都沒排前 30%，不是賣出訊號（研究對話建議用「不看好」）
   const extra = [v.votes !== undefined && v.of ? `${v.of} 個模型 ${v.votes} 個看多` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
   return (
     <>
@@ -1553,6 +1559,7 @@ function PlanFill({ items, planKey, cash, stops, source, asOf, at }: { items: Pl
       {rows.length > 0 && rows.every((r) => r.done) && <div class="notice" style={{ fontSize: "13px" }} data-testid="plan-all-done">這份建議的買賣，你都已經記錄過了，不用再填。</div>}
       <button class="btn secondary block" onClick={() => fillLive(rows.map((_, i) => i))} data-testid="plan-px-all">↻ 全部帶入現價</button>
       {pxMsg && <div class="muted" style={{ fontSize: "12px" }} data-testid="plan-px-msg">{pxMsg}</div>}
+      <ModelCaveat codes={items.map((x) => x.code)} />
       <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>已帶入建議股數與最新收盤價，請改成你實際的成交價與股數；沒買的取消勾選。{fitted.some((x, i) => x.shares !== items[i]?.shares) ? "（建議超過可用現金，股數已等比例調低）" : ""}</div>
       {rows.map((r, i) => (
         <div class="import-row" style={{ padding: "8px 0" }}>
@@ -2856,6 +2863,7 @@ function RealEtfScreen() {
       {pos.length > 0 && (
         <>
           <div class="section-title"><span>目前持股</span><span>{pos.length} 檔</span></div>
+          <ModelCaveat codes={pos.map((p) => p.code)} />
           <div class="list">
             {pos.map((p) => {
               const px = livePx(p.code);

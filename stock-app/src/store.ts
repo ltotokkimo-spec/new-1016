@@ -41,7 +41,7 @@ export interface SizingData { version: number; asOf: string; poolMedianVol: numb
 /** 12/8：研究對話分析過的「模型判讀」（買進／觀望／賣出），標在我的實單的待買進與持股旁；資料由研究對話公開庫提供，只顯示不影響下單 */
 export const MODELVIEWS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/model-views.json";
 export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string }
-export interface ModelViewsData { version: number; asOf: string; views: Record<string, ModelView> }
+export interface ModelViewsData { version: number; asOf: string; caveat?: string; views: Record<string, ModelView> }
 export const VIRTUAL_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/v-2wy3g7efad1c.json";
 // N5 觀察組合（0050 五成＋方案 A 五成）：每天回測工作流程跑完後發布，同樣的格式
 export const WATCH_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/n5.json";

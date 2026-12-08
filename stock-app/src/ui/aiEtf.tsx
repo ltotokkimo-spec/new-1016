@@ -18,7 +18,7 @@ import { onAppResume, readClipboard } from "../lib/clip";
 import { DUAL_REAL, dualExitOrders, dualOrders, fullTargets, soldSinceDecision, waterLevel, type DualOrder, type WaterLevel } from "../engine/dualReal";
 import { limitFromChg } from "../lib/limit";
 import { isEtf } from "../data/tw";
-import { emptyEtf, pnlStatement, realizedSince, TRAIL, trailStopPx, type AiEtf, type PnlPeriod, type Valuation } from "../engine/aiEtf";
+import { applySwapGate, SWAP_GATE, type SwapBlock, emptyEtf, pnlStatement, realizedSince, TRAIL, trailStopPx, type AiEtf, type PnlPeriod, type Valuation } from "../engine/aiEtf";
 import { addWeekdays, isWeekday, nextWeekday, openedOn, orderDay, pretty, prettyW, taipeiClock, taipeiHour, taipeiToday } from "../lib/dates";
 import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan } from "../engine/virtualEtf";
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
@@ -667,6 +667,15 @@ function ModelAnalysisButton({ codes, name, tid = "model-analysis" }: { codes: s
   );
 }
 
+function SwapBlockedNotice({ blocked, name }: { blocked: SwapBlock[]; name: (c: string) => string }) {
+  if (!blocked.length) return null;
+  return (
+    <div class="notice" style={{ fontSize: "12.5px", lineHeight: 1.7 }} data-testid="swap-blocked">
+      {blocked.map((b) => <div key={b.sell}>⛔ 換股門檻未達（差 {b.diff} 分，需 ≥{SWAP_GATE}）：{name(b.sell)} 續留、{name(b.buy)} 不買</div>)}
+    </div>
+  );
+}
+
 /** 多份 Claude App 回覆的比對表（11/12 使用者：問了 2 次看不出結論）：每檔一列、每份回覆一欄，最後一欄是結論 */
 interface ReplyInfo { label: string; at: number; p: ReturnType<typeof parsePlan> }
 /** 12/8：依波動調整的建議部位（研究對話回測通過：每檔比重 = 9% × 池中位數波動 ÷ 該股 20 日波動，限制 5%～13%）。只是參考，資料超過 5 天沒更新就不顯示 */
@@ -677,7 +686,7 @@ export function sizingHint(sz: { asOf: string; weights: Record<string, number> }
   if (!(age <= 5)) return undefined;
   return { pct: w, shares: Math.floor((nav * w) / price) };
 }
-function ConsensusCard({ replies, agreed, held, nav }: { replies: ReplyInfo[]; agreed: ReturnType<typeof agreePlans>; held: Set<string>; nav: number }) {
+function ConsensusCard({ replies, agreed, held, nav, blocked = [] }: { replies: ReplyInfo[]; agreed: ReturnType<typeof agreePlans>; held: Set<string>; nav: number; blocked?: SwapBlock[] }) {
   const sizing = useStore((s) => s.sizing?.data);
   useEffect(() => { void refreshSizing(); }, []);
   const name = (c: string) => getState().prices[c]?.name ?? c;
@@ -749,6 +758,7 @@ function ConsensusCard({ replies, agreed, held, nav }: { replies: ReplyInfo[]; a
         ))}
       </div>}
       {agreed.go.length > 0 && <ModelAnalysisButton codes={[...new Set(agreed.go.map((x) => x.code))]} name={name} />}
+      <SwapBlockedNotice blocked={blocked} name={name} />
       <ReplyDetails replies={replies} held={held} name={name} />
       <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>同一檔、同方向（都買或都賣）在 2 份以上出現才算一致；股數取最少的那份，信心取最低的。「不動」＝那份回覆建議續抱，「沒提到」＝那份沒有這檔。最多比對同一天最近 3 份。</div>
     </div>
@@ -2714,7 +2724,16 @@ function RealEtfScreen() {
   ];
   const samePlans = sameReplies.map((r) => r.p.items);
   // 付費版維持問一次就照做（11/12 使用者）；Claude App 版才要求多份回覆重複出現
-  const agreed = fillParsed ? agreePlans(samePlans.length ? samePlans : [fillParsed.items], fillParsed.items, { single: fillSrc === "api" }) : undefined;
+  const agreedRaw = fillParsed ? agreePlans(samePlans.length ? samePlans : [fillParsed.items], fillParsed.items, { single: fillSrc === "api" }) : undefined;
+  // 12/8 使用者：換股門檻 10 分改成程式強制（只限我的實單）。收盤跌破停損的原持股照賣
+  const swapGate = agreedRaw ? applySwapGate(agreedRaw.go, new Set(pos.map((p) => p.code)), (c) => findScored(c)?.score, (c) => {
+    const p = pos.find((x) => x.code === c); const px = etfPrice(c);
+    if (!p || px === undefined) return false;
+    const peak = etf.trailed?.[c];
+    return px <= Math.max(stopOf(p, etf.stops).stop, peak !== undefined ? trailStopPx(peak) : 0);
+  }) : undefined;
+  const agreed = agreedRaw && swapGate ? { ...agreedRaw, go: swapGate.go } : agreedRaw;
+  const swapBlocked = swapGate?.blocked ?? [];
   const pendingPlan = !busy && !!fillParsed && fillParsed.items.length > 0 && etf.appliedKey !== fillKey;
   const showFill = pendingPlan && !!agreed && agreed.go.length > 0;
   const [view, setView] = useState<"api" | "pro">("pro");
@@ -2759,7 +2778,7 @@ function RealEtfScreen() {
   return (
     <div>
       <ProResume />
-      {fillSrc === "pro" && agreed && sameReplies.length > 0 && <ConsensusCard replies={sameReplies} agreed={agreed} held={new Set(pos.map((p) => p.code))} nav={v.nav} />}
+      {fillSrc === "pro" && agreed && sameReplies.length > 0 && <ConsensusCard replies={sameReplies} agreed={agreed} held={new Set(pos.map((p) => p.code))} nav={v.nav} blocked={swapBlocked} />}
       <OrderList rows={orderRows} holds={holdRows} cash={v.cash} asOf={st.asOf} planAsOf={fillSrc === "pro" ? etf.proAsOf : etf.planAsOf} hasPlan={showFill} wait={pendingPlan && agreed ? { n: agreed.n, once: agreed.once.map((x) => ({ name: nameOf(x.code), code: x.code, side: x.side, count: x.count })), low: agreed.low.map((x) => ({ name: nameOf(x.code), code: x.code, side: x.side })) } : undefined} canAsk={!busy && !!st.apiKey && st.twReady} busy={busy} onAsk={ask} />
       <AlertCard alerts={alerts} onAsk={ask} canAsk={!busy && !!st.apiKey && st.twReady} asOf={st.asOf} />
       <div class="card stack" data-testid="etf-summary">
@@ -2876,6 +2895,7 @@ function RealEtfScreen() {
             : plan && parsed && <><DateHint asOf={etf.planAsOf} latest={st.asOf} what="付費版" /><AiReportView r={{ ...plan, text: planReadable(parsed, nameOf) }} /></>}
         </>
       )}
+      {showFill && fillSrc === "api" && <div style={{ marginTop: "10px" }}><SwapBlockedNotice blocked={swapBlocked} name={(c) => getState().prices[c]?.name ?? c} /></div>}
       {showFill && agreed && agreed.go.length > 0 && <div style={{ marginTop: "10px" }}><ModelAnalysisButton codes={[...new Set(agreed.go.map((x) => x.code))]} name={(c) => getState().prices[c]?.name ?? c} tid="model-analysis-real" /></div>}
       {showFill && (
         <div style={{ marginTop: "10px" }}><PlanFill key={fillKey} items={agreed!.go} planKey={fillKey!} cash={Math.max(0, v.cash - Math.max(0, etf.cashReserve ?? 0))} stops={fillParsed!.stops} source={fillSrc === "pro" ? "Claude Pro" : "Claude API"} asOf={fillSrc === "pro" ? etf.proAsOf : etf.planAsOf} at={fillSrc === "pro" ? etf.proAt : etf.planAt} /></div>

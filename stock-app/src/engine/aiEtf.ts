@@ -786,6 +786,27 @@ export function agreePlans(plans: PlanItem[][], base: PlanItem[], opts: { single
   return out;
 }
 
+// ---------- 換股門檻 10 分（12/8 使用者：只限「我的實單」；模型端試驗 37 回測 7/7 起點通過，年化 7.5%→11.4%、回撤 −46%→−39%）----------
+// 原持股要被換掉、換成新股時，新股分數必須比原持股高 SWAP_GATE 分以上；否則這筆換股不執行（原持股續留、新股不買）。
+// 做法照回測：原持股若不在新名單，逐一拿「分數最低的新進股」跟它比。收盤跌破停損價的原持股照賣，不受限制；查不到分數的不擋。
+export const SWAP_GATE = 10;
+export interface SwapBlock { sell: string; buy: string; diff: number }
+export function applySwapGate(go: PlanItem[], held: Set<string>, scoreOf: (code: string) => number | undefined, stopped: (code: string) => boolean, min = SWAP_GATE): { go: PlanItem[]; blocked: SwapBlock[] } {
+  const sells = go.filter((x) => x.side === "sell" && held.has(x.code) && !stopped(x.code) && scoreOf(x.code) !== undefined)
+    .sort((a, b) => scoreOf(b.code)! - scoreOf(a.code)!);
+  let pool = go.filter((x) => x.side === "buy" && !held.has(x.code) && scoreOf(x.code) !== undefined).sort((a, b) => scoreOf(a.code)! - scoreOf(b.code)!);
+  const blocked: SwapBlock[] = [];
+  for (const sl of sells) {
+    const nb = pool[0];
+    if (!nb) break;
+    pool = pool.slice(1);
+    const diff = Math.round((scoreOf(nb.code)! - scoreOf(sl.code)!) * 10) / 10;
+    if (diff < min) blocked.push({ sell: sl.code, buy: nb.code, diff });
+  }
+  const drop = new Set(blocked.flatMap((b) => [`sell:${b.sell}`, `buy:${b.buy}`]));
+  return { go: go.filter((x) => !drop.has(`${x.side}:${x.code}`)), blocked };
+}
+
 // ---------- 達標離場（11/13 使用者：App 評等旁加燈號，紅燈；條件選「獲利達標＋轉弱才亮」） ----------
 export const TAKE_PROFIT = 0.1; // 累計報酬 ≥ +10%
 /**

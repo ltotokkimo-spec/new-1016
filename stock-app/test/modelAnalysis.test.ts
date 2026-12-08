@@ -22,3 +22,19 @@ describe("建議部位顯示（12/8）", () => {
     expect(sizingHint(undefined, "9933", 1_000_000, 100)).toBeUndefined();
   });
 });
+
+import { modelViewOf } from "../src/ui/aiEtf";
+describe("模型判讀標籤（12/8）", () => {
+  const mv = { asOf: "20261208", views: { "6515": { stance: "buy", votes: 2, of: 2 }, "9933": { stance: "watch", date: "20261201" }, "2618": { stance: "sell" }, "1111": { stance: "weird" } } };
+  it("有分析過、5 天內才標", () => {
+    expect(modelViewOf(mv, "6515", "20261209")?.stance).toBe("buy");
+    expect(modelViewOf(mv, "2618", "20261209")?.stance).toBe("sell");
+  });
+  it("沒分析、超過 5 天、格式不對都不標", () => {
+    expect(modelViewOf(mv, "2330", "20261209")).toBeUndefined();
+    expect(modelViewOf(mv, "9933", "20261209")).toBeUndefined();
+    expect(modelViewOf(mv, "1111", "20261209")).toBeUndefined();
+    expect(modelViewOf(undefined, "6515")).toBeUndefined();
+    expect(modelViewOf(mv, "6515", "20261220")).toBeUndefined();
+  });
+});

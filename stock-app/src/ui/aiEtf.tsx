@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, refreshSizing, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
+  LIVE_MS, refreshSizing, refreshModelViews, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
@@ -676,6 +676,29 @@ function SwapBlockedNotice({ blocked, name }: { blocked: SwapBlock[]; name: (c: 
   );
 }
 
+/** 12/8 使用者：模型分析過的股票，在股名右邊標「模型：買進／觀望／賣出」（紅／黃／綠）；沒分析過、或分析超過 5 天的不標。只是模型的意見，不影響下單。 */
+export function modelViewOf(mv: { asOf: string; views: Record<string, { stance: string; date?: string }> } | undefined, code: string, today = taipeiToday()) {
+  const v = mv?.views?.[code] as ({ stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string }) | undefined;
+  if (!v || !["buy", "watch", "sell"].includes(v.stance)) return undefined;
+  const d = v.date ?? mv!.asOf;
+  const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
+  if (!/^\d{8}$/.test(d) || !(((ms(today) - ms(d)) / 86_400_000) <= 5)) return undefined;
+  return v;
+}
+function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
+  const mv = useStore((s) => s.modelViews?.data);
+  const v = modelViewOf(mv, code);
+  if (!v) return null;
+  const label = v.stance === "buy" ? "買進" : v.stance === "sell" ? "賣出" : "觀望";
+  const extra = [v.votes !== undefined && v.of ? `${v.of} 個模型 ${v.votes} 個看多` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
+  return (
+    <>
+      <span class={`mvtag ${v.stance}`} data-testid="model-view" data-stance={v.stance}>◎ 模型：{label}</span>
+      {note && extra && <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.5, fontWeight: 400 }} data-testid="model-view-note">{extra}</div>}
+    </>
+  );
+}
+
 /** 多份 Claude App 回覆的比對表（11/12 使用者：問了 2 次看不出結論）：每檔一列、每份回覆一欄，最後一欄是結論 */
 interface ReplyInfo { label: string; at: number; p: ReturnType<typeof parsePlan> }
 /** 12/8：依波動調整的建議部位（研究對話回測通過：每檔比重 = 9% × 池中位數波動 ÷ 該股 20 日波動，限制 5%～13%）。只是參考，資料超過 5 天沒更新就不顯示 */
@@ -737,7 +760,7 @@ function ConsensusCard({ replies, agreed, held, nav, blocked = [] }: { replies: 
         {rows.map((r) => (
           <div data-testid="consensus-row" style={{ padding: "10px 12px", borderRadius: "10px", border: "1px solid var(--line)", background: r.v === "go" ? "transparent" : "var(--hold-bg)" }}>
             <div class="row" style={{ justifyContent: "space-between", alignItems: "baseline", gap: "8px", flexWrap: "wrap" }}>
-              <b style={{ fontSize: "15px" }}><span class={r.side === "buy" ? "up" : "down"} style={{ fontSize: "13px", marginRight: "6px" }}>{r.side === "buy" ? "買進" : "賣出"}</span>{name(r.code)} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{r.code}</span></b>
+              <b style={{ fontSize: "15px" }}><span class={r.side === "buy" ? "up" : "down"} style={{ fontSize: "13px", marginRight: "6px" }}>{r.side === "buy" ? "買進" : "賣出"}</span>{name(r.code)} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{r.code}</span><ModelTag code={r.code} /></b>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: `repeat(${replies.length}, minmax(0, 1fr))`, gap: "6px", marginTop: "8px" }}>
               {replies.map((rp) => (
@@ -1534,7 +1557,7 @@ function PlanFill({ items, planKey, cash, stops, source, asOf, at }: { items: Pl
       {rows.map((r, i) => (
         <div class="import-row" style={{ padding: "8px 0" }}>
           <label class="check"><input type="checkbox" checked={r.keep} onChange={(e) => upd(i, { keep: (e.target as HTMLInputElement).checked })} />
-            <span class={r.side === "buy" ? "up" : "down"}>{r.side === "buy" ? "買進" : "賣出"}</span> {getState().prices[r.code]?.name ?? r.code} <span class="muted num">{r.code}</span>{r.side === "buy" && offListNow(r.code) && <OffTag />}</label>
+            <span class={r.side === "buy" ? "up" : "down"}>{r.side === "buy" ? "買進" : "賣出"}</span> {getState().prices[r.code]?.name ?? r.code} <span class="muted num">{r.code}</span><ModelTag code={r.code} note />{r.side === "buy" && offListNow(r.code) && <OffTag />}</label>
           <label class="field">股數<input inputMode="numeric" value={r.shares} onInput={(e) => upd(i, { shares: (e.target as HTMLInputElement).value })} /></label>
           <label class="field">成交價<input inputMode="decimal" value={r.price} onInput={(e) => upd(i, { price: (e.target as HTMLInputElement).value })} /></label>
           <button class="linkbtn" style={{ gridColumn: "1 / -1", justifySelf: "end" }} onClick={() => fillLive([i])} data-testid="plan-px-one">↻ 帶入現價</button>
@@ -2654,6 +2677,7 @@ function HoldCheckCard({ checks, asOf, priceNote }: { checks: HoldCheck[]; asOf?
 }
 
 function RealEtfScreen() {
+  useEffect(() => { void refreshModelViews(); }, []);
   const [tradesOpen, setTradesOpen] = useState(() => { try { return localStorage.getItem("etfTradesOpen") === "1"; } catch { return false; } }); // 成交紀錄預設收合（11/14 使用者）
   const [showHiddenReal, setShowHiddenReal] = useState(false);
   const st = useStore((s) => ({ asOf: s.tw.asOf, etf: s.aiEtf, prices: s.prices, scored: s.tw.scored, reports: s.reports, jobs: s.aiJobs, apiKey: s.settings.apiKey, twReady: s.tw.status === "ready" }));
@@ -2840,7 +2864,7 @@ function RealEtfScreen() {
               return (
                 <div class="item" style={{ cursor: "pointer" }} onClick={(e) => openPos(p.code, pos.map((x) => x.code), e)} data-testid="real-pos-item">
                   <div style={{ minWidth: 0 }}>
-                    <div class="name" style={{ whiteSpace: "normal" }}>{p.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{p.code}</span> <span class="muted" style={{ fontWeight: 400 }}>›</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= (st.asOf ?? "") ? live[p.code] : undefined} close={etfPrice(p.code)} tid="real-pxpill" /></div>
+                    <div class="name" style={{ whiteSpace: "normal" }}>{p.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{p.code}</span> <span class="muted" style={{ fontWeight: 400 }}>›</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= (st.asOf ?? "") ? live[p.code] : undefined} close={etfPrice(p.code)} tid="real-pxpill" /><ModelTag code={p.code} /></div>
                     <div class="sub num" style={{ whiteSpace: "normal" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・<TwdPnl shares={p.shares} avgCost={p.avgCost} price={px} /><span style={{ whiteSpace: "nowrap" }}>佔 {Number.isFinite(mv) ? `${((mv / v.nav) * 100).toFixed(1)}%` : "—"}</span></div>
                     <CostValue shares={p.shares} avgCost={p.avgCost} price={px} />
                     <div class="sub row" style={{ gap: "8px" }}><StopEdit p={p} stops={etf.stops} peak={etf.trailed?.[p.code]} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap" }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setEditDraft({ code: p.code, n: Date.now() }); }} data-testid={`edit-btn-${p.code}`}>修改</button>{rating && <span class={`pill ${rating === "買入" ? "buy" : rating === "離場" ? "exit" : "hold"}`} style={{ fontSize: "11px" }} onClick={(e) => { e.stopPropagation(); window.alert(`App 評等：${rating}。這是金雷達依規則給這檔的評等（買入＝動能籌碼仍強、觀望＝中性、離場＝轉弱），只是標示，不是下單按鈕。要加買請按「加買」，要賣請按「賣出」。`); }}>評等 {rating}</span>}</span>{(() => {

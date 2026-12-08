@@ -38,6 +38,10 @@ export const WEEKLY_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new
 /** 12/8：研究對話每晚算好的「依波動調整的建議部位」（只顯示參考，不影響下單股數）；放在研究對話的公開庫 */
 export const SIZING_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/sizing.json";
 export interface SizingData { version: number; asOf: string; poolMedianVol: number; weights: Record<string, number> }
+/** 12/8：研究對話分析過的「模型判讀」（買進／觀望／賣出），標在我的實單的待買進與持股旁；資料由研究對話公開庫提供，只顯示不影響下單 */
+export const MODELVIEWS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/model-views.json";
+export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string }
+export interface ModelViewsData { version: number; asOf: string; views: Record<string, ModelView> }
 export const VIRTUAL_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/v-2wy3g7efad1c.json";
 // N5 觀察組合（0050 五成＋方案 A 五成）：每天回測工作流程跑完後發布，同樣的格式
 export const WATCH_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/n5.json";
@@ -133,6 +137,7 @@ export interface State {
   backtest?: { data: BacktestResult; fetchedAt: number };
   virtual?: { data: VirtualEtf; fetchedAt: number; error?: string };
   sizing?: { data: SizingData; fetchedAt: number };
+  modelViews?: { data: ModelViewsData; fetchedAt: number };
   watch?: { data: VirtualEtf; fetchedAt: number; error?: string };
   wide?: { data: VirtualEtf; fetchedAt: number; error?: string };
   regime?: { data: VirtualEtf; fetchedAt: number; error?: string };
@@ -801,6 +806,16 @@ export async function refreshUsLive(symbols: string[]) {
     set({ live: { ...state.live, ...got }, liveAt: Date.now() });
   } catch { /* 抓不到就顯示最近收盤 */ }
   finally { liveBusy.us = false; }
+}
+
+/** 下載模型判讀；失敗就沿用上次的（沒有就不顯示標籤） */
+export async function refreshModelViews() {
+  if (state.modelViews && Date.now() - state.modelViews.fetchedAt < 10 * 60_000) return;
+  try {
+    const data = (await fetchData(MODELVIEWS_URL)) as ModelViewsData;
+    if (data?.version !== 1 || !data.views || typeof data.views !== "object") throw new Error("格式不對");
+    set({ modelViews: { data, fetchedAt: Date.now() } });
+  } catch { /* 沒有檔案或格式不對：不顯示 */ }
 }
 
 /** 下載建議部位表；失敗就沿用上次的（沒有就不顯示） */

@@ -700,7 +700,7 @@ function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste = fals
   return (
     <div class="stack" style={{ gap: "4px" }} data-testid="model-analysis-box">
       <a class="btn secondary block" href={MODEL_ANALYSIS_URL} target="_blank" rel="noreferrer" data-testid={tid}
-        onClick={() => copyText(text, (ok) => setMsg(ok ? "已複製名單，貼到研究對話送出即可" : "複製失敗，請長按下面的文字手動複製"))}>🧠 模型分析（複製名單並開研究對話）</a>
+        onClick={() => copyText(text, (ok) => setMsg(ok ? "已複製名單，貼到研究對話送出即可" : "複製失敗，請長按下面的文字手動複製"))}><ModelIcon />模型分析（複製名單並開研究對話）</a>
       {msg && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="model-analysis-msg">{msg}</div>}
       <div class="muted num" style={{ fontSize: "11.5px", overflowWrap: "anywhere" }}>{text}</div>
       {paste && <ModelNotePaste />}
@@ -726,11 +726,23 @@ export function modelViewOf(mv: { asOf: string; views: Record<string, { stance: 
   if (!/^\d{8}$/.test(d) || !(((ms(today) - ms(d)) / 86_400_000) <= 5)) return undefined;
   return v;
 }
+/** 「模型」圖示：神經網路大腦（紫→粉漸層，12/8 使用者選的 B 款）；漸層 id 加前綴避免和頁面其他 id 撞名 */
+function ModelIcon() {
+  return (
+    <svg width="1.1em" height="1.1em" viewBox="0 0 64 64" aria-hidden="true" style={{ verticalAlign: "-0.2em", marginRight: "3px", flex: "none" }} data-testid="model-icon">
+      <defs><linearGradient id="sr-model-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c3aed" /><stop offset="1" stop-color="#ec4899" /></linearGradient></defs>
+      <path d="M32 7c-5-2-12 0-14 6-7 0-11 7-8 13-5 4-4 12 2 15 0 7 7 11 13 9 3 5 7 7 7 7s4-2 7-7c6 2 13-2 13-9 6-3 7-11 2-15 3-6-1-13-8-13-2-6-9-8-14-6z" fill="url(#sr-model-grad)" opacity=".15" />
+      <path d="M32 7c-5-2-12 0-14 6-7 0-11 7-8 13-5 4-4 12 2 15 0 7 7 11 13 9 3 5 7 7 7 7s4-2 7-7c6 2 13-2 13-9 6-3 7-11 2-15 3-6-1-13-8-13-2-6-9-8-14-6z" fill="none" stroke="url(#sr-model-grad)" stroke-width="3" />
+      <g stroke="url(#sr-model-grad)" stroke-width="1.8" fill="none"><path d="M20 20L32 16 44 20M20 20l-4 12 8 10M44 20l4 12-8 10M24 42l8 8 8-8M32 16v14M20 20l12 10 12-10M16 32h32M32 30l-8 12M32 30l8 12" /></g>
+      <g fill="#fff" stroke="url(#sr-model-grad)" stroke-width="2.2"><circle cx="32" cy="16" r="3.2" /><circle cx="20" cy="20" r="3.2" /><circle cx="44" cy="20" r="3.2" /><circle cx="16" cy="32" r="3.2" /><circle cx="48" cy="32" r="3.2" /><circle cx="32" cy="30" r="3.6" /><circle cx="24" cy="42" r="3.2" /><circle cx="40" cy="42" r="3.2" /><circle cx="32" cy="50" r="3.2" /></g>
+    </svg>
+  );
+}
 /** 模型判讀的免責小字：這個投票沒有通過交易驗證，只供參考（有任何一檔被標時顯示一次） */
 function ModelCaveat({ codes }: { codes: string[] }) {
   const mv = useStore((s) => s.modelViews?.data);
   if (!codes.some((c) => modelViewOf(mv, c))) return null;
-  return <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "2px 2px 6px" }} data-testid="model-caveat">◎ 模型判讀：{mv?.caveat || "參考用：兩模型投票未通過交易驗證"}。「不看好」＝兩個模型都沒排進前 30%，不是賣出訊號。</div>;
+  return <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "2px 2px 6px" }} data-testid="model-caveat"><ModelIcon />模型判讀：{mv?.caveat || "參考用：兩模型投票未通過交易驗證"}。「不看好」＝兩個模型都沒排進前 30%，不是賣出訊號。</div>;
 }
 function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
   const mv = useStore((s) => s.modelViews?.data);
@@ -741,7 +753,7 @@ function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
   const extra = [d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))} 收盤判讀` : "", v.votes !== undefined && v.of ? `${v.of} 個模型 ${v.votes} 個看多` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
   return (
     <>
-      <span class={`mvtag ${v.stance}`} data-testid="model-view" data-stance={v.stance}>◎ 模型：{label}</span>
+      <span class={`mvtag ${v.stance}`} data-testid="model-view" data-stance={v.stance}><ModelIcon />模型：{label}</span>
       {note && extra && <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.5, fontWeight: 400 }} data-testid="model-view-note">{extra}</div>}
     </>
   );

@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(gh api -X POST repos/ltotokkimo-spec/new-1016/actions/workflows/stock-backtest-daily.yml/dispatches*)"
+    ]
+  }
+}

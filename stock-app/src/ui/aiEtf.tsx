@@ -650,9 +650,9 @@ function CompareCard({ api, pro, fillFrom, apiAt, proAt }: { api: PlanItem[]; pr
 
 /** 12/8 使用者：把最後的實單選股清單交給研究對話的模型解讀。只複製股名與代號（不含股數、價格、金額），再開研究對話，不經第三方。 */
 export const MODEL_ANALYSIS_URL = "https://claude.ai/code/session_01JrEEmbSKRfQgEXtQBTKNoK";
-export function modelAnalysisText(codes: string[], name: (c: string) => string, today = taipeiToday()): string {
+export function modelAnalysisText(codes: string[], name: (c: string) => string, today = taipeiToday(), kind?: string): string {
   const d = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
-  return `【模型分析】${d} 名單：${codes.map((c) => `${name(c)}(${c})`).join("、")}`;
+  return `【模型分析${kind ? `・${kind}` : ""}】${d} 名單：${codes.map((c) => `${name(c)}(${c})`).join("、")}`;
 }
 /** 使用者貼回的逐檔文字評語（只存本機）：顯示在股名下面，超過 5 天不顯示 */
 function ModelNoteText({ code }: { code: string }) {
@@ -694,9 +694,9 @@ function ModelNotePaste() {
     </div>
   );
 }
-function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste = false }: { codes: string[]; name: (c: string) => string; tid?: string; paste?: boolean }) {
+function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste = false, kind }: { codes: string[]; name: (c: string) => string; tid?: string; paste?: boolean; kind?: string }) {
   const [msg, setMsg] = useState("");
-  const text = modelAnalysisText(codes, name);
+  const text = modelAnalysisText(codes, name, undefined, kind);
   return (
     <div class="stack" style={{ gap: "4px" }} data-testid="model-analysis-box">
       <a class="btn secondary block" href={MODEL_ANALYSIS_URL} target="_blank" rel="noreferrer" data-testid={tid}
@@ -840,7 +840,7 @@ function ConsensusCard({ replies, agreed, held, nav, blocked = [] }: { replies: 
           </div>
         ))}
       </div>}
-      {agreed.go.length > 0 && <ModelAnalysisButton codes={[...new Set(agreed.go.map((x) => x.code))]} name={name} paste />}
+      {agreed.go.length > 0 && <ModelAnalysisButton codes={[...new Set(agreed.go.map((x) => x.code))]} name={name} kind="我的實單" paste />}
       <SwapBlockedNotice blocked={blocked} name={name} />
       <ReplyDetails replies={replies} held={held} name={name} />
       <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>同一檔、同方向（都買或都賣）在 2 份以上出現才算一致；股數取最少的那份，信心取最低的。「不動」＝那份回覆建議續抱，「沒提到」＝那份沒有這檔。最多比對同一天最近 3 份。</div>
@@ -1067,6 +1067,7 @@ function PxPill({ code, q, close, tid = "dualreal-pxpill" }: { code: string; q?:
  * 買：剛轉強＋明天要買的新訊號（每檔 9%、最多 10 檔、0050 在 40 日線之下減半）；賣：收盤跌破停損價（買進價 −8% 與最高收盤 −12% 取較高者，移動停損）。
  */
 function TurnAcctScreen() {
+  useEffect(() => { void refreshModelViews(); }, []);
   const cashPlanMkt = useStore((s) => s.virtual?.data.cashPlan); // 大盤水位目標（和我的實單同一份，12/3 使用者要實單都有水位表）
   useEffect(() => { if (!getState().virtual) void refreshVirtual().catch(() => {}); }, []);
   const ta = useStore((s) => s.turnAcct), plusG = useStore((s) => s.turnPlus), plusRevG = useStore((s) => s.turnPlusRev);
@@ -1188,6 +1189,7 @@ function TurnAcctScreen() {
 
       {pos.length > 0 && <>
         <div class="section-title"><span>目前持股</span><span>{pos.length} 檔・{(() => { const q = pos.map((p) => nowQ(p.code)).find(Boolean); return q ? `即時價 ${q.time.slice(0, 5)}` : asOfDay ? `${pretty(asOfDay)} 收盤價` : "收盤價"; })()}</span></div>
+        <ModelCaveat codes={pos.map((p) => p.code)} />
         <div class="card" style={{ padding: "6px 10px" }} data-testid="turnacct-pos">
           {pos.sort((a, b) => (nowPx(b.code) ?? 0) * b.shares - (nowPx(a.code) ?? 0) * a.shares).map((p) => {
             const px = nowPx(p.code), val = (px ?? 0) * p.shares, w = v.nav > 0 ? val / v.nav : 0;
@@ -1197,7 +1199,7 @@ function TurnAcctScreen() {
             const day = sg?.age !== undefined ? `持有第 ${sg.age} 天` : "";
             return (
               <div class="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap", gap: "8px", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }} data-testid="turnacct-pos-item">
-                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} tid="turnacct-pxpill" /><br />
+                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} tid="turnacct-pxpill" /><ModelTag code={p.code} note /><ModelNoteText code={p.code} /><br />
                   <span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・佔 {(w * 100).toFixed(1)}%</span><br />
                   <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}{px && px <= stop ? <b style={{ color: "#d32f2f", marginLeft: "6px" }} data-testid="turnacct-broke">{(etfPrice(p.code) ?? Infinity) <= stop ? "收盤已跌破停損" : "盤中跌破停損・收盤仍在下面才賣"}</b> : null}<span class="muted">{trailing ? `・移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%` : "・買進價 −8%"}{day ? `・${day}` : ""}</span></span></span>
                 <span class={`num ${cls(r)}`} style={{ textAlign: "right", whiteSpace: "nowrap", flex: "none" }}>{Number.isFinite(r) ? <>報酬 {fmtPct(r, 1)}</> : "—"}<br /><span style={{ fontSize: "12px" }}>{px ? <>損益 {signedMoney((px - p.avgCost) * p.shares)} 元</> : ""}</span></span>
@@ -1232,6 +1234,7 @@ function TurnAcctScreen() {
 }
 
 function DualRealScreen() {
+  useEffect(() => { void refreshModelViews(); }, []);
   const cashPlanMkt = useStore((s) => s.virtual?.data.cashPlan); // 大盤水位目標（和我的實單同一份，12/3 使用者要實單都有水位表）
   useEffect(() => { if (!getState().virtual) void refreshVirtual().catch(() => {}); }, []);
   const dr = useStore((s) => s.dualReal), dualG = useStore((s) => s.dualPlus); // 11/15：雙引擎實單改照「雙引擎＋」下單（加外資條件與新聞否決）
@@ -1355,6 +1358,7 @@ function DualRealScreen() {
 
       {pos.length > 0 && <>
         <div class="section-title"><span>目前持股</span><span>{pos.length} 檔・{(() => { const q = pos.map((p) => nowQ(p.code)).find(Boolean); return q ? `即時價 ${q.time.slice(0, 5)}` : asOfDay ? `${pretty(asOfDay)} 收盤價` : "收盤價"; })()}</span></div>
+        <ModelCaveat codes={pos.map((p) => p.code)} />
         <div class="card" style={{ padding: "6px 10px" }} data-testid="dualreal-pos">
           <div class="muted" style={{ fontSize: "11.5px", padding: "2px 0 4px", borderBottom: "1px solid var(--line)", lineHeight: 1.6 }}>左：股數・均價（含手續費的買進平均價）・佔總值比重（目標比重）。右：報酬＝現價比均價漲跌；損益＝現價減均價乘股數，單位元。</div>
           {pos.sort((a, b) => (nowPx(b.code) ?? 0) * b.shares - (nowPx(a.code) ?? 0) * a.shares).map((p) => {
@@ -1362,7 +1366,7 @@ function DualRealScreen() {
             const r = px ? px / p.avgCost - 1 : NaN;
             return (
               <div class="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap", gap: "8px", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }}>
-                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><GroupTag groups={d?.groups} code={p.code} /><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} /><br /><span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)} 元・佔 {(w * 100).toFixed(1)}%（目標 {(tw * 100).toFixed(1)}%）</span><br />{(() => { const st = stopOf(p, etf.stops).stop, pk = etf.trailed?.[p.code]; return <span class="num" style={{ fontSize: "12px" }} data-testid="dualreal-stop">停損 <b>{fmtPrice(st)}</b>{px && px <= st ? <b style={{ color: "#d32f2f", marginLeft: "6px" }} data-testid="dualreal-broke">{(etfPrice(p.code) ?? Infinity) <= st ? "收盤已跌破停損" : "盤中跌破停損・收盤仍在下面才賣"}</b> : null}<span class="muted">{pk !== undefined && Math.abs(trailStopPx(pk) - st) < 0.006 ? `・移動：最高 ${fmtPrice(pk)} −${TRAIL * 100}%` : "・預設成本 −10%"}</span></span>; })()}</span>
+                <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><GroupTag groups={d?.groups} code={p.code} /><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} /><ModelTag code={p.code} note /><ModelNoteText code={p.code} /><br /><span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)} 元・佔 {(w * 100).toFixed(1)}%（目標 {(tw * 100).toFixed(1)}%）</span><br />{(() => { const st = stopOf(p, etf.stops).stop, pk = etf.trailed?.[p.code]; return <span class="num" style={{ fontSize: "12px" }} data-testid="dualreal-stop">停損 <b>{fmtPrice(st)}</b>{px && px <= st ? <b style={{ color: "#d32f2f", marginLeft: "6px" }} data-testid="dualreal-broke">{(etfPrice(p.code) ?? Infinity) <= st ? "收盤已跌破停損" : "盤中跌破停損・收盤仍在下面才賣"}</b> : null}<span class="muted">{pk !== undefined && Math.abs(trailStopPx(pk) - st) < 0.006 ? `・移動：最高 ${fmtPrice(pk)} −${TRAIL * 100}%` : "・預設成本 −10%"}</span></span>; })()}</span>
                 <span class={`num ${cls(r)}`} style={{ textAlign: "right", whiteSpace: "nowrap", flex: "none" }}>{Number.isFinite(r) ? <>報酬 {fmtPct(r, 1)}</> : "—"}<br /><span style={{ fontSize: "12px" }}>{px ? <>損益 {signedMoney((px - p.avgCost) * p.shares)} 元</> : ""}</span></span>
               </div>
             );
@@ -1489,12 +1493,13 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dua
       <div style={{ fontSize: "13.5px" }}>共 {rows.length} 筆：賣出 {sells} 筆、買進 {buys} 筆（先賣後買）。右邊兩格是「股數」和「股價」，用最近收盤價估算，可改成實際成交的股數與價格；沒成交的取消勾選。</div>
       <button class="btn secondary block" onClick={() => fillLive(rows.map((_, i) => i))} data-testid="dualreal-px-all">↻ 全部帶入現價</button>
       {pxMsg && <div class="muted" style={{ fontSize: "12px" }} data-testid="dualreal-px-msg">{pxMsg}</div>}
-      {orders.length > 0 && <ModelAnalysisButton codes={[...new Set(orders.map((o) => o.code))]} name={(c) => orders.find((o) => o.code === c)?.name ?? c} tid={acct === "turn" ? "model-analysis-turn" : "model-analysis-dual"} />}
+      {orders.length > 0 && <ModelAnalysisButton codes={[...new Set(orders.map((o) => o.code))]} name={(c) => orders.find((o) => o.code === c)?.name ?? c} tid={acct === "turn" ? "model-analysis-turn" : "model-analysis-dual"} kind={acct === "turn" ? "剛轉強實單" : "雙引擎實單"} paste />}
+      {orders.length > 0 && <ModelCaveat codes={orders.map((o) => o.code)} />}
       {rows.map((r, i) => (
         <div class="row" style={{ gap: "6px", alignItems: "center", borderBottom: "1px solid var(--line)", paddingBottom: "6px" }} data-testid="dualreal-order">
           <input type="checkbox" checked={r.keep} disabled={isDone(r)} onChange={(e) => upd(i, { keep: (e.target as HTMLInputElement).checked })} aria-label={`記錄 ${r.name}`} />
           <div style={{ flex: 1, minWidth: 0, fontSize: "13px" }}>
-            <b class={r.side === "buy" ? "up" : "down"}>{r.side === "buy" ? "買" : "賣"}</b> {r.name} <span class="muted num">{r.code}</span><GroupTag groups={groups} code={r.code} /><ActiveTag code={r.code} />
+            <b class={r.side === "buy" ? "up" : "down"}>{r.side === "buy" ? "買" : "賣"}</b> {r.name} <span class="muted num">{r.code}</span><GroupTag groups={groups} code={r.code} /><ActiveTag code={r.code} /><ModelTag code={r.code} note /><ModelNoteText code={r.code} />
             <div class="muted" style={{ fontSize: "11.5px" }}>{r.reason}</div>
             {isDone(r) && <div style={{ fontSize: "11.5px", color: "var(--up, #2fb457)", fontWeight: 700 }} data-testid="dualreal-order-done">✅ 今天已記錄這筆{r.side === "buy" ? "買進" : "賣出"}</div>}
             <button class="linkbtn" style={{ fontSize: "11.5px", padding: 0, marginRight: "10px" }} onClick={() => fillLive([i])} data-testid="dualreal-px-one">↻ 帶入現價</button>
@@ -2982,7 +2987,7 @@ function RealEtfScreen() {
         </>
       )}
       {showFill && fillSrc === "api" && <div style={{ marginTop: "10px" }}><SwapBlockedNotice blocked={swapBlocked} name={(c) => getState().prices[c]?.name ?? c} /></div>}
-      {showFill && agreed && agreed.go.length > 0 && <div style={{ marginTop: "10px" }}><ModelAnalysisButton codes={[...new Set(agreed.go.map((x) => x.code))]} name={(c) => getState().prices[c]?.name ?? c} tid="model-analysis-real" paste /></div>}
+      {showFill && agreed && agreed.go.length > 0 && <div style={{ marginTop: "10px" }}><ModelAnalysisButton codes={[...new Set(agreed.go.map((x) => x.code))]} name={(c) => getState().prices[c]?.name ?? c} tid="model-analysis-real" kind="我的實單" paste /></div>}
       {showFill && (
         <div style={{ marginTop: "10px" }}><PlanFill key={fillKey} items={agreed!.go} planKey={fillKey!} cash={Math.max(0, v.cash - Math.max(0, etf.cashReserve ?? 0))} stops={fillParsed!.stops} source={fillSrc === "pro" ? "Claude Pro" : "Claude API"} asOf={fillSrc === "pro" ? etf.proAsOf : etf.planAsOf} at={fillSrc === "pro" ? etf.proAt : etf.planAt} /></div>
       )}

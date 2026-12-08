@@ -6,6 +6,7 @@ describe("模型分析按鈕文字（12/8）", () => {
     const names: Record<string, string> = { "2330": "台積電", "6526": "達發" };
     const t = modelAnalysisText(["2330", "6526"], (c) => names[c] ?? c, "20261208");
     expect(t).toBe("【模型分析】2026-12-08 名單：台積電(2330)、達發(6526)");
+    expect(modelAnalysisText(["2330"], (c) => names[c] ?? c, "20261208", "雙引擎實單")).toBe("【模型分析・雙引擎實單】2026-12-08 名單：台積電(2330)");
   });
 });
 

@@ -40,6 +40,18 @@ export const SIZING_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gol
 export interface SizingData { version: number; asOf: string; poolMedianVol: number; weights: Record<string, number> }
 /** 12/8：研究對話分析過的「模型判讀」（買進／觀望／賣出），標在我的實單的待買進與持股旁；資料由研究對話公開庫提供，只顯示不影響下單 */
 export const MODELVIEWS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/model-views.json";
+/** 12/8：研究對話每晚算好的「大盤提醒」與逐檔 SHAP 原因（整個模型池，不含實單資料）；只當參考顯示，不接任何下單或換股規則 */
+export const INSIGHTS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/insights.json";
+export interface InsightsData {
+  version: number; asOf?: string; caveat?: string;
+  market?: {
+    risk?: { asOf?: string; score?: number; bucket?: string; bucketNo?: number; fomc3d?: boolean; crash3?: boolean; text?: string; caveat?: string };
+    poly?: { asOf?: string; composite?: number; bucket?: string; text?: string; caveat?: string };
+    overnight?: { level?: string; reasons?: string[]; usDate?: string; caveat?: string };
+    ma40?: { asOf?: string; below?: boolean; gap?: number; caveat?: string };
+  };
+  shap?: Record<string, { plus?: string[]; minus?: string[] }>;
+}
 import type { ModelNote } from "./engine/aiEtf";
 export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string }
 export interface ModelViewsData { version: number; asOf: string; caveat?: string; views: Record<string, ModelView> }
@@ -139,6 +151,7 @@ export interface State {
   virtual?: { data: VirtualEtf; fetchedAt: number; error?: string };
   sizing?: { data: SizingData; fetchedAt: number };
   modelViews?: { data: ModelViewsData; fetchedAt: number };
+  insights?: { data: InsightsData; fetchedAt: number };
   modelNotes?: Record<string, ModelNote>; // 12/8：使用者貼回的逐檔文字評語（只存本機，不進 git）
   watch?: { data: VirtualEtf; fetchedAt: number; error?: string };
   wide?: { data: VirtualEtf; fetchedAt: number; error?: string };
@@ -828,6 +841,16 @@ export async function refreshModelViews() {
     const data = (await fetchData(MODELVIEWS_URL)) as ModelViewsData;
     if (data?.version !== 1 || !data.views || typeof data.views !== "object") throw new Error("格式不對");
     set({ modelViews: { data, fetchedAt: Date.now() } });
+  } catch { /* 沒有檔案或格式不對：不顯示 */ }
+}
+
+/** 下載大盤提醒與 SHAP；失敗就沿用上次的（沒有就不顯示，所有欄位都可能缺） */
+export async function refreshInsights() {
+  if (state.insights && Date.now() - state.insights.fetchedAt < 10 * 60_000) return;
+  try {
+    const data = (await fetchData(INSIGHTS_URL)) as InsightsData;
+    if (data?.version !== 1 || typeof data !== "object") throw new Error("格式不對");
+    set({ insights: { data, fetchedAt: Date.now() } });
   } catch { /* 沒有檔案或格式不對：不顯示 */ }
 }
 

@@ -1,7 +1,7 @@
 // 模型判讀（12/8）：研究對話每天收盤後算好的「模型：買進／觀望／不看好」標籤、使用者貼回的逐檔評語、「模型分析」按鈕。
 // 自組ETF 的三本實單與「持股」分頁共用；獨立成一個檔案，避免 screens.tsx 和 aiEtf.tsx 互相引用。
-import { useState } from "preact/hooks";
-import { saveModelNotes, useStore } from "../store";
+import { useEffect, useState } from "preact/hooks";
+import { refreshInsights, saveModelNotes, useStore } from "../store";
 import { parseModelNotes } from "../engine/aiEtf";
 import { taipeiToday } from "../lib/dates";
 import { copyText } from "../lib/copy";
@@ -16,7 +16,7 @@ export function modelAnalysisText(codes: string[], name: (c: string) => string, 
 /** 使用者貼回的逐檔文字評語（只存本機）：顯示在股名下面，超過 5 天不顯示 */
 export function ModelNoteText({ code }: { code: string }) {
   const n = useStore((s) => s.modelNotes?.[code]);
-  if (!n) return null;
+  if (!n) return <ShapLine code={code} />;
   const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
   if (!(((ms(taipeiToday()) - ms(n.date)) / 86_400_000) <= 5)) return null;
   const label = n.stance === "buy" ? "買進" : n.stance === "sell" ? "不看好" : "觀望";
@@ -24,6 +24,50 @@ export function ModelNoteText({ code }: { code: string }) {
     <div style={{ fontSize: "12px", lineHeight: 1.6, fontWeight: 400, whiteSpace: "normal", margin: "3px 0" }} data-testid="model-note">
       <span class={`mvtag ${n.stance}`} style={{ marginLeft: 0 }}>評語：{label}</span> <span class="muted num">{Number(n.date.slice(4, 6))}/{Number(n.date.slice(6, 8))}</span>
       <div>{n.text}</div>
+      <ShapLine code={code} />
+    </div>
+  );
+}
+/** SHAP：模型給這檔加分／扣分的原因（參考資訊；沒有就不顯示，點開才看） */
+export function ShapLine({ code }: { code: string }) {
+  const sh = useStore((s) => s.insights?.data.shap?.[code]);
+  const plus = (sh?.plus ?? []).filter(Boolean), minus = (sh?.minus ?? []).filter(Boolean);
+  if (!plus.length && !minus.length) return null;
+  return (
+    <details style={{ fontSize: "11.5px", lineHeight: 1.6, fontWeight: 400, margin: "2px 0" }} data-testid="model-shap" onClick={(e) => e.stopPropagation()}>
+      <summary class="muted">模型加分／扣分原因（參考）</summary>
+      {plus.length > 0 && <div><span class="up">模型加分：</span>{plus.join("、")}</div>}
+      {minus.length > 0 && <div><span class="down">扣分：</span>{minus.join("、")}</div>}
+    </details>
+  );
+}
+const daysOld = (d?: string) => {
+  if (!d || !/^\d{8}$/.test(d.replace(/-/g, ""))) return 0;
+  const x = d.replace(/-/g, "");
+  const ms = (v: string) => Date.parse(`${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`);
+  return Math.floor((ms(taipeiToday()) - ms(x)) / 86_400_000);
+};
+/** 大盤提醒摺疊卡（12/8 研究對話）：風險溫度計、預測市場事件指標、隔夜美股、40 日線；全是參考，不接任何下單規則 */
+export function MarketAlertCard() {
+  useEffect(() => { void refreshInsights(); }, []);
+  const m = useStore((s) => s.insights?.data.market);
+  const rows: { k: string; stale: boolean; node: any }[] = [];
+  const old = (d?: string) => daysOld(d) > 3;
+  const cv = (t?: string) => (t ? <div class="muted" style={{ fontSize: "11px" }}>{t}</div> : null);
+  const when = (d?: string, stale = false) => (d ? <span class="muted num" style={{ fontSize: "11px", marginLeft: "4px" }}>{stale ? "資料過舊・" : ""}{d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}` : d}</span> : stale ? <span class="muted" style={{ fontSize: "11px" }}> 資料過舊</span> : null);
+  if (m?.risk) rows.push({ k: "risk", stale: old(m.risk.asOf), node: <div><b>風險溫度計：</b>{m.risk.bucket ?? ""}{m.risk.bucketNo ? `（${m.risk.bucketNo}/5）` : ""}{when(m.risk.asOf, old(m.risk.asOf))}<div>{m.risk.text}</div>{cv(m.risk.caveat)}</div> });
+  if (m?.poly) rows.push({ k: "poly", stale: old(m.poly.asOf), node: <div><b>預測市場事件指標：</b>{m.poly.bucket ?? ""}（只預測震盪大小，不預測方向）{when(m.poly.asOf, old(m.poly.asOf))}<div>{m.poly.text}</div>{cv(m.poly.caveat)}</div> });
+  if (m?.overnight?.level) rows.push({ k: "overnight", stale: old(m.overnight.usDate), node: <div><b>隔夜美股燈號：</b>{m.overnight.level === "綠" ? "🟢" : m.overnight.level === "黃" ? "🟡" : m.overnight.level === "紅" ? "🔴" : ""}{m.overnight.level}{when(m.overnight.usDate, old(m.overnight.usDate))}{(m.overnight.reasons?.length ?? 0) > 0 && <div>{m.overnight.reasons!.join("、")}</div>}{cv(m.overnight.caveat)}</div> });
+  if (m?.ma40?.below) rows.push({ k: "ma40", stale: old(m.ma40.asOf), node: <div><b>大盤 40 日線：</b>0050 在 40 日線下方{when(m.ma40.asOf, old(m.ma40.asOf))}{cv(m.ma40.caveat)}</div> });
+  return (
+    <div style={{ margin: "2px 0 8px" }} data-testid="market-alert">
+      {rows.length > 0 && (
+        <details style={{ fontSize: "12.5px", lineHeight: 1.6 }}>
+          <summary class="muted" data-testid="market-alert-sum">大盤提醒（參考）：{rows.length} 項{rows.some((r) => r.stale) ? "・部分資料過舊" : ""}</summary>
+          <div class="stack" style={{ gap: "6px", marginTop: "4px" }}>{rows.map((r) => <div key={r.k} data-testid={`market-alert-${r.k}`}>{r.node}</div>)}</div>
+        </details>
+      )}
+      <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6 }} data-testid="validation-note">已通過驗證的只有：依波動決定部位大小、換股門檻10分。其餘（模型票數、SHAP、風險溫度計、預測市場指標）都未通過交易驗證，僅供參考，不是買賣建議。</div>
     </div>
   );
 }
@@ -93,8 +137,8 @@ export function ModelIcon() {
 /** 模型判讀的免責小字：這個投票沒有通過交易驗證，只供參考（有任何一檔被標時顯示一次） */
 export function ModelCaveat({ codes }: { codes: string[] }) {
   const mv = useStore((s) => s.modelViews?.data);
-  if (!codes.some((c) => modelViewOf(mv, c))) return null;
-  return <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "2px 2px 6px" }} data-testid="model-caveat"><ModelIcon />模型判讀：{mv?.caveat || "參考用：兩模型投票未通過交易驗證"}。「不看好」＝兩個模型都沒排進前 30%，不是賣出訊號。</div>;
+  if (!codes.some((c) => modelViewOf(mv, c))) return <MarketAlertCard />;
+  return <><MarketAlertCard /><div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "2px 2px 6px" }} data-testid="model-caveat"><ModelIcon />模型判讀：{mv?.caveat || "參考用：兩模型投票未通過交易驗證"}。「不看好」＝兩個模型都沒排進前 30%，不是賣出訊號。歷史對照：2 票 52.9%、0 票 47.9%。</div></>;
 }
 export function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
   const mv = useStore((s) => s.modelViews?.data);

@@ -1,7 +1,7 @@
 {
   "permissions": {
     "allow": [
-      "Bash(gh api -X POST repos/ltotokkimo-spec/new-1016/actions/workflows/stock-backtest-daily.yml/dispatches*)"
+      "Bash(gh api -X POST repos/ltotokkimo-spec/new-1016/actions/workflows/stock-backtest-daily.yml/dispatches -f ref=claude/conversation-start-guide-ya0q8x)"
     ]
   }
 }

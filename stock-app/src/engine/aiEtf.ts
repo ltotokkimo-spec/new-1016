@@ -786,6 +786,31 @@ export function agreePlans(plans: PlanItem[][], base: PlanItem[], opts: { single
   return out;
 }
 
+// ---------- 選股清單的逐檔文字評語（12/8 使用者）：研究對話看完新聞後回覆，最後附一個 json 區塊，使用者貼回 App 存本機 ----------
+export interface ModelNote { stance: "buy" | "watch" | "sell"; text: string; date: string }
+export function parseModelNotes(text: string): { date: string; notes: Record<string, ModelNote> } | null {
+  const cands: string[] = [];
+  for (const m of text.matchAll(/```(?:json)?\s*([\s\S]*?)```/g)) cands.push(m[1]);
+  for (let i = text.indexOf("{"); i >= 0 && i < text.length; i = text.indexOf("{", i + 1)) {
+    const e = matchEnd(text, i);
+    if (e > 0) { cands.push(text.slice(i, e)); i = e - 1; }
+  }
+  for (const c of cands) {
+    let j: any;
+    try { j = JSON.parse(c); } catch { continue; }
+    if (!j || typeof j !== "object" || typeof j.notes !== "object" || !j.notes) continue;
+    const date = typeof j.date === "string" && /^\d{8}$/.test(j.date) ? j.date : "";
+    if (!date) continue;
+    const notes: Record<string, ModelNote> = {};
+    for (const [code, v] of Object.entries<any>(j.notes)) {
+      if (!/^[0-9A-Za-z]{4,8}$/.test(code) || !v || !["buy", "watch", "sell"].includes(v.stance) || typeof v.text !== "string" || !v.text.trim()) continue;
+      notes[code] = { stance: v.stance, text: v.text.trim().slice(0, 400), date };
+    }
+    if (Object.keys(notes).length) return { date, notes };
+  }
+  return null;
+}
+
 // ---------- 換股門檻 10 分（12/8 使用者：只限「我的實單」；模型端試驗 37 回測 7/7 起點通過，年化 7.5%→11.4%、回撤 −46%→−39%）----------
 // 原持股要被換掉、換成新股時，新股分數必須比原持股高 SWAP_GATE 分以上；否則這筆換股不執行（原持股續留、新股不買）。
 // 做法照回測：原持股若不在新名單，逐一拿「分數最低的新進股」跟它比。收盤跌破停損價的原持股照賣，不受限制；查不到分數的不擋。

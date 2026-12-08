@@ -40,6 +40,7 @@ export const SIZING_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gol
 export interface SizingData { version: number; asOf: string; poolMedianVol: number; weights: Record<string, number> }
 /** 12/8：研究對話分析過的「模型判讀」（買進／觀望／賣出），標在我的實單的待買進與持股旁；資料由研究對話公開庫提供，只顯示不影響下單 */
 export const MODELVIEWS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/model-views.json";
+import type { ModelNote } from "./engine/aiEtf";
 export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string }
 export interface ModelViewsData { version: number; asOf: string; caveat?: string; views: Record<string, ModelView> }
 export const VIRTUAL_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/v-2wy3g7efad1c.json";
@@ -138,6 +139,7 @@ export interface State {
   virtual?: { data: VirtualEtf; fetchedAt: number; error?: string };
   sizing?: { data: SizingData; fetchedAt: number };
   modelViews?: { data: ModelViewsData; fetchedAt: number };
+  modelNotes?: Record<string, ModelNote>; // 12/8：使用者貼回的逐檔文字評語（只存本機，不進 git）
   watch?: { data: VirtualEtf; fetchedAt: number; error?: string };
   wide?: { data: VirtualEtf; fetchedAt: number; error?: string };
   regime?: { data: VirtualEtf; fetchedAt: number; error?: string };
@@ -252,6 +254,8 @@ async function initInner() {
   if (lv?.date === taipeiToday() && lv.q && !Object.keys(state.live).length) set({ live: preOpen() ? lv.q : Object.fromEntries(Object.entries(lv.q).filter(([, x]) => !x.trial)), liveAt: Date.now() });
   const nc = await kv.get<State["news"]>("news");
   if (nc?.items?.length) set({ news: { items: nc.items, at: nc.at } });
+  const mn = await kv.get<State["modelNotes"]>("modelNotes");
+  if (mn) set({ modelNotes: mn });
   const vt = await kv.get<State["virtual"]>("virtual");
   if (vt) set({ virtual: vt });
   const wt = await kv.get<State["watch"]>("watch");
@@ -806,6 +810,15 @@ export async function refreshUsLive(symbols: string[]) {
     set({ live: { ...state.live, ...got }, liveAt: Date.now() });
   } catch { /* 抓不到就顯示最近收盤 */ }
   finally { liveBusy.us = false; }
+}
+
+/** 存使用者貼回的逐檔評語（同一檔以新的為準；超過 14 天的丟掉）；只存本機 */
+export async function saveModelNotes(p: { date: string; notes: Record<string, ModelNote> }) {
+  const cutoff = (() => { const d = new Date(Date.now() + 8 * 3600_000 - 14 * 86_400_000); return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`; })();
+  const merged: Record<string, ModelNote> = { ...(state.modelNotes ?? {}), ...p.notes };
+  for (const k of Object.keys(merged)) if (merged[k].date < cutoff) delete merged[k];
+  await kv.set("modelNotes", merged);
+  set({ modelNotes: merged });
 }
 
 /** 下載模型判讀；失敗就沿用上次的（沒有就不顯示標籤） */

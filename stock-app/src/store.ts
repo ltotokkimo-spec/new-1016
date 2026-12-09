@@ -53,7 +53,7 @@ export interface InsightsData {
   shap?: Record<string, { plus?: string[]; minus?: string[] }>;
 }
 import type { ModelNote } from "./engine/aiEtf";
-export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string }
+export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string; vol_pct?: number }
 export interface ModelViewsData { version: number; asOf: string; caveat?: string; views: Record<string, ModelView> }
 export const VIRTUAL_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/v-2wy3g7efad1c.json";
 // N5 觀察組合（0050 五成＋方案 A 五成）：每天回測工作流程跑完後發布，同樣的格式

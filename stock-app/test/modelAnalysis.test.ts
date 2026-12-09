@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { modelAnalysisText } from "../src/ui/aiEtf";
+import { voteView } from "../src/ui/modelView";
 
 describe("模型分析按鈕文字（12/8）", () => {
   it("只含日期、股名與代號，不含股數價格", () => {
@@ -37,5 +38,18 @@ describe("模型判讀標籤（12/8）", () => {
     expect(modelViewOf(mv, "1111", "20261209")).toBeUndefined();
     expect(modelViewOf(undefined, "6515")).toBeUndefined();
     expect(modelViewOf(mv, "6515", "20261220")).toBeUndefined();
+  });
+});
+
+describe("高波動扣 1 票（試驗 44，12/9，只改顯示）", () => {
+  it("vol_pct ≥ 0.9 且有票才扣，最低 0", () => {
+    expect(voteView({ votes: 2, vol_pct: 0.9 })).toEqual({ shown: 1, orig: 2, deducted: true });
+    expect(voteView({ votes: 1, vol_pct: 1 })).toEqual({ shown: 0, orig: 1, deducted: true });
+    expect(voteView({ votes: 0, vol_pct: 0.95 })).toEqual({ shown: 0, orig: 0, deducted: false });
+  });
+  it("vol_pct 低於 0.9 或缺值不扣", () => {
+    expect(voteView({ votes: 2, vol_pct: 0.89 }).deducted).toBe(false);
+    expect(voteView({ votes: 2 })).toEqual({ shown: 2, orig: 2, deducted: false });
+    expect(voteView({}).shown).toBeUndefined();
   });
 });

@@ -115,12 +115,18 @@ export function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste
 
 /** 12/8 使用者：模型分析過的股票，在股名右邊標「模型：買進／觀望／賣出」（紅／黃／綠）；沒分析過、或分析超過 5 天的不標。只是模型的意見，不影響下單。 */
 export function modelViewOf(mv: { asOf: string; views: Record<string, { stance: string; date?: string }> } | undefined, code: string, today = taipeiToday()) {
-  const v = mv?.views?.[code] as ({ stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string }) | undefined;
+  const v = mv?.views?.[code] as ({ stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string; vol_pct?: number }) | undefined;
   if (!v || !["buy", "watch", "sell"].includes(v.stance)) return undefined;
   const d = v.date ?? mv!.asOf;
   const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
   if (!/^\d{8}$/.test(d) || !(((ms(today) - ms(d)) / 86_400_000) <= 5)) return undefined;
   return v;
+}
+/** 12/9 試驗 44（研究對話）：高波動（vol_pct ≥ 0.9）扣 1 票，只改顯示；缺 vol_pct 或沒有票的不扣。不是買賣規則，僅供參考。 */
+export function voteView(v: { votes?: number; vol_pct?: number }): { shown?: number; orig?: number; deducted: boolean } {
+  if (v.votes === undefined) return { deducted: false };
+  const deducted = v.votes >= 1 && typeof v.vol_pct === "number" && v.vol_pct >= 0.9;
+  return { shown: deducted ? Math.max(0, v.votes - 1) : v.votes, orig: v.votes, deducted };
 }
 /** 「模型」圖示：神經網路大腦（紫→粉漸層，12/8 使用者選的 B 款）；漸層 id 加前綴避免和頁面其他 id 撞名 */
 export function ModelIcon() {
@@ -146,7 +152,8 @@ export function ModelTag({ code, note = false }: { code: string; note?: boolean 
   if (!v) return null;
   const label = v.stance === "buy" ? "買進" : v.stance === "sell" ? "不看好" : "觀望"; // 0 票只是兩模型都沒排前 30%，不是賣出訊號（研究對話建議用「不看好」）
   const d = v.date ?? mv?.asOf ?? "";
-  const extra = [d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))} 收盤判讀` : "", v.votes !== undefined && v.of ? `${v.of} 個模型 ${v.votes} 個看多` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
+  const vv = voteView(v);
+  const extra = [d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))} 收盤判讀` : "", vv.shown !== undefined && v.of ? `${v.of} 個模型 ${vv.shown} 個看多${vv.deducted ? `（高波動已扣 1 票，原 ${vv.orig} 票・試驗 44，僅供參考）` : ""}` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
   return (
     <>
       <span class={`mvtag ${v.stance}`} data-testid="model-view" data-stance={v.stance}><ModelIcon />模型：{label}</span>

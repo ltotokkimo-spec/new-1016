@@ -162,3 +162,19 @@ export function ModelTag({ code, note = false }: { code: string; note?: boolean 
   );
 }
 
+
+/** 選股清單的票數：回傳「顯示票數」（高波動已扣 1 票）與對應的看好／觀望／不看好；不在 model-views（例如美股）或資料過期回 undefined。只顯示，不是買賣規則。 */
+export function voteOf(mv: Parameters<typeof modelViewOf>[0], code: string, today?: string): { shown: number; orig: number; deducted: boolean; stance: "buy" | "watch" | "sell" } | undefined {
+  const v = modelViewOf(mv, code, today) as ({ votes?: number; vol_pct?: number }) | undefined;
+  if (!v) return undefined;
+  const vv = voteView(v);
+  if (vv.shown === undefined || vv.orig === undefined) return undefined;
+  return { shown: vv.shown, orig: vv.orig, deducted: vv.deducted, stance: vv.shown >= 2 ? "buy" : vv.shown === 1 ? "watch" : "sell" };
+}
+/** 選股列的小標籤「2票／1票／0票」；高波動扣票時加註原票數。與原本買入／觀望／離場評等分開。 */
+export function VoteTag({ code }: { code: string }) {
+  const mv = useStore((s) => s.modelViews?.data);
+  const v = voteOf(mv, code);
+  if (!v) return null;
+  return <span class={`mvtag ${v.stance}`} data-testid="vote-tag" data-votes={v.shown} data-stance={v.stance} title="模型票數：參考用，未通過交易驗證，不是買賣建議"><ModelIcon />{v.shown}票{v.deducted ? <span style={{ fontWeight: 400, marginLeft: "3px" }} data-testid="vote-deducted">（高波動已扣 1 票，原 {v.orig} 票）</span> : null}</span>;
+}

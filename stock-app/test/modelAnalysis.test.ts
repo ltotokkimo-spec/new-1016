@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { modelAnalysisText } from "../src/ui/aiEtf";
-import { voteView } from "../src/ui/modelView";
+import { voteView, voteOf } from "../src/ui/modelView";
 
 describe("模型分析按鈕文字（12/8）", () => {
   it("只含日期、股名與代號，不含股數價格", () => {
@@ -51,5 +51,18 @@ describe("高波動扣 1 票（試驗 44，12/9，只改顯示）", () => {
     expect(voteView({ votes: 2, vol_pct: 0.89 }).deducted).toBe(false);
     expect(voteView({ votes: 2 })).toEqual({ shown: 2, orig: 2, deducted: false });
     expect(voteView({}).shown).toBeUndefined();
+  });
+});
+
+describe("voteOf（選股列票數）", () => {
+  const mv = { asOf: "20261209", views: { "2330": { stance: "buy", votes: 2, of: 2, vol_pct: 0.5 }, "2454": { stance: "buy", votes: 2, of: 2, vol_pct: 0.95 }, "1101": { stance: "sell", votes: 0, of: 2, vol_pct: 0.99 }, "9999": { stance: "watch", votes: 1, of: 2 } } };
+  it("一般 2 票看好；高波動扣 1 票變觀望並保留原票數；0 票不扣", () => {
+    expect(voteOf(mv, "2330", "20261210")).toEqual({ shown: 2, orig: 2, deducted: false, stance: "buy" });
+    expect(voteOf(mv, "2454", "20261210")).toEqual({ shown: 1, orig: 2, deducted: true, stance: "watch" });
+    expect(voteOf(mv, "1101", "20261210")).toEqual({ shown: 0, orig: 0, deducted: false, stance: "sell" });
+  });
+  it("不在 model-views（美股）或資料過期不顯示", () => {
+    expect(voteOf(mv, "AAPL", "20261210")).toBeUndefined();
+    expect(voteOf(mv, "2330", "20270101")).toBeUndefined();
   });
 });

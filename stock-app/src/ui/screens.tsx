@@ -6,7 +6,7 @@ import { nameLookup, parseOcrShots, soldByOmission, type OcrLine } from "../engi
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
-import { ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag } from "./modelView";
+import { ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, VoteTag, voteOf } from "./modelView";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   LIVE_MS,
@@ -119,6 +119,13 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
   const [etfSort, setEtfSortS] = useState<"vol" | "score">(() => { try { return localStorage.getItem("etfSort") === "score" ? "score" : "vol"; } catch { return "vol"; } });
   const setEtfSort = (v: "vol" | "score") => { setEtfSortS(v); try { localStorage.setItem("etfSort", v); } catch { /* 不記也沒關係 */ } };
   const live = useStore((s) => s.live);
+  // 模型票數（12/10 研究對話）：只台股；顯示用，篩選／排序不影響買賣規則。記在手機裡
+  const mvData = useStore((s) => (market === "TW" ? s.modelViews?.data : undefined));
+  useEffect(() => { if (market === "TW") void refreshModelViews(); }, [market]);
+  const [mvSel, setMvSelS] = useState<"全部" | "buy" | "watch" | "sell">("全部");
+  const [mvSort, setMvSortS] = useState(() => { try { return localStorage.getItem("picksMvSort") === "1"; } catch { return false; } });
+  const setMvSort = (v: boolean) => { setMvSortS(v); try { localStorage.setItem("picksMvSort", v ? "1" : "0"); } catch { /* 不記也沒關係 */ } };
+  const hasMv = !!mvData && ms.scored.some((x) => voteOf(mvData, x.code));
   // 「當沖」分頁（11/12 使用者）：盤中成交量即時排名；記在手機裡，下次打開維持
   const [dt, setDtS] = useState(() => { try { return localStorage.getItem("picksDT") === "1"; } catch { return false; } });
   const setDt = (v: boolean) => { setDtS(v); try { localStorage.setItem("picksDT", v ? "1" : "0"); } catch { /* 不記也沒關係 */ } };
@@ -141,8 +148,10 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
       (!t || s.code.toUpperCase().includes(t) || s.name.toUpperCase().includes(t)))
       // ETF 依最近一個交易日的成交量排序（其他市場維持依分數）；用固定的收盤量，盤中不會一直重新排列
       // 參考分數：scored 本來就是分數高到低，維持原順序
+      .filter((s) => !hasMv || mvSel === "全部" || voteOf(mvData, s.code)?.stance === mvSel)
       .sort(market === "ETF" && etfSort === "vol" ? (a, b) => (b.volume ?? 0) - (a.volume ?? 0) : filter === "四因子" && !t ? (a, b) => (quadMap.get(a.code)?.rank ?? 1e9) - (quadMap.get(b.code)?.rank ?? 1e9) : () => 0);
-  }, [ms.scored, filter, q, sector, turnMap, quadMap, market, etfSort]);
+  }, [ms.scored, filter, q, sector, turnMap, quadMap, market, etfSort, hasMv, mvSel, mvData]);
+  const shownList = useMemo(() => (hasMv && mvSort ? list.map((x, i) => ({ x, i, v: voteOf(mvData, x.code)?.shown ?? -1 })).sort((a, b) => b.v - a.v || a.i - b.i).map((o) => o.x) : list), [list, hasMv, mvSort, mvData]);
   const liveCodes = list.slice(0, 60).map((x) => x.code);
   const liveKey = (dt ? "dt" : market) + liveCodes.join(",");
   useEffect(() => {
@@ -193,6 +202,15 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
               <button aria-pressed={etfSort === "score"} onClick={() => setEtfSort("score")} data-testid="etf-sort-score">參考分數</button>
             </div>
           )}
+          {market === "TW" && hasMv && (
+            <div style={{ marginBottom: "8px" }} data-testid="vote-controls">
+              <div class="chips" role="group" aria-label="模型票數篩選">
+                {([["全部", "全部"], ["buy", "看好（2票）"], ["watch", "觀望（1票）"], ["sell", "不看好（0票）"]] as const).map(([k, l]) => <button class="chip" aria-pressed={mvSel === k} onClick={() => setMvSelS(k)} data-testid={`vote-filter-${k}`}>{l}</button>)}
+                <button class="chip" aria-pressed={mvSort} onClick={() => setMvSort(!mvSort)} data-testid="vote-sort">依票數排序</button>
+              </div>
+              <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6 }} data-testid="vote-caveat"><ModelIcon />模型票數：參考用，未通過交易驗證，不是買賣建議；與原本的買入／觀望／離場評等分開。高波動（20 日波動百分位 ≥ 90%）已扣 1 票。</div>
+            </div>
+          )}
           {market === "TW" && filter === "買入" && !q.trim() && <PreMarket />}
           {market === "TW" && filter === "買入" && !q.trim() && regime?.weak && (
             <div class="warn-box" style={{ fontSize: "13px", lineHeight: 1.7, marginBottom: "8px" }} data-testid="weak-market">
@@ -207,7 +225,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
             </div>
           ) : (
             <div class="list">
-              {list.slice(0, 150).map((s) => <StockRow s={s} q={freshLive(s)} turn={filter === "剛轉強" ? turnMap.get(s.code) : undefined} quad={filter === "四因子" ? quadMap.get(s.code) : undefined} onClick={() => open(s, list.slice(0, 150))} />)}
+              {shownList.slice(0, 150).map((s) => <StockRow s={s} q={freshLive(s)} turn={filter === "剛轉強" ? turnMap.get(s.code) : undefined} quad={filter === "四因子" ? quadMap.get(s.code) : undefined} onClick={() => open(s, shownList.slice(0, 150))} />)}
             </div>
           )}
           <p class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
@@ -242,7 +260,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
   return (
     <button class="item" onClick={onClick} data-live={q ? "1" : undefined}>
       <div style={{ minWidth: 0 }}>
-        <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}</div>
+        <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}</div>
         <div class="sub" style={{ whiteSpace: "normal" }}>
           {s.sector}
           {isEtf(s.code) && s.volume ? <>・量 <b class="num">{Math.round(s.volume / 1000).toLocaleString("zh-TW")}</b> 張</> : null}

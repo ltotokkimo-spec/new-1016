@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { modelAnalysisText } from "../src/ui/aiEtf";
-import { voteView, voteOf } from "../src/ui/modelView";
+import { voteView, voteOf, shapLists } from "../src/ui/modelView";
 
 describe("模型分析按鈕文字（12/8）", () => {
   it("只含日期、股名與代號，不含股數價格", () => {
@@ -71,5 +71,14 @@ describe("持股／自組ETF 模型標籤沿用扣票後立場", () => {
   it("欣興、穎崴：原 2 票、vol_pct ≥ 0.9 → 顯示 1 票觀望", () => {
     const mv = { asOf: "20261211", views: { "3037": { stance: "buy", votes: 2, of: 2, vol_pct: 0.921 }, "6515": { stance: "buy", votes: 2, of: 2, vol_pct: 0.948 } } };
     for (const c of ["3037", "6515"]) expect(voteOf(mv, c, "20261211")).toEqual({ shown: 1, orig: 2, deducted: true, stance: "watch" });
+  });
+});
+
+describe("shapLists（白話加扣分）", () => {
+  it("有白話方向就用白話；缺漏退回欄位名稱", () => {
+    expect(shapLists({ plus: ["成交值規模"], minus: ["RSI"], plus_d: ["成交值大"], minus_d: ["RSI偏低、偏弱"] })).toEqual({ plus: ["成交值大"], minus: ["RSI偏低、偏弱"] });
+    expect(shapLists({ plus: ["成交值規模"], minus: ["RSI"] })).toEqual({ plus: ["成交值規模"], minus: ["RSI"] });
+    expect(shapLists({ plus: ["a"], minus: ["b"], plus_d: [], minus_d: ["白話"] })).toEqual({ plus: ["a"], minus: ["白話"] });
+    expect(shapLists(undefined)).toEqual({ plus: [], minus: [] });
   });
 });

@@ -50,7 +50,7 @@ export interface InsightsData {
     overnight?: { level?: string; reasons?: string[]; usDate?: string; caveat?: string };
     ma40?: { asOf?: string; below?: boolean; gap?: number; caveat?: string };
   };
-  shap?: Record<string, { plus?: string[]; minus?: string[] }>;
+  shap?: Record<string, { plus?: string[]; minus?: string[]; plus_d?: string[]; minus_d?: string[] }>;
 }
 import type { ModelNote } from "./engine/aiEtf";
 export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string; vol_pct?: number }

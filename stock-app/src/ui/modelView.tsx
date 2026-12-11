@@ -28,16 +28,22 @@ export function ModelNoteText({ code }: { code: string }) {
     </div>
   );
 }
-/** SHAP：模型給這檔加分／扣分的原因（參考資訊；沒有就不顯示，點開才看） */
+/** SHAP 白話版（12/11 研究對話）：有 plus_d／minus_d（白話方向）就用，缺漏退回欄位名稱；加分＝拉高排名、扣分＝拉低排名，不代表利多或利空 */
+export function shapLists(sh?: { plus?: string[]; minus?: string[]; plus_d?: string[]; minus_d?: string[] }): { plus: string[]; minus: string[] } {
+  const pick = (d?: string[], f?: string[]) => ((d ?? []).filter(Boolean).length ? d! : (f ?? [])).filter(Boolean);
+  return { plus: pick(sh?.plus_d, sh?.plus), minus: pick(sh?.minus_d, sh?.minus) };
+}
 export function ShapLine({ code }: { code: string }) {
   const sh = useStore((s) => s.insights?.data.shap?.[code]);
-  const plus = (sh?.plus ?? []).filter(Boolean), minus = (sh?.minus ?? []).filter(Boolean);
+  const { plus, minus } = shapLists(sh);
   if (!plus.length && !minus.length) return null;
   return (
     <details style={{ fontSize: "11.5px", lineHeight: 1.6, fontWeight: 400, margin: "2px 0" }} data-testid="model-shap" onClick={(e) => e.stopPropagation()}>
-      <summary class="muted">模型加分／扣分原因（參考）</summary>
-      {plus.length > 0 && <div><span class="up">模型加分：</span>{plus.join("、")}</div>}
-      {minus.length > 0 && <div><span class="down">扣分：</span>{minus.join("、")}</div>}
+      <summary class="muted">模型為什麼這樣排（參考）</summary>
+      <div class="muted" data-testid="model-shap-intro">加分＝這一項讓模型更看好；扣分＝這一項讓模型比較不看好。只說明模型怎麼算分，不代表利多或利空。</div>
+      {plus.length > 0 && <div><span class="up">✅ 拉高排名：</span>{plus.join("、")}</div>}
+      {minus.length > 0 && <div style={{ color: "var(--warn, #b45309)" }} data-testid="model-shap-minus"><b>⚠ 拉低排名：</b>{minus.join("、")}</div>}
+      <div class="muted" data-testid="model-shap-dip">模型喜歡「跌深」，加分裡出現「在60日線下方、跌深」不代表已止跌。</div>
     </details>
   );
 }

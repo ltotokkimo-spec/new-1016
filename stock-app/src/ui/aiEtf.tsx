@@ -1867,12 +1867,14 @@ function WeeklyView() {
 function ReviewExport() {
   const real = useStore((s) => s.aiEtf), dual = useStore((s) => s.dualReal), turn = useStore((s) => s.turnAcct);
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
-  const pack = (e?: AiEtf) => e && {
+  // 12/12 使用者：stops 只有手動設定或移動停損拉高過的；另附 effStops＝每檔目前持股 App 實際用的停損價（剛轉強實單＝max(買進價 −8%, 移動停損)，另兩本＝stopOf），週檢視才看得到每一檔
+  const effStops = (e: AiEtf, turnBook: boolean) => Object.fromEntries(positions(e.trades).filter((p) => p.shares > 0).map((p) => [p.code, turnBook ? turnAcctStopNow(p.avgCost, e.stops, p.code) : stopOf(p, e.stops).stop]));
+  const pack = (e?: AiEtf, turnBook = false) => e && {
     budget: e.budget, cashReserve: e.cashReserve, flows: e.flows?.map((f) => ({ date: f.date, amount: f.amount })),
     trades: e.trades.map((t) => [t.date, t.code, t.name, t.side, t.shares, t.price, t.benchPrice]), // 隱藏的仍計入持股，一起匯出
-    dividends: e.dividends, stops: e.stops, nav: e.nav.slice(-60),
+    dividends: e.dividends, stops: e.stops, effStops: effStops(e, turnBook), nav: e.nav.slice(-60),
   };
-  const text = () => `【金雷達實單匯出・給週檢視】${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace("T", " ")}（台北）\n請用這份資料做「我的實單」「雙引擎實單」「剛轉強實單」三本實單週檢視。trades 欄位：日期、代號、名稱、買賣、股數、成交價、當時 0050 價。\n` + JSON.stringify({ v: 2, real: pack(real), dual: pack(dual), turn: pack(turn) });
+  const text = () => `【金雷達實單匯出・給週檢視】${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace("T", " ")}（台北）\n請用這份資料做「我的實單」「雙引擎實單」「剛轉強實單」三本實單週檢視。trades 欄位：日期、代號、名稱、買賣、股數、成交價、當時 0050 價；effStops＝每檔持股目前實際停損價。\n` + JSON.stringify({ v: 2, real: pack(real), dual: pack(dual), turn: pack(turn, true) });
   return (
     <div class="row" style={{ gap: "8px", alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }}>
       <button class="btn secondary mini" onClick={() => copyText(text(), (ok) => setCopied(ok ? "ok" : "fail"))} data-testid="review-export">📋 複製三本實單給週檢視</button>

@@ -150,13 +150,15 @@ export function ModelTag({ code, note = false }: { code: string; note?: boolean 
   const mv = useStore((s) => s.modelViews?.data);
   const v = modelViewOf(mv, code);
   if (!v) return null;
-  const label = v.stance === "buy" ? "買進" : v.stance === "sell" ? "不看好" : "觀望"; // 0 票只是兩模型都沒排前 30%，不是賣出訊號（研究對話建議用「不看好」）
+  const vo = voteOf(mv, code); // 12/11：立場與顏色一律用「扣高波動 1 票後」的票數，和選股分頁同一個函式（只改顯示）
+  const stance = vo?.stance ?? v.stance;
+  const label = stance === "buy" ? "買進" : stance === "sell" ? "不看好" : "觀望"; // 0 票只是兩模型都沒排前 30%，不是賣出訊號（研究對話建議用「不看好」）
   const d = v.date ?? mv?.asOf ?? "";
   const vv = voteView(v);
   const extra = [d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))} 收盤判讀` : "", vv.shown !== undefined && v.of ? `${v.of} 個模型 ${vv.shown} 個看多${vv.deducted ? `（高波動已扣 1 票，原 ${vv.orig} 票・試驗 44，僅供參考）` : ""}` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
   return (
     <>
-      <span class={`mvtag ${v.stance}`} data-testid="model-view" data-stance={v.stance}><ModelIcon />模型：{label}</span>
+      <span class={`mvtag ${stance}`} data-testid="model-view" data-stance={stance}><ModelIcon />模型：{label}{vo?.deducted ? <span style={{ fontWeight: 400, marginLeft: "3px" }} data-testid="model-view-deducted">（高波動已扣 1 票，原 {vo.orig} 票）</span> : null}</span>
       {note && extra && <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.5, fontWeight: 400 }} data-testid="model-view-note">{extra}</div>}
     </>
   );

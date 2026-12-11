@@ -66,3 +66,10 @@ describe("voteOf（選股列票數）", () => {
     expect(voteOf(mv, "2330", "20270101")).toBeUndefined();
   });
 });
+
+describe("持股／自組ETF 模型標籤沿用扣票後立場", () => {
+  it("欣興、穎崴：原 2 票、vol_pct ≥ 0.9 → 顯示 1 票觀望", () => {
+    const mv = { asOf: "20261211", views: { "3037": { stance: "buy", votes: 2, of: 2, vol_pct: 0.921 }, "6515": { stance: "buy", votes: 2, of: 2, vol_pct: 0.948 } } };
+    for (const c of ["3037", "6515"]) expect(voteOf(mv, c, "20261211")).toEqual({ shown: 1, orig: 2, deducted: true, stance: "watch" });
+  });
+});

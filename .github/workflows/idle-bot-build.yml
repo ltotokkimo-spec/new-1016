@@ -1,0 +1,36 @@
+name: 放置修仙工具 - 打包 Windows exe
+
+on:
+  push:
+    paths:
+      - "idle-bot/**"
+      - ".github/workflows/idle-bot-build.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: idle-bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: 安裝套件
+        run: pip install -r requirements.txt pyinstaller
+      - name: 打包 exe
+        run: pyinstaller --onefile --windowed --name AdbCheck adb_check.py
+      - name: 下載 Android platform-tools（adb）
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://dl.google.com/android/repository/platform-tools-latest-windows.zip -OutFile pt.zip
+          New-Item -ItemType Directory -Force out | Out-Null
+          Expand-Archive pt.zip -DestinationPath out
+          Copy-Item dist/AdbCheck.exe out/
+          Copy-Item README.md out/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AdbCheck-windows
+          path: idle-bot/out

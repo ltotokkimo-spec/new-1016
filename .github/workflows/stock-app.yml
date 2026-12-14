@@ -170,6 +170,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           E2E_PART: ${{ matrix.part }}
+          E2E_GPU: ${{ matrix.part == '4' && 'swangle_indirect' || 'swiftshader_indirect' }}
           # Claude AI 實測會花 API 額度（約 US$1.5/次），只有手動執行時才測；平常推送不花錢
           ANTHROPIC_API_KEY: ${{ github.event_name == 'workflow_dispatch' && secrets.ANTHROPIC_API_KEY || '' }}
         with:
@@ -187,7 +188,9 @@ jobs:
           disk-size: 8G
           disable-animations: true
           emulator-boot-timeout: 600
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei
+          # 12/15：第 4 台當機證據＝主機系統紀錄「RenderThread segfault」：模擬器在主機上的繪圖程式（swiftshader_indirect）畫我的實單時當掉，整台模擬器跟著消失。
+          # 第 4 台改用另一套軟體繪圖 swangle_indirect（ANGLE＋SwiftShader Vulkan）；其他三台照舊，先看第 4 台穩不穩
+          emulator-options: -no-window -gpu ${{ matrix.part == '4' && 'swangle_indirect' || 'swiftshader_indirect' }} -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei
           working-directory: stock-app
           script: bash tools/e2e-retry.sh android/app/build/outputs/apk/debug/app-debug.apk
 

@@ -2361,7 +2361,7 @@ function AlertsCard() {
         <input type="checkbox" checked={on} onChange={(e) => void saveSettings({ ...settings, holdingAlerts: (e.target as HTMLInputElement).checked })} data-testid="alerts-toggle" style={{ width: "22px", height: "22px" }} />
       </label>
       <div class="muted" style={{ fontSize: "12.5px", lineHeight: 1.6 }}>
-        盤中（週一～五 9:00～13:35）手機每 15 分鐘在背景檢查「我的實單」「雙引擎實單」的持股：獲利 ≥ 10% 且跌破 5 日線、跌破停利價，或跌破停損，就跳手機通知（同一檔同一種一天一次）。App 沒開也會檢查；Android 省電模式可能延後幾分鐘。
+        週一～五手機每 15 分鐘在背景檢查「我的實單」「雙引擎實單」的持股：盤中（9:00～13:35）跌破停損就通知；「達標離場」（獲利 ≥ 10% 且收盤跌破 5 日線，或收盤跌破停利價）只在收盤後（13:35～15:00）用收盤價判斷，盤中漲跌不會通知（同一檔同一種一天一次）。App 沒開也會檢查；Android 省電模式可能延後幾分鐘。
       </div>
       <label class="row" style={{ justifyContent: "space-between", gap: "10px", cursor: "pointer", borderTop: "1px solid var(--line)", paddingTop: "10px" }}>
         <span style={{ fontSize: "14.5px" }}>同時推播到 LINE</span>

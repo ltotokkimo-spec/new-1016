@@ -2655,6 +2655,13 @@ function RealEtfScreen() {
   // 價格：盤中（或今天收盤後）用證交所即時價，沒有就用最近收盤；開著這頁每 30 秒更新
   const live = useStore((s) => s.live);
   const livePx = (c: string) => { const q = live[c]; return q && q.date && q.date >= (st.asOf ?? "") && q.price > 0 ? q.price : etfPrice(c); };
+  // 12/14 使用者：「達標離場」改成收盤後才判斷。盤中（含開盤前試搓）用最近一個收盤價與那天以前的 4 根收盤；今天 13:30 收盤後才用今天的收盤價
+  const tpAt = (c: string): { px: number | undefined; day: string } => {
+    const q = live[c], today = taipeiToday();
+    const t = new Date(Date.now() + 8 * 3600_000), hm = t.getUTCHours() * 100 + t.getUTCMinutes();
+    if (q && q.date === today && q.price > 0 && (q.final || hm >= 1330)) return { px: q.price, day: today };
+    return { px: etfPrice(c), day: st.asOf ?? today };
+  };
   // 今日漲跌幅（11/9 使用者要求）：即時價對昨收；沒有即時價就用最近一個交易日的收盤漲跌
   const dayChg = (c: string): number | undefined => {
     const q = live[c];
@@ -2698,7 +2705,7 @@ function RealEtfScreen() {
     })();
     return () => { alive = false; };
   }, [posKey]);
-  (window as any).__srTp = Object.fromEntries(pos.map((p) => { const px = livePx(p.code); const t = takeProfitSignal(p.avgCost, px, closesBy[p.code] ?? [], taipeiToday()); return [p.code, { ...t, price: px, bars: closesBy[p.code]?.length ?? 0, stop: stopOf(p, etf.stops).stop, avgCost: p.avgCost }]; })); // 自動測試核對綠燈
+  (window as any).__srTp = Object.fromEntries(pos.map((p) => { const { px, day } = tpAt(p.code); const t = takeProfitSignal(p.avgCost, px, closesBy[p.code] ?? [], day); return [p.code, { ...t, price: px, day, live: livePx(p.code), bars: closesBy[p.code]?.length ?? 0, stop: stopOf(p, etf.stops).stop, avgCost: p.avgCost }]; })); // 自動測試核對綠燈
   const job = etf.planKey ? st.jobs[etf.planKey] : undefined;
   const busy = job?.status === "running";
   const plan = etf.planKey ? st.reports[etf.planKey] : undefined;
@@ -2840,16 +2847,18 @@ function RealEtfScreen() {
                     <div class="sub num" style={{ whiteSpace: "normal" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・<TwdPnl shares={p.shares} avgCost={p.avgCost} price={px} /><span style={{ whiteSpace: "nowrap" }}>佔 {Number.isFinite(mv) ? `${((mv / v.nav) * 100).toFixed(1)}%` : "—"}</span></div>
                     <CostValue shares={p.shares} avgCost={p.avgCost} price={px} />
                     <div class="sub row" style={{ gap: "8px" }}><StopEdit p={p} stops={etf.stops} peak={etf.trailed?.[p.code]} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap" }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setEditDraft({ code: p.code, n: Date.now() }); }} data-testid={`edit-btn-${p.code}`}>修改</button>{rating && <span class={`pill ${rating === "買入" ? "buy" : rating === "離場" ? "exit" : "hold"}`} style={{ fontSize: "11px" }} onClick={(e) => { e.stopPropagation(); window.alert(`App 評等：${rating}。這是金雷達依規則給這檔的評等（買入＝動能籌碼仍強、觀望＝中性、離場＝轉弱），只是標示，不是下單按鈕。要加買請按「加買」，要賣請按「賣出」。`); }}>評等 {rating}</span>}</span>{(() => {
-                      const tp = takeProfitSignal(p.avgCost, px, closesBy[p.code] ?? [], taipeiToday());
+                      const { px: cp, day: cday } = tpAt(p.code); // 12/14：只用收盤價判斷（盤中不亮新的燈）
+                      const tp = takeProfitSignal(p.avgCost, cp, closesBy[p.code] ?? [], cday);
                       // 停損價高於均價（跌到那裡還是賺）＝停利價：跌破時也算「達標離場」，和 5 日線條件併成一顆紅燈（11/16 使用者選）
                       const { stop } = stopOf(p, etf.stops);
-                      const lockHit = stop > p.avgCost && px !== undefined && Number.isFinite(px) && px <= stop;
+                      const lockHit = stop > p.avgCost && cp !== undefined && Number.isFinite(cp) && cp <= stop;
                       if (!tp.hit && !lockHit) return null;
+                      const dl = `${Number(cday.slice(4, 6))}/${Number(cday.slice(6, 8))} 收盤`;
                       const reasons = [
-                        tp.hit ? `累計報酬 ${fmtPct(tp.gain)}（已過停利 +${Math.round(TAKE_PROFIT * 100)}%），現價 ${fmtPrice(px!)} 跌破 5 日線 ${fmtPrice(tp.ma5!)}，開始回落` : "",
-                        lockHit ? `現價 ${fmtPrice(px!)} 跌破你設的停利價 ${fmtPrice(stop)}（高於均價 ${fmtPrice(p.avgCost)}，累計仍 ${fmtPct(px! / p.avgCost - 1)}）` : "",
+                        tp.hit ? `累計報酬 ${fmtPct(tp.gain)}（已過停利 +${Math.round(TAKE_PROFIT * 100)}%），${dl} ${fmtPrice(cp!)} 跌破 5 日線 ${fmtPrice(tp.ma5!)}，開始回落` : "",
+                        lockHit ? `${dl} ${fmtPrice(cp!)} 跌破你設的停利價 ${fmtPrice(stop)}（高於均價 ${fmtPrice(p.avgCost)}，累計仍 ${fmtPct(cp! / p.avgCost - 1)}）` : "",
                       ].filter(Boolean);
-                      const why = `達標離場：${reasons.join("；")}。可以考慮先賣、把獲利放進口袋。這只是提醒，不是投資建議。`;
+                      const why = `達標離場：${reasons.join("；")}。只用收盤價判斷（盤中漲跌不算），可以考慮先賣、把獲利放進口袋。這只是提醒，不是投資建議。`;
                       return <button class="tp-light" title={why} onClick={(e) => { e.stopPropagation(); window.alert(why); }} data-testid={`tp-${p.code}`}><span class="light" />達標離場</button>;
                     })()}{(() => {
                       // 跌破停損（11/13 使用者：也要亮燈）：現價 ≤ 停損價亮紅燈

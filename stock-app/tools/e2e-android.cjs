@@ -1531,6 +1531,17 @@ function check(ok, name, detail = "") {
       check(!(await page.$('[data-testid="pos-edit-form"]')), "持股「修改」：按取消表單關閉，不改任何資料");
     }
   }
+  // 12/14：第 4 台從 12/1 起每次都在這一步（我的實單點開個股頁）整台模擬器當掉（adb Device is closed、emu kill 也失敗），後面的持股、工具、美股、更新都沒測到。
+  // 這時 App 已經載入全部台股資料又開過很多頁，記憶體最吃緊；先關掉 App 重開（資料存在手機裡）再點，並記下記憶體狀況方便追查
+  if (PART === "4" || PART === "all") {
+    try {
+      await restartApp("我的實單點開個股頁之前");
+      await page.click("nav.tabs button:nth-child(4)").catch(() => {});
+      await page.click('[data-testid="mode-real"]').catch(() => {});
+      await page.waitForSelector('[data-testid="real-pos-item"] .name', { timeout: 30000 }).catch(() => {});
+      log("重開後記憶體", String(await device.shell(`dumpsys meminfo ${PKG} | grep -E 'TOTAL PSS|TOTAL RSS|Native Heap|Graphics' | head -5`)).replace(/\s+/g, " ").slice(0, 300), "｜手機", String(await device.shell("cat /proc/meminfo | head -3")).replace(/\s+/g, " "), "｜主機", (() => { try { return require("child_process").execSync("free -m | sed -n 2p").toString().trim(); } catch { return "?"; } })());
+    } catch (e) { log("重開 App 失敗，照原本的畫面繼續", String(e?.message ?? e).slice(0, 120)); }
+  }
   const posItem = await page.$('[data-testid="real-pos-item"] .name');
   // 12/1：模擬器跑到這裡記憶體很吃緊，打開個股頁時 WebView 程序常被系統關掉（11/30～12/1 共 5 次，都在這一步）；
   // 頁面被關掉就記一行、略過這項，交給下面的 recoverReal 重新連線（必要時重開 App）再繼續，其他錯誤照常失敗
@@ -1545,6 +1556,15 @@ function check(ok, name, detail = "") {
   } catch (e) {
     if (!/closed|Target|disconnected|crash/i.test(String(e?.message ?? e))) throw e;
     log("打開個股頁時模擬器的 WebView 被關掉，略過「持股點進個股頁」這項，下面重新連線", String(e?.message ?? e).slice(0, 120));
+  }
+  // 12/14：之前第 1 次失敗是點開個股頁之後、按「存入資金 → 確定」時畫面卡死（WebView 沒回應），再重開一次 App 讓存提款這段從乾淨的狀態開始
+  if (PART === "4" || PART === "all") {
+    try {
+      await restartApp("我的實單存入資金之前");
+      await page.click("nav.tabs button:nth-child(4)").catch(() => {});
+      await page.click('[data-testid="mode-real"]').catch(() => {});
+      await page.waitForSelector('[data-testid="etf-summary"]', { timeout: 30000 }).catch(() => {});
+    } catch (e) { log("重開 App 失敗，交給下面的重新連線", String(e?.message ?? e).slice(0, 120)); }
   }
   // 中途存入／提領資金：存入 5 萬 → 投入本金 15 萬、現金多 5 萬、報酬率與總損益不變；刪掉這筆後恢復原狀（不影響後面的測試）
   // 11/24 好幾次在這一段 WebView 被系統關掉：重新連上、回到自組ETF「我的實單」再繼續（fsum 每次讀之前都先確認）

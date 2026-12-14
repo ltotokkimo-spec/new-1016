@@ -604,9 +604,14 @@ function check(ok, name, detail = "") {
     await page.click('[data-testid="dt-by-vol"]');
     await sleep(500);
     // 11/27 run 502：dtv 是重新整理前抓的，更新後排行可能換人（1802 → 3189）；點之前再讀一次目前第一名
-    const first = await page.$eval('[data-testid="dt-row"]', (e) => ({ code: e.dataset.code })).catch(() => dtv.rows[0]);
-    await page.click('[data-testid="dt-row"]');
+    // 12/14 使用者：個股頁的處置股也標「處置 起～迄」。當沖排行有處置股就點那一檔，沒有就點第一名（個股頁不該有標示）
+    const first = await page.evaluate(() => { const rs = [...document.querySelectorAll('[data-testid="dt-row"]')]; const e = rs.find((r) => /處置/.test(r.querySelector('[data-testid="dt-flag"]')?.textContent || "")) || rs[0]; if (!e) return null; e.setAttribute("data-e2e-pick", "1"); return { code: e.dataset.code, disp: (e.querySelector('[data-testid="dt-flag"]')?.textContent || "").startsWith("處置") ? e.querySelector('[data-testid="dt-flag"]').textContent : "" }; }).catch(() => dtv.rows[0]);
+    await page.click(first?.disp !== undefined ? '[data-e2e-pick="1"]' : '[data-testid="dt-row"]');
     await page.waitForSelector(".sheet[role=dialog]", { timeout: 15000 }).catch(() => {});
+    await sleep(500);
+    const ddsp = await page.evaluate(() => ({ t: document.querySelector('.sheet [data-testid="disposal-tag"]')?.textContent || "", inLine: !!document.querySelector('.sheet [data-testid="detail-market"] [data-testid="disposal-tag"]') }));
+    log("個股頁處置標示", JSON.stringify({ code: first?.code, list: first?.disp, detail: ddsp }));
+    check(first?.disp === undefined || (first.disp ? ddsp.t === first.disp && ddsp.inLine : !ddsp.t), "個股頁的處置股在「族群・上市／上櫃」那一行標「處置 起～迄」，和當沖排行的標示一致", JSON.stringify({ code: first?.code, list: first?.disp, detail: ddsp }));
     const dtTitle = await page.$eval(".sheet[role=dialog]", (e) => e.getAttribute("aria-label") || "").catch(() => "");
     check(!!first && dtTitle.includes(first.code), "點當沖排行第一名會打開該股的個股頁", `${first?.code} → ${dtTitle}`);
     await page.click('button[aria-label="返回"]').catch(() => {});

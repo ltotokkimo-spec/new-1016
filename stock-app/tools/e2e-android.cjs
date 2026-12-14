@@ -1879,6 +1879,11 @@ function check(ok, name, detail = "") {
   check(/美股市值 NT\$[\d,]+/.test(usHold.cardText) && /累計損益 [+-]NT\$[\d,]+/.test(usHold.cardText), "美股市值卡片的市值、累計損益都用台幣 NT$", usHold.cardText);
   const advWrap = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-advice"]')].map((e) => { const c = getComputedStyle(e); return { ws: c.whiteSpace, ov: c.overflow, cut: e.scrollWidth > e.clientWidth + 1 }; }));
   check(advWrap.every((a) => a.ws !== "nowrap" && !a.cut), "持股每檔的建議文字自動換行、不被切掉", JSON.stringify(advWrap.slice(0, 3)));
+  // 12/14 使用者：持股頁個股加「參考停損」＝均價 −8%（ETF、美股不顯示；只顯示，不自動賣）
+  const hrs = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => { const code = it?.querySelector(".name .num")?.textContent?.trim() || ""; const avg = /均價 \$?([\d,.]+)/.exec(it?.querySelector('[data-testid="hold-avg"]')?.innerText || "")?.[1]; return { code, avg: avg ? Number(avg.replace(/,/g, "")) : NaN, t: it?.querySelector('[data-testid="hold-refstop"]')?.innerText.replace(/\s+/g, " ") || "" }; }));
+  log("持股參考停損", JSON.stringify(hrs));
+  const hrsOk = hrs.every((x) => { const stock = /^[1-9]\d{3}$/.test(x.code); if (!stock) return !x.t; const m = /^(?:參考停損 ([\d,.]+)（現價離停損 [+-]\d+\.\d%）・成本 −8%，僅供參考，不會自動賣出，也不下單|已跌破參考停損 ([\d,.]+)（成本 −8%・僅供參考，不會自動賣出，也不下單）)$/.exec(x.t); if (!m) return false; const v = Number((m[1] || m[2]).replace(/,/g, "")); return !Number.isFinite(x.avg) || Math.abs(v - x.avg * 0.92) <= Math.max(0.06, x.avg * 0.0011); });
+  check(hrs.length > 0 && hrsOk, "持股頁個股顯示「參考停損＝均價×0.92（現價離停損 x.x%）」，ETF／美股不顯示", JSON.stringify(hrs).slice(0, 240));
   // 12/14 使用者：持股頁的處置股也加一樣的「處置 起～迄」標示（在股票名稱那一行）
   const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
   log("持股處置標示", JSON.stringify(hdsp));

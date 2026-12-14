@@ -7,6 +7,7 @@ import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
 import { DisposalTag } from "./disposalTag";
+import { holdRefStop } from "../engine/holdStop";
 import { ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, VoteTag, voteOf } from "./modelView";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
@@ -1233,6 +1234,15 @@ function HoldingRow({ v, open, onEsb, fx, brokers }: { v: any; open: (s: Scored)
         <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
         {v.market !== "US" && <ModelNoteText code={v.code} />}
         <CostValue shares={v.shares} avgCost={v.cost} price={v.price} us={v.market === "US"} fx={fx} />
+        {(() => {
+          // 12/14 使用者：個股加「參考停損」＝均價 −8%（只顯示，不會自動賣出）
+          const r = holdRefStop(v.code, v.market, v.cost, v.price);
+          if (!r) return null;
+          const note = "僅供參考，不會自動賣出，也不下單";
+          return r.broken
+            ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)", fontWeight: 600 }} data-testid="hold-refstop" data-broken="1">已跌破參考停損 {fmtPrice(r.stop)}（成本 −8%・{note}）</div>
+            : <div class="sub muted" style={{ whiteSpace: "normal" }} data-testid="hold-refstop">參考停損 {fmtPrice(r.stop)}{Number.isFinite(r.dist) ? `（現價離停損 ${r.dist >= 0 ? "+" : ""}${(r.dist * 100).toFixed(1)}%）` : ""}・成本 −8%，{note}</div>;
+        })()}
         <div class="sub" style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip" }} data-testid="hold-advice">{v.advice.join("；")}</div>
       </div>
       <div class="px">

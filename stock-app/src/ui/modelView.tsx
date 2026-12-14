@@ -135,16 +135,11 @@ export function voteView(v: { votes?: number; vol_pct?: number }): { shown?: num
   return { shown: deducted ? Math.max(0, v.votes - 1) : v.votes, orig: v.votes, deducted };
 }
 /** 「模型」圖示：神經網路大腦（紫→粉漸層，12/8 使用者選的 B 款）；漸層 id 加前綴避免和頁面其他 id 撞名 */
+// 12/14：原本每個圖示都是一份內嵌 SVG（漸層、id 重複），我的實單一頁有幾十個；模擬器的軟體繪圖在這頁整台當掉（第 4 台 12/8 起每次）。
+// 改成全頁共用同一張圖（data URI，瀏覽器只解碼一次），外觀不變
+const MODEL_ICON_SRC = `data:image/svg+xml;charset=utf-8,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><defs><linearGradient id="sr-model-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c3aed" /><stop offset="1" stop-color="#ec4899" /></linearGradient></defs><path d="M32 7c-5-2-12 0-14 6-7 0-11 7-8 13-5 4-4 12 2 15 0 7 7 11 13 9 3 5 7 7 7 7s4-2 7-7c6 2 13-2 13-9 6-3 7-11 2-15 3-6-1-13-8-13-2-6-9-8-14-6z" fill="url(#sr-model-grad)" opacity=".15" /><path d="M32 7c-5-2-12 0-14 6-7 0-11 7-8 13-5 4-4 12 2 15 0 7 7 11 13 9 3 5 7 7 7 7s4-2 7-7c6 2 13-2 13-9 6-3 7-11 2-15 3-6-1-13-8-13-2-6-9-8-14-6z" fill="none" stroke="url(#sr-model-grad)" stroke-width="3" /><g stroke="url(#sr-model-grad)" stroke-width="1.8" fill="none"><path d="M20 20L32 16 44 20M20 20l-4 12 8 10M44 20l4 12-8 10M24 42l8 8 8-8M32 16v14M20 20l12 10 12-10M16 32h32M32 30l-8 12M32 30l8 12" /></g><g fill="#fff" stroke="url(#sr-model-grad)" stroke-width="2.2"><circle cx="32" cy="16" r="3.2" /><circle cx="20" cy="20" r="3.2" /><circle cx="44" cy="20" r="3.2" /><circle cx="16" cy="32" r="3.2" /><circle cx="48" cy="32" r="3.2" /><circle cx="32" cy="30" r="3.6" /><circle cx="24" cy="42" r="3.2" /><circle cx="40" cy="42" r="3.2" /><circle cx="32" cy="50" r="3.2" /></g></svg>')}`;
 export function ModelIcon() {
-  return (
-    <svg width="1.1em" height="1.1em" viewBox="0 0 64 64" aria-hidden="true" style={{ verticalAlign: "-0.2em", marginRight: "3px", flex: "none" }} data-testid="model-icon">
-      <defs><linearGradient id="sr-model-grad" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7c3aed" /><stop offset="1" stop-color="#ec4899" /></linearGradient></defs>
-      <path d="M32 7c-5-2-12 0-14 6-7 0-11 7-8 13-5 4-4 12 2 15 0 7 7 11 13 9 3 5 7 7 7 7s4-2 7-7c6 2 13-2 13-9 6-3 7-11 2-15 3-6-1-13-8-13-2-6-9-8-14-6z" fill="url(#sr-model-grad)" opacity=".15" />
-      <path d="M32 7c-5-2-12 0-14 6-7 0-11 7-8 13-5 4-4 12 2 15 0 7 7 11 13 9 3 5 7 7 7 7s4-2 7-7c6 2 13-2 13-9 6-3 7-11 2-15 3-6-1-13-8-13-2-6-9-8-14-6z" fill="none" stroke="url(#sr-model-grad)" stroke-width="3" />
-      <g stroke="url(#sr-model-grad)" stroke-width="1.8" fill="none"><path d="M20 20L32 16 44 20M20 20l-4 12 8 10M44 20l4 12-8 10M24 42l8 8 8-8M32 16v14M20 20l12 10 12-10M16 32h32M32 30l-8 12M32 30l8 12" /></g>
-      <g fill="#fff" stroke="url(#sr-model-grad)" stroke-width="2.2"><circle cx="32" cy="16" r="3.2" /><circle cx="20" cy="20" r="3.2" /><circle cx="44" cy="20" r="3.2" /><circle cx="16" cy="32" r="3.2" /><circle cx="48" cy="32" r="3.2" /><circle cx="32" cy="30" r="3.6" /><circle cx="24" cy="42" r="3.2" /><circle cx="40" cy="42" r="3.2" /><circle cx="32" cy="50" r="3.2" /></g>
-    </svg>
-  );
+  return <img src={MODEL_ICON_SRC} width={16} height={16} alt="" aria-hidden="true" style={{ width: "1.1em", height: "1.1em", verticalAlign: "-0.2em", marginRight: "3px", flex: "none", display: "inline-block" }} data-testid="model-icon" />;
 }
 /** 模型判讀的免責小字：這個投票沒有通過交易驗證，只供參考（有任何一檔被標時顯示一次） */
 export function ModelCaveat({ codes }: { codes: string[] }) {

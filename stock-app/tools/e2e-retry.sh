@@ -28,8 +28,24 @@ for i in 1 2 3; do
   rm -f e2e-warnings.txt # 只留最後一次的警告
   # 12/2：上一次模擬手機整台沒了（adb: device not found）時，先開機再跑，不要直接 adb install 失敗
   if ! adb get-state > /dev/null 2>&1; then reboot_emulator || { echo "::error::模擬手機重新開機失敗"; echo "模擬手機當掉" > e2e-flaky.txt; exit 1; }; fi
+  # 12/14：第 4 台整台模擬器消失時抓不到原因（手機已經不在，讀不到手機紀錄）→ 在主機上邊跑邊記：主機記憶體、模擬器程序用量、手機紀錄
+  rm -f /tmp/e2e-mon.txt /tmp/e2e-logcat.txt
+  ( while true; do echo "$(date +%T) 主機可用 $(free -m | awk '/Mem:/{print $7}') MB・模擬器 RSS $(ps -C qemu-system-x86_64 -o rss= 2>/dev/null | awk '{s+=$1} END{print int(s/1024)}') MB・CPU $(ps -C qemu-system-x86_64 -o %cpu= 2>/dev/null | head -1)"; sleep 15; done > /tmp/e2e-mon.txt 2>&1 ) &
+  MON=$!
+  ( adb logcat -c 2>/dev/null; adb logcat -v time 2>/dev/null > /tmp/e2e-logcat.txt ) &
+  LCAT=$!
   node tools/e2e-android.cjs "$apk"
   rc=$?
+  kill "$MON" "$LCAT" 2>/dev/null; pkill -f "adb logcat -v time" 2>/dev/null
+  if [ "$rc" -ne 0 ]; then
+    echo "===== 當機證據（第 $i 次）====="
+    echo "--- 主機與模擬器記憶體（最後 12 筆，每 15 秒一筆）"; tail -12 /tmp/e2e-mon.txt
+    echo "--- 系統砍程序紀錄"; sudo dmesg 2>/dev/null | grep -iE "oom|killed process|out of memory|qemu|segfault" | tail -15
+    echo "--- 模擬器自己的訊息"; tail -20 /tmp/emulator2.log 2>/dev/null
+    echo "--- 手機紀錄（當機、WebView、記憶體）"; grep -iE "fatal|crash|died|lowmemory|lmkd|kill|chromium.*(error|crash)|renderer|ANR|watchdog|tombstone|signal" /tmp/e2e-logcat.txt | tail -40
+    echo "--- 手機紀錄最後 25 行"; tail -25 /tmp/e2e-logcat.txt
+    echo "===== 當機證據結束 ====="
+  fi
   # 12/2：剛重新開機的模擬手機第一次實測常因為系統還沒穩（免責聲明沒出現等）失敗，不是程式錯誤 → 當成當掉再重跑
   if [ "$rc" -ne 0 ] && [ "$rc" -ne 75 ] && [ "$rc" -ne 76 ] && [ "$REBOOTED" -eq 1 ]; then echo "::warning::剛重新開機的模擬手機實測失敗，當成模擬器問題重跑"; rc=76; fi
   REBOOTED=0

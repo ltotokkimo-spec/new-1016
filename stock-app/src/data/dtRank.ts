@@ -94,3 +94,15 @@ export function useDtRank(): DtView {
   }, []);
   return view;
 }
+
+/** 處置股標示用（12/14 使用者：選股列表的處置股也要標）：拿處置／可當沖名單，載入完成時重畫 */
+export function useDtFlags(): DtFlagsData | undefined {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const l = () => force((n) => n + 1);
+    listeners.add(l);
+    startDtRank();
+    return () => { listeners.delete(l); };
+  }, []);
+  return flags;
+}

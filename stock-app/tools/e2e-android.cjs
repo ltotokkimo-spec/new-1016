@@ -614,6 +614,11 @@ function check(ok, name, detail = "") {
     check(false, "當沖分頁測試", String(e).slice(0, 200));
   }
   await page.click(".seg button:nth-child(1)");
+  // 處置股標示（12/14 使用者：力旺 3529 是處置股，選股列表「外資5日 … 張」後面要標，所有處置股同一規則）
+  await sleep(800);
+  const dsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="disposal-tag"]')].map((e) => ({ name: e.closest(".item")?.querySelector(".name")?.textContent || "", t: e.textContent, sub: /外資5日 [^・]*$/.test(e.parentElement?.innerText || "") })));
+  log("選股處置標示", JSON.stringify(dsp));
+  check(dsp.every((x) => /^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) && x.sub), "選股列表的處置股在「外資5日 … 張」後面標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(dsp).slice(0, 200));
 
   // 族群
   await page.click("nav.tabs button:nth-child(2)");

@@ -6,6 +6,7 @@ import { nameLookup, parseOcrShots, soldByOmission, type OcrLine } from "../engi
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
+import { DisposalTag } from "./disposalTag";
 import { ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, VoteTag, voteOf } from "./modelView";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
@@ -264,7 +265,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
         <div class="sub" style={{ whiteSpace: "normal" }}>
           {s.sector}
           {isEtf(s.code) && s.volume ? <>・量 <b class="num">{Math.round(s.volume / 1000).toLocaleString("zh-TW")}</b> 張</> : null}
-          {s.market !== "US" ? <>・外資5日 <span class={cls(s.foreign5)}>{lots(s.foreign5)}</span></> : <>・相對大盤 <span class={cls(s.rsVsIndex1m)}>{fmtPct(s.rsVsIndex1m)}</span></>}
+          {s.market !== "US" ? <>・外資5日 <span class={cls(s.foreign5)}>{lots(s.foreign5)}</span><DisposalTag code={s.code} /></> : <>・相對大盤 <span class={cls(s.rsVsIndex1m)}>{fmtPct(s.rsVsIndex1m)}</span></>}
         </div>
         {s.blocked?.length && !s.refOnly ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)" }} data-testid="blocked-why">未列買入：{s.blocked.join("、")}</div> : null}
         {quad && <div class="sub" style={{ whiteSpace: "normal", display: "flex", flexWrap: "wrap", gap: "1px 10px" }} data-testid="quad-info">

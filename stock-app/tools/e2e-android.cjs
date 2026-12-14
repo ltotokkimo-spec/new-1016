@@ -1821,7 +1821,7 @@ function check(ok, name, detail = "") {
   await page.fill("#h-code", "2330");
   await page.fill("#h-shares", "1000");
   await page.fill("#h-cost", "2000");
-  await page.click("text=儲存");
+  await page.click('[data-testid="hold-save"]'); // 12/15：持股頁有「儲存評語」（模型評語，隱藏）也含「儲存」，text=儲存 會點到它
   await page.waitForSelector(".list .item", { timeout: 10000 });
   const hold = await page.$eval(".list .item", (e) => e.innerText.replace(/\s+/g, " "));
   log("持股", hold);
@@ -1839,7 +1839,7 @@ function check(ok, name, detail = "") {
     await page.fill("#h-code", code);
     await page.fill("#h-shares", "1000");
     await page.fill("#h-cost", cost);
-    await page.click("text=儲存");
+    await page.click('[data-testid="hold-save"]'); // 12/15：持股頁有「儲存評語」（模型評語，隱藏）也含「儲存」，text=儲存 會點到它
     await sleep(500);
   }
   await page.waitForFunction(() => document.querySelectorAll(".list .item").length >= 4, null, { timeout: 10000 });
@@ -1899,7 +1899,7 @@ function check(ok, name, detail = "") {
   await page.fill("#h-code", "AAPL");
   await page.fill("#h-shares", "10");
   await page.fill("#h-cost", "100");
-  await page.click("text=儲存");
+  await page.click('[data-testid="hold-save"]'); // 12/15：持股頁有「儲存評語」（模型評語，隱藏）也含「儲存」，text=儲存 會點到它
   await page.waitForFunction(() => [...document.querySelectorAll(".list .item")].some((e) => /AAPL/.test(e.innerText) && /累計損益\s*[+-]NT\$/.test(e.querySelector('[data-testid="hold-pnl"]')?.innerText || "")), null, { timeout: 120000 }).catch(() => {});
   const usHold = await page.evaluate(() => {
     const it = [...document.querySelectorAll(".list .item")].find((e) => /AAPL/.test(e.innerText));

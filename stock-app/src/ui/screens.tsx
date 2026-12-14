@@ -1312,7 +1312,7 @@ function HoldingForm({ initial, onDone, broker = initial?.broker ?? "pocket" }: 
         </div>
         <div class="muted" style={{ fontSize: "12px" }}>台股 1 張 = 1000 股；零股直接填股數。</div>
         {err && <div class="error">{err}</div>}
-        <button class="btn block" onClick={save}>儲存</button>
+        <button class="btn block" onClick={save} data-testid="hold-save">儲存</button>
         {isEdit && <button class="btn danger block" onClick={remove}>刪除這檔持股</button>}
       </div>
     </Sheet>

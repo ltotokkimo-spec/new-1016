@@ -1874,6 +1874,10 @@ function check(ok, name, detail = "") {
   check(/美股市值 NT\$[\d,]+/.test(usHold.cardText) && /累計損益 [+-]NT\$[\d,]+/.test(usHold.cardText), "美股市值卡片的市值、累計損益都用台幣 NT$", usHold.cardText);
   const advWrap = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-advice"]')].map((e) => { const c = getComputedStyle(e); return { ws: c.whiteSpace, ov: c.overflow, cut: e.scrollWidth > e.clientWidth + 1 }; }));
   check(advWrap.every((a) => a.ws !== "nowrap" && !a.cut), "持股每檔的建議文字自動換行、不被切掉", JSON.stringify(advWrap.slice(0, 3)));
+  // 12/14 使用者：持股頁的處置股也加一樣的「處置 起～迄」標示（在股票名稱那一行）
+  const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
+  log("持股處置標示", JSON.stringify(hdsp));
+  check(hdsp.every((x) => /^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) && x.inName), "持股頁的處置股在名稱旁標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(hdsp).slice(0, 200));
   const pnlCards = await page.evaluate(() => ({ tw: document.querySelector('[data-testid="tw-pnl"]')?.innerText.replace(/\s+/g, " ") || "", us: document.querySelector('[data-testid="us-pnl"]')?.innerText.replace(/\s+/g, " ") || "" }));
   check(/^累計損益 [+-]?[\d.,]+( 萬| 億)?（[+-]?\d+\.\d%）$/.test(pnlCards.tw) && /^累計損益 [+-]NT\$[\d,]+（[+-]?\d+\.\d%）$/.test(pnlCards.us), "台股、美股市值卡片的損益標明「累計損益」", JSON.stringify(pnlCards));
   const cardCost = await page.evaluate(() => ({ tw: document.querySelector('[data-testid="tw-cost"]')?.innerText.replace(/\s+/g, " ") || "", us: document.querySelector('[data-testid="us-cost"]')?.innerText.replace(/\s+/g, " ") || "" }));

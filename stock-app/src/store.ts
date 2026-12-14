@@ -27,6 +27,7 @@ import type { ActiveTrack } from "./engine/activeTrack";
 import { liveUrl, parseLive, preOpen, type LiveQuote } from "./data/twLive";
 import { esbLiveUrl, parseEsbLive } from "./data/esb";
 import { twHistory } from "./data/history";
+import { stampHoldings } from "./engine/holdStop";
 import { setAlertWatch, type AlertWatchItem } from "./lib/alerts";
 import { parseRevenue, revenueUrls, type Revenue } from "./data/revenue";
 import { DUAL_REAL } from "./engine/dualReal";
@@ -335,7 +336,11 @@ async function initInner() {
   // 舊版快照沒有 ETF，直接當作沒有資料重抓
   const twSnap = twSnap0?.version === TW_SNAPSHOT_VERSION ? twSnap0 : undefined;
   mark("kvRead");
-  set({ holdings: holdings ?? [], settings: settings ?? { apiKey: "" }, reports: reports ?? {}, spend: spend ?? [], loaded: true });
+  // 12/15：舊持股沒有加入日 → 記成今天（移動停損從今天起算），存回去
+  const hs0 = holdings ?? [];
+  const hs = stampHoldings(hs0, [], taipeiToday());
+  if (hs.some((h, i) => h !== hs0[i])) void kv.set("holdings", hs);
+  set({ holdings: hs, settings: settings ?? { apiKey: "" }, reports: reports ?? {}, spend: spend ?? [], loaded: true });
   if (twSnap) applyTw(twSnap);
   if (usSnap) applyUs(usSnap);
   if (esbSnap) applyEsb(esbSnap);
@@ -636,10 +641,40 @@ export function holdingViews(hs: Holding[] = state.holdings, livePrice?: (h: Hol
   });
 }
 
-export async function saveHoldings(holdings: Holding[]) {
+export async function saveHoldings(next: Holding[]) {
+  const holdings = stampHoldings(next, state.holdings, taipeiToday()); // 12/15：記下加入日，移動停損從這天起算
   set({ holdings });
   await kv.set("holdings", holdings);
   ensureUsHoldings(); // 照片匯入、手動新增都一樣：清單外的美股自動下載
+}
+
+/** 持股頁移動停損（12/15）：每檔個股從加入日起的最高收盤價（加上今天的即時價），只升不降，存在持股資料裡 */
+let holdPeakBusy = false;
+export async function syncHoldPeaks() {
+  if (holdPeakBusy) return;
+  holdPeakBusy = true;
+  try {
+    const today = taipeiToday();
+    const peaks: Record<string, number> = {};
+    for (const h of state.holdings) {
+      const k = `${h.code}|${h.since}`;
+      if (h.market === "US" || !/^[1-9]\d{3}$/.test(h.code) || !h.since || k in peaks) continue;
+      let bars: { date: string; close: number }[] = [];
+      try { bars = await twHistory(fetcher, kv, h.code, h.market === "TPEX" ? "TPEX" : "TWSE", 6, Date.now(), undefined, true); } catch { /* 抓不到日 K：只用即時價 */ }
+      const q = state.live[h.code];
+      const live = q && q.date === today && Number.isFinite(q.price) ? q.price : undefined;
+      const pk = trailPeak(bars.map((b) => ({ date: b.date, close: b.close })), h.since, live);
+      if (pk !== undefined) peaks[k] = pk;
+    }
+    let changed = false;
+    const next = state.holdings.map((h) => {
+      const pk = peaks[`${h.code}|${h.since}`];
+      if (pk === undefined || (h.peak !== undefined && pk <= h.peak + 1e-9)) return h;
+      changed = true;
+      return { ...h, peak: pk };
+    });
+    if (changed) { set({ holdings: next }); await kv.set("holdings", next); }
+  } finally { holdPeakBusy = false; }
 }
 
 /** 持股裡有、但還沒下載的美股代號 */

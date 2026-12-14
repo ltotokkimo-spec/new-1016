@@ -1916,8 +1916,21 @@ function check(ok, name, detail = "") {
   // 12/14 使用者：持股頁個股加「參考停損」＝均價 −8%（ETF、美股不顯示；只顯示，不自動賣）
   const hrs = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => { const code = it?.querySelector(".name .num")?.textContent?.trim() || ""; const avg = /均價 \$?([\d,.]+)/.exec(it?.querySelector('[data-testid="hold-avg"]')?.innerText || "")?.[1]; return { code, avg: avg ? Number(avg.replace(/,/g, "")) : NaN, t: it?.querySelector('[data-testid="hold-refstop"]')?.innerText.replace(/\s+/g, " ") || "" }; }));
   log("持股參考停損", JSON.stringify(hrs));
-  const hrsOk = hrs.every((x) => { const stock = /^[1-9]\d{3}$/.test(x.code); if (!stock) return !x.t; const m = /^(?:參考停損 ([\d,.]+)（現價離停損 [+-]\d+\.\d%）・成本 −8%，僅供參考，不會自動賣出，也不下單|已跌破參考停損 ([\d,.]+)（成本 −8%・僅供參考，不會自動賣出，也不下單）)$/.exec(x.t); if (!m) return false; const v = Number((m[1] || m[2]).replace(/,/g, "")); return !Number.isFinite(x.avg) || Math.abs(v - x.avg * 0.92) <= Math.max(0.06, x.avg * 0.0011); });
-  check(hrs.length > 0 && hrsOk, "持股頁個股顯示「參考停損＝均價×0.92（現價離停損 x.x%）」，ETF／美股不顯示", JSON.stringify(hrs).slice(0, 240));
+  // 12/15 使用者：改移動停損，從加入持股那天起算：停損＝max（均價×0.92，加入後最高價×0.88）；這裡的持股都是今天加的
+  const hrsOk = hrs.every((x) => {
+    const stock = /^[1-9]\d{3}$/.test(x.code); if (!stock) return !x.t;
+    const note = "僅供參考，不會自動賣出，也不下單", how = "(?:成本 −8%；(\\d+/\\d+) 加入後最高價 −12% 超過它就往上移|移動停損：(\\d+/\\d+) 加入後最高 ([\\d,.]+) −12%)";
+    const m = new RegExp(`^(?:參考停損 ([\\d,.]+)（現價離停損 [+-]\\d+\\.\\d%）・${how}，${note}|已跌破參考停損 ([\\d,.]+)（${how}・${note}）)$`).exec(x.t);
+    if (!m) return false;
+    const num = (t) => Number(String(t).replace(/,/g, ""));
+    const v = num(m[1] || m[5]), day = m[2] || m[3] || m[6] || m[7], peak = m[4] || m[8];
+    const now = new Date(Date.now() + 8 * 3600e3), today = `${now.getUTCMonth() + 1}/${now.getUTCDate()}`;
+    if (day !== today) return false;
+    if (!Number.isFinite(x.avg)) return true;
+    const want = peak ? num(peak) * 0.88 : x.avg * 0.92;
+    return (!peak || want > x.avg * 0.92) && Math.abs(v - want) <= Math.max(0.06, want * 0.0011);
+  });
+  check(hrs.length > 0 && hrsOk, "持股頁個股顯示「參考停損＝max（均價×0.92，加入後最高價×0.88）」移動停損、從加入那天起算，ETF／美股不顯示", JSON.stringify(hrs).slice(0, 300));
   // 12/14 使用者：持股頁的處置股也加一樣的「處置 起～迄」標示（在股票名稱那一行）
   const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
   log("持股處置標示", JSON.stringify(hdsp));

@@ -12,7 +12,7 @@ import { ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, V
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   LIVE_MS,
-  findScored, getFetcher, getKv, getState, holdingViews, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
+  findScored, getFetcher, getKv, getState, holdingViews, syncHoldPeaks, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
   addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
@@ -843,6 +843,9 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const hs = useStore((s) => s.holdings);
   useEffect(() => { void refreshModelViews(); }, []);
   const twCodes = hs.filter((h) => h.market !== "US").map((h) => h.code);
+  // 12/15 持股移動停損：持股或即時價變動時，更新每檔加入後的最高價（只升不降）
+  const peakKey = hs.map((h) => `${h.code}|${h.since ?? ""}|${live[h.code]?.price ?? ""}`).join(",");
+  useEffect(() => { void syncHoldPeaks(); }, [peakKey]);
   const usCodes = hs.filter((h) => h.market === "US").map((h) => h.code);
   const codeKey = twCodes.join(",") + "|" + usCodes.join(",");
   useEffect(() => {
@@ -1235,13 +1238,15 @@ function HoldingRow({ v, open, onEsb, fx, brokers }: { v: any; open: (s: Scored)
         {v.market !== "US" && <ModelNoteText code={v.code} />}
         <CostValue shares={v.shares} avgCost={v.cost} price={v.price} us={v.market === "US"} fx={fx} />
         {(() => {
-          // 12/14 使用者：個股加「參考停損」＝均價 −8%（只顯示，不會自動賣出）
-          const r = holdRefStop(v.code, v.market, v.cost, v.price);
+          // 12/14 使用者：個股加「參考停損」＝均價 −8%；12/15 改移動停損：加入後最高價 −12% 比較高就用它（只升不降，只顯示，不會自動賣出）
+          const r = holdRefStop(v.code, v.market, v.cost, v.price, v.peak);
           if (!r) return null;
           const note = "僅供參考，不會自動賣出，也不下單";
+          const md = (d?: string) => (d && d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}` : "");
+          const how = r.trail ? `移動停損：${md(v.since)} 加入後最高 ${fmtPrice(r.peak!)} −12%` : `成本 −8%${v.since ? `；${md(v.since)} 加入後最高價 −12% 超過它就往上移` : ""}`;
           return r.broken
-            ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)", fontWeight: 600 }} data-testid="hold-refstop" data-broken="1">已跌破參考停損 {fmtPrice(r.stop)}（成本 −8%・{note}）</div>
-            : <div class="sub muted" style={{ whiteSpace: "normal" }} data-testid="hold-refstop">參考停損 {fmtPrice(r.stop)}{Number.isFinite(r.dist) ? `（現價離停損 ${r.dist >= 0 ? "+" : ""}${(r.dist * 100).toFixed(1)}%）` : ""}・成本 −8%，{note}</div>;
+            ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)", fontWeight: 600 }} data-testid="hold-refstop" data-broken="1" data-trail={r.trail ? "1" : undefined}>已跌破參考停損 {fmtPrice(r.stop)}（{how}・{note}）</div>
+            : <div class="sub muted" style={{ whiteSpace: "normal" }} data-testid="hold-refstop" data-trail={r.trail ? "1" : undefined}>參考停損 {fmtPrice(r.stop)}{Number.isFinite(r.dist) ? `（現價離停損 ${r.dist >= 0 ? "+" : ""}${(r.dist * 100).toFixed(1)}%）` : ""}・{how}，{note}</div>;
         })()}
         <div class="sub" style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip" }} data-testid="hold-advice">{v.advice.join("；")}</div>
       </div>

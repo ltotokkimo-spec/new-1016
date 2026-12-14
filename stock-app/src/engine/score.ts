@@ -225,6 +225,8 @@ export interface Holding {
   shares: number;
   cost: number; // 平均成本（每股）
   broker?: Broker; // 哪一家券商（11/10 使用者：分口袋、元大；舊資料沒有這欄＝口袋）
+  since?: string; // 12/15 使用者：加入持股那天（YYYYMMDD），移動停損從這天起算；舊資料第一次打開新版時記成當天
+  peak?: number; // 加入後看過的最高價（收盤價與盤中即時價），只升不降；移動停損＝最高價 −12%
 }
 
 export type Broker = "pocket" | "yuanta";
@@ -238,7 +240,10 @@ export function mergeHoldings<T extends Holding>(hs: T[]): (T & { brokers: Broke
     const k = `${h.market}:${h.code}`, prev = by.get(k);
     if (!prev) { by.set(k, { ...h, brokers: [brokerOf(h)] }); continue; }
     const shares = prev.shares + h.shares;
-    by.set(k, { ...prev, shares, cost: (prev.shares * prev.cost + h.shares * h.cost) / shares, brokers: [...new Set([...prev.brokers, brokerOf(h)])] });
+    // 12/15：加入日取較早的、最高價取較高的（移動停損用）
+    const since = [prev.since, h.since].filter(Boolean).sort()[0];
+    const peak = Math.max(prev.peak ?? 0, h.peak ?? 0) || undefined;
+    by.set(k, { ...prev, shares, cost: (prev.shares * prev.cost + h.shares * h.cost) / shares, brokers: [...new Set([...prev.brokers, brokerOf(h)])], ...(since ? { since } : {}), ...(peak ? { peak } : {}) });
   }
   return [...by.values()];
 }

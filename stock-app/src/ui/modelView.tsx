@@ -53,6 +53,18 @@ const daysOld = (d?: string) => {
   const ms = (v: string) => Date.parse(`${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}`);
   return Math.floor((ms(taipeiToday()) - ms(x)) / 86_400_000);
 };
+/** 風險溫度計（12/15 使用者，經模型對話）：標籤「第 N 級・等級名稱」，不顯示分數與舊的「次高」名稱；舊資料沒有 level 就用 bucketNo 對照 */
+export const RISK_LEVELS = ["低風險", "偏低", "中等", "偏高", "高風險"] as const;
+export type RiskTone = "green" | "yellow" | "red";
+export const RISK_TONE: Record<RiskTone, { bg: string; fg: string }> = { green: { bg: "#e7f6ec", fg: "#15803d" }, yellow: { bg: "#fdf6dc", fg: "#a16207" }, red: { bg: "#fde8e8", fg: "#b91c1c" } };
+export function riskLabel(r: { level?: string; bucketNo?: number }): { label: string; tone: RiskTone } | null {
+  const n = Number(r.bucketNo);
+  const lvl = r.level && (RISK_LEVELS as readonly string[]).includes(r.level) ? r.level : Number.isInteger(n) && n >= 1 && n <= 5 ? RISK_LEVELS[n - 1] : undefined;
+  if (!lvl) return null;
+  const no = Number.isInteger(n) && n >= 1 && n <= 5 ? n : RISK_LEVELS.indexOf(lvl as any) + 1;
+  const tone: RiskTone = lvl === "低風險" || lvl === "偏低" ? "green" : lvl === "高風險" ? "red" : "yellow";
+  return { label: `第 ${no} 級・${lvl}`, tone };
+}
 /** 大盤提醒摺疊卡（12/8 研究對話）：風險溫度計、預測市場事件指標、隔夜美股、40 日線；全是參考，不接任何下單規則 */
 export function MarketAlertCard() {
   useEffect(() => { void refreshInsights(); }, []);
@@ -61,7 +73,7 @@ export function MarketAlertCard() {
   const old = (d?: string) => daysOld(d) > 3;
   const cv = (t?: string) => (t ? <div class="muted" style={{ fontSize: "11px" }}>{t}</div> : null);
   const when = (d?: string, stale = false) => (d ? <span class="muted num" style={{ fontSize: "11px", marginLeft: "4px" }}>{stale ? "資料過舊・" : ""}{d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}` : d}</span> : stale ? <span class="muted" style={{ fontSize: "11px" }}> 資料過舊</span> : null);
-  if (m?.risk) rows.push({ k: "risk", stale: old(m.risk.asOf), node: <div><b>風險溫度計：</b>{m.risk.bucket ?? ""}{m.risk.bucketNo ? `（${m.risk.bucketNo}/5）` : ""}{when(m.risk.asOf, old(m.risk.asOf))}<div>{m.risk.text}</div>{cv(m.risk.caveat)}</div> });
+  if (m?.risk) { const rl = riskLabel(m.risk); rows.push({ k: "risk", stale: old(m.risk.asOf), node: <div><b>風險溫度計：</b>{rl && <span class="mvtag" style={{ marginLeft: 0, background: RISK_TONE[rl.tone].bg, color: RISK_TONE[rl.tone].fg, borderColor: RISK_TONE[rl.tone].fg }} data-testid="risk-level" data-tone={rl.tone}>{rl.label}</span>}{when(m.risk.asOf, old(m.risk.asOf))}<div data-testid="risk-text">{m.risk.text}</div>{cv(m.risk.caveat)}</div> }); }
   if (m?.poly) rows.push({ k: "poly", stale: old(m.poly.asOf), node: <div><b>預測市場事件指標：</b>{m.poly.bucket ?? ""}（只預測震盪大小，不預測方向）{when(m.poly.asOf, old(m.poly.asOf))}<div>{m.poly.text}</div>{cv(m.poly.caveat)}</div> });
   if (m?.overnight?.level) rows.push({ k: "overnight", stale: old(m.overnight.usDate), node: <div><b>隔夜美股燈號：</b>{m.overnight.level === "綠" ? "🟢" : m.overnight.level === "黃" ? "🟡" : m.overnight.level === "紅" ? "🔴" : ""}{m.overnight.level}{when(m.overnight.usDate, old(m.overnight.usDate))}{(m.overnight.reasons?.length ?? 0) > 0 && <div>{m.overnight.reasons!.join("、")}</div>}{cv(m.overnight.caveat)}</div> });
   if (m?.ma40?.below) rows.push({ k: "ma40", stale: old(m.ma40.asOf), node: <div><b>大盤 40 日線：</b>0050 在 40 日線下方{when(m.ma40.asOf, old(m.ma40.asOf))}{cv(m.ma40.caveat)}</div> });

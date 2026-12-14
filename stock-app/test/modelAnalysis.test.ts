@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { modelAnalysisText } from "../src/ui/aiEtf";
-import { voteView, voteOf, shapLists } from "../src/ui/modelView";
+import { voteView, voteOf, shapLists, riskLabel } from "../src/ui/modelView";
 
 describe("模型分析按鈕文字（12/8）", () => {
   it("只含日期、股名與代號，不含股數價格", () => {
@@ -101,4 +101,15 @@ describe("模型票數分類（12/14：模型未評）", async () => {
     expect(voteClass(mv, "1232", "20261225")).toBeUndefined();
     expect(voteClass(mv, "AAPL", "20261214")).toBeUndefined();
   });
+});
+
+describe("風險溫度計標籤（12/15：第 N 級・等級名稱）", () => {
+  it("有 level：第 4 級・偏高、黃色", () => expect(riskLabel({ level: "偏高", bucketNo: 4 })).toEqual({ label: "第 4 級・偏高", tone: "yellow" }));
+  it("舊資料沒有 level：用 bucketNo 對照", () => {
+    expect(riskLabel({ bucketNo: 1 })).toEqual({ label: "第 1 級・低風險", tone: "green" });
+    expect(riskLabel({ bucketNo: 2 })).toEqual({ label: "第 2 級・偏低", tone: "green" });
+    expect(riskLabel({ bucketNo: 3 })).toEqual({ label: "第 3 級・中等", tone: "yellow" });
+    expect(riskLabel({ bucketNo: 5 })).toEqual({ label: "第 5 級・高風險", tone: "red" });
+  });
+  it("都沒有：不顯示標籤", () => expect(riskLabel({})).toBeNull());
 });

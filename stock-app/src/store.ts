@@ -46,7 +46,7 @@ export const INSIGHTS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/g
 export interface InsightsData {
   version: number; asOf?: string; caveat?: string;
   market?: {
-    risk?: { asOf?: string; score?: number; bucket?: string; bucketNo?: number; fomc3d?: boolean; crash3?: boolean; text?: string; caveat?: string };
+    risk?: { asOf?: string; score?: number; bucket?: string; bucketNo?: number; level?: string; fomc3d?: boolean; crash3?: boolean; text?: string; caveat?: string };
     poly?: { asOf?: string; composite?: number; bucket?: string; text?: string; caveat?: string };
     overnight?: { level?: string; reasons?: string[]; usDate?: string; caveat?: string };
     ma40?: { asOf?: string; below?: boolean; gap?: number; caveat?: string };

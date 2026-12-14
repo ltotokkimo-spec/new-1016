@@ -1935,6 +1935,11 @@ function check(ok, name, detail = "") {
   const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
   log("持股處置標示", JSON.stringify(hdsp));
   check(hdsp.every((x) => /^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) && x.inName), "持股頁的處置股在名稱旁標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(hdsp).slice(0, 200));
+  { // 12/15 使用者：風險溫度計改白話「第 N 級・等級」（綠／黃／紅），不再顯示「次高」這類舊名稱
+    const rk = await page.evaluate(() => { const e = document.querySelector('[data-testid="risk-level"]'); return e ? { t: e.textContent, tone: e.getAttribute("data-tone"), all: document.querySelector('[data-testid="market-alert-risk"]')?.textContent || "" } : null; });
+    log("風險溫度計", JSON.stringify(rk));
+    if (rk) check(/^第 [1-5] 級・(低風險|偏低|中等|偏高|高風險)$/.test(rk.t) && ({ 低風險: "green", 偏低: "green", 中等: "yellow", 偏高: "yellow", 高風險: "red" })[rk.t.split("・")[1]] === rk.tone && !/(次高|次低|最高20%|最低20%)/.test(rk.all), "風險溫度計顯示「第 N 級・等級」與對應顏色，沒有舊的「次高」名稱", JSON.stringify(rk));
+  }
   const pnlCards = await page.evaluate(() => ({ tw: document.querySelector('[data-testid="tw-pnl"]')?.innerText.replace(/\s+/g, " ") || "", us: document.querySelector('[data-testid="us-pnl"]')?.innerText.replace(/\s+/g, " ") || "" }));
   check(/^累計損益 [+-]?[\d.,]+( 萬| 億)?（[+-]?\d+\.\d%）$/.test(pnlCards.tw) && /^累計損益 [+-]NT\$[\d,]+（[+-]?\d+\.\d%）$/.test(pnlCards.us), "台股、美股市值卡片的損益標明「累計損益」", JSON.stringify(pnlCards));
   const cardCost = await page.evaluate(() => ({ tw: document.querySelector('[data-testid="tw-cost"]')?.innerText.replace(/\s+/g, " ") || "", us: document.querySelector('[data-testid="us-cost"]')?.innerText.replace(/\s+/g, " ") || "" }));

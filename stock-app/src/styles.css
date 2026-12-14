@@ -299,3 +299,4 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .mvtag.buy { color: var(--up); background: var(--up-bg); border-color: var(--up); }
 .mvtag.watch { color: var(--hold); background: var(--hold-bg); border-color: var(--hold); }
 .mvtag.sell { color: var(--down); background: var(--down-bg); border-color: var(--down); }
+.mvtag.none { color: var(--muted); background: transparent; border-color: var(--line); font-weight: 600; }

@@ -155,7 +155,7 @@ export function ModelCaveat({ codes }: { codes: string[] }) {
 export function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
   const mv = useStore((s) => s.modelViews?.data);
   const v = modelViewOf(mv, code);
-  if (!v) return null;
+  if (!v) return voteClass(mv, code) === "none" ? <><UnratedTag />{note && <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.5, fontWeight: 400 }} data-testid="model-view-note">模型未評：{UNRATED_WHY}</div>}</> : null;
   const vo = voteOf(mv, code); // 12/11：立場與顏色一律用「扣高波動 1 票後」的票數，和選股分頁同一個函式（只改顯示）
   const stance = vo?.stance ?? v.stance;
   const label = stance === "buy" ? "買進" : stance === "sell" ? "不看好" : "觀望"; // 0 票只是兩模型都沒排前 30%，不是賣出訊號（研究對話建議用「不看好」）
@@ -179,10 +179,24 @@ export function voteOf(mv: Parameters<typeof modelViewOf>[0], code: string, toda
   if (vv.shown === undefined || vv.orig === undefined) return undefined;
   return { shown: vv.shown, orig: vv.orig, deducted: vv.deducted, stance: vv.shown >= 2 ? "buy" : vv.shown === 1 ? "watch" : "sell" };
 }
+export const UNRATED_WHY = "成交量不足（近 20 日平均成交金額未達 5,000 萬），模型池沒有收錄，不代表看好或不看好";
+/** 12/14：模型票數分類。表本身在（5 天內）但代號不在表裡＝「none」模型未評；表沒載入、過期或美股＝undefined（什麼都不顯示） */
+export function voteClass(mv: Parameters<typeof modelViewOf>[0], code: string, today = taipeiToday()): "buy" | "watch" | "sell" | "none" | undefined {
+  if (!mv?.views || /^[A-Z]/.test(code)) return undefined;
+  const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
+  if (!/^\d{8}$/.test(mv.asOf ?? "") || !(((ms(today) - ms(mv.asOf)) / 86_400_000) <= 5)) return undefined;
+  const vo = voteOf(mv, code, today);
+  if (vo) return vo.stance;
+  return mv.views[code] ? undefined : "none";
+}
+/** 灰色小標「模型未評」：不在模型池（成交量不足），不是 0 票 */
+export function UnratedTag() {
+  return <span class="mvtag none" data-testid="vote-unrated" title={UNRATED_WHY}><ModelIcon />模型未評</span>;
+}
 /** 選股列的小標籤「2票／1票／0票」；高波動扣票時加註原票數。與原本買入／觀望／離場評等分開。 */
 export function VoteTag({ code }: { code: string }) {
   const mv = useStore((s) => s.modelViews?.data);
   const v = voteOf(mv, code);
-  if (!v) return null;
+  if (!v) return voteClass(mv, code) === "none" ? <UnratedTag /> : null;
   return <span class={`mvtag ${v.stance}`} data-testid="vote-tag" data-votes={v.shown} data-stance={v.stance} title="模型票數：參考用，未通過交易驗證，不是買賣建議"><ModelIcon />{v.shown}票{v.deducted ? <span style={{ fontWeight: 400, marginLeft: "3px" }} data-testid="vote-deducted">（高波動已扣 1 票，原 {v.orig} 票）</span> : null}</span>;
 }

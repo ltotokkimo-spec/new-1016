@@ -82,3 +82,23 @@ describe("shapLists（白話加扣分）", () => {
     expect(shapLists(undefined)).toEqual({ plus: [], minus: [] });
   });
 });
+
+describe("模型票數分類（12/14：模型未評）", async () => {
+  const { voteClass } = await import("../src/ui/modelView");
+  const mv = { asOf: "20261211", views: { "2330": { stance: "buy", votes: 2, of: 2 }, "2317": { stance: "sell", votes: 0, of: 2 }, "1477": { stance: "watch", votes: 1, of: 2 } } } as any;
+  it("有票：2 票看好、1 票觀望", () => {
+    expect(voteClass(mv, "2330", "20261214")).toBe("buy");
+    expect(voteClass(mv, "1477", "20261214")).toBe("watch");
+  });
+  it("0 票是不看好，不是未評", () => {
+    expect(voteClass(mv, "2317", "20261214")).toBe("sell");
+  });
+  it("表在、代號不在表裡＝模型未評", () => {
+    expect(voteClass(mv, "1232", "20261214")).toBe("none");
+  });
+  it("表沒載入、過期或美股：不顯示（不當成未評）", () => {
+    expect(voteClass(undefined, "1232", "20261214")).toBeUndefined();
+    expect(voteClass(mv, "1232", "20261225")).toBeUndefined();
+    expect(voteClass(mv, "AAPL", "20261214")).toBeUndefined();
+  });
+});

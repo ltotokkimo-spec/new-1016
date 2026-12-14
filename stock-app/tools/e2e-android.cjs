@@ -625,6 +625,20 @@ function check(ok, name, detail = "") {
   log("選股處置標示", JSON.stringify(dsp));
   check(dsp.every((x) => /^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) && x.sub), "選股列表的處置股在「外資5日 … 張」後面標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(dsp).slice(0, 200));
 
+  // 12/14：模型池沒收錄的股票顯示灰色「模型未評」（不是 0 票）；「模型未評」篩選只留這些
+  try {
+    const un0 = await page.evaluate(() => ({ unrated: document.querySelectorAll('[data-testid="vote-unrated"]').length, voted: document.querySelectorAll('[data-testid="vote-tag"]').length, chip: !!document.querySelector('[data-testid="vote-filter-none"]') }));
+    if (un0.chip) {
+      await page.click('[data-testid="vote-filter-none"]');
+      await sleep(600);
+      const un1 = await page.evaluate(() => [...document.querySelectorAll(".list .item")].map((it) => ({ name: it.querySelector(".name")?.textContent || "", u: !!it.querySelector('[data-testid="vote-unrated"]'), v: !!it.querySelector('[data-testid="vote-tag"]') })));
+      log("模型未評", JSON.stringify({ ...un0, filtered: un1.length, sample: un1.slice(0, 4).map((x) => x.name) }));
+      check(un1.every((x) => x.u && !x.v), "「模型未評」篩選只列出沒有票數、標灰色「模型未評」的股票", JSON.stringify({ ...un0, n: un1.length, bad: un1.filter((x) => !x.u || x.v).slice(0, 3) }));
+      if (un1.length) await shot("02e-模型未評篩選");
+      await page.click('[data-testid="vote-filter-全部"]');
+      await sleep(400);
+    } else log("模型未評", "沒有票數資料，略過", JSON.stringify(un0));
+  } catch (e) { check(false, "模型未評測試", String(e).slice(0, 200)); }
   // 族群
   await page.click("nav.tabs button:nth-child(2)");
   await page.waitForSelector("table.sectors tbody tr", { timeout: 10000 });

@@ -193,6 +193,9 @@ class SummaryTab(TableTab):
     def rec_dt(self, rec):
         return rec.get("__ts")
 
+    def mark_key(self, rec):
+        return f"{self.sheet_var.get()}|{self.rec_sn(rec)}|{rec.get('Timestamp', '')}"
+
     def rec_date(self, rec):
         return rec.get("Date", "")
 

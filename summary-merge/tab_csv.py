@@ -269,6 +269,7 @@ class CsvTab(TableTab):
         if not path:
             return
         cols = [c for c in self.visible_cols() if c[0] != "__dup"]
+        rows = [dict(r, __mark=self.get_mark(r)) for r in rows]      # Mark 欄一起匯出
         try:
             if path.lower().endswith(".csv"):
                 csv_core.export_csv(path, cols, rows)

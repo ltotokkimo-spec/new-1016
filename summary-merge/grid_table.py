@@ -34,8 +34,10 @@ class _Font:
 
 class GridTable(ttk.Frame):
     def __init__(self, master, style_fn=None, on_double=None, on_context=None, on_header=None,
-                 on_select=None, on_copy=None):
+                 on_select=None, on_copy=None, on_edit=None, edit_cols=()):
         super().__init__(master)
+        self.on_edit, self.edit_cols = on_edit, set(edit_cols)   # 可直接打字編輯的欄位（雙擊）
+        self._editor = None
         self.style_fn = style_fn or (lambda r, k: None)
         self.on_double, self.on_context, self.on_header = on_double, on_context, on_header
         self.on_select, self.on_copy = on_select, on_copy
@@ -206,6 +208,8 @@ class GridTable(ttk.Frame):
 
     # ================================================================ 繪圖
     def redraw(self):
+        if self._editor:
+            self.close_editor(commit=True)
         self._draw_header()
         self._draw_body()
 
@@ -350,8 +354,51 @@ class GridTable(ttk.Frame):
 
     def _dclick(self, e):
         i = self.row_at(e.y)
-        if i is not None and self.on_double:
+        if i is None:
+            return
+        ci = self.col_at(e.x)
+        if self.on_edit and ci is not None and self.cols[ci][0] in self.edit_cols:
+            self.edit_cell(i, ci)
+        elif self.on_double:
             self.on_double(self.rows[i])
+
+    def edit_cell(self, i, ci):
+        """在格子上蓋一個輸入框；Enter 或點別處 = 儲存，Esc = 取消。"""
+        self.close_editor(commit=True)
+        if not (0 <= i < len(self.rows)) or not (0 <= ci < len(self.cols)):
+            return
+        if i < self.top or i >= self.top + self._visible_n():
+            self.ensure_visible(i)
+            self.redraw()
+        rec, key = self.rows[i], self.cols[ci][0]
+        x0 = sum(c[3] for c in self.cols[:ci])
+        w = self.cols[ci][3]
+        var = tk.StringVar(value=self.text_fn(rec, key))
+        ent = tk.Entry(self.body, textvariable=var, relief="solid", bd=1, font=self.font.desc)
+        win = self.body.create_window(x0, (i - self.top) * ROW_H, window=ent, anchor="nw",
+                                      width=max(w, 160), height=ROW_H)
+        ent.focus_set()
+        ent.select_range(0, "end")
+        ent.icursor("end")
+        self._editor = (ent, win, rec, key, var)
+        ent.bind("<Return>", lambda _e: (self.close_editor(True), self.body.focus_set(), "break")[2])
+        ent.bind("<Escape>", lambda _e: (self.close_editor(False), self.body.focus_set(), "break")[2])
+        ent.bind("<FocusOut>", lambda _e: self.close_editor(True))
+        ent.bind("<MouseWheel>", lambda _e: "break")
+
+    def close_editor(self, commit=True):
+        ed, self._editor = self._editor, None
+        if not ed:
+            return
+        ent, win, rec, key, var = ed
+        val = var.get()
+        try:
+            self.body.delete(win)
+            ent.destroy()
+        except Exception:  # noqa: BLE001
+            pass
+        if commit and self.on_edit:
+            self.on_edit(rec, key, val)
 
     def _open_sel(self):
         s = self.selected()

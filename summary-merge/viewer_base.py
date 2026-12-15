@@ -26,6 +26,7 @@ from datetime import datetime, time as dtime
 
 ALL = "全部"
 DUP_COL = "__dup"
+MARK_COL = "__mark"          # 最後一欄：使用者自己打字的備註（存在設定檔，可篩選）
 
 
 def open_path(path):
@@ -163,9 +164,20 @@ class TableTab:
         self.only_btn.pack(side="right")
         self.all_btn = ttk.Button(r2, text="↺ 顯示全部", command=self.show_all, state="disabled")
         self.all_btn.pack(side="right", padx=4)
-        for var in (self.sn_var, self.from_var, self.to_var):
+        r3 = ttk.Frame(flt)
+        r3.pack(fill="x", pady=(0, 2))
+        ttk.Label(r3, text="Mark").pack(side="left")
+        self.mark_var = tk.StringVar()
+        mark_ent = ttk.Entry(r3, textvariable=self.mark_var, width=30)
+        mark_ent.pack(side="left", padx=(4, 8))
+        self.has_mark_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(r3, text="只看有 Mark 的", variable=self.has_mark_var,
+                        command=lambda: self.refresh_view(scroll="top")).pack(side="left")
+        ttk.Label(r3, text="（Mark 欄雙擊即可打字記錄；Enter 儲存、Esc 取消；篩選比對 Mark 文字，可輸入多個關鍵字用空白隔開）",
+                  foreground="#888888").pack(side="left", padx=6)
+        for var in (self.sn_var, self.from_var, self.to_var, self.mark_var):
             var.trace_add("write", lambda *_a: self._debounce())
-        for ent in (sn_ent, self.from_ent, self.to_ent):
+        for ent in (sn_ent, self.from_ent, self.to_ent, mark_ent):
             self._entry_menu(ent)
 
         st = tk.Frame(f, bg="#F3F3F3")
@@ -177,9 +189,10 @@ class TableTab:
 
         tf = ttk.Frame(f)
         tf.pack(fill="both", expand=True, padx=6, pady=(2, 0))
-        self.grid = GridTable(tf, style_fn=self.cell_style, on_double=self.show_detail,
+        self.grid = GridTable(tf, style_fn=self._style, on_double=self.show_detail,
                               on_context=self.on_right_click, on_header=self.sort_by,
-                              on_select=self._on_select, on_copy=lambda: self.copy_rows(self.selected_recs()))
+                              on_select=self._on_select, on_copy=lambda: self.copy_rows(self.selected_recs()),
+                              on_edit=self.on_cell_edit, edit_cols=(MARK_COL,))
         self.grid.pack(fill="both", expand=True)
         self._col_keys = None
 
@@ -300,6 +313,8 @@ class TableTab:
             keys = [c[0] for c in cols]
             pos = keys.index(self.sn_key()) + 1 if self.sn_key() in keys else 1
             cols.insert(pos, (DUP_COL, "次數", "center"))
+        if cols:
+            cols.append((MARK_COL, "Mark", "w"))
         return cols
 
     def sn_key(self):
@@ -315,10 +330,57 @@ class TableTab:
     def text(self, rec, key):
         if key == DUP_COL:
             return f"{rec.get('__dup_no', 1)}/{rec.get('__dup_total', 1)}"
+        if key == MARK_COL:
+            return self.get_mark(rec)
         return self.cell(rec, key)
+
+    # ---------------------------------------------------------------- Mark（手動備註）
+    def mark_key(self, rec):
+        """一筆資料的識別（SN + 測試時間），重新載入、換電腦開同一份資料都對得上。"""
+        ts = self.rec_dt(rec)
+        return f"{self.rec_sn(rec)}|{ts.strftime('%Y%m%d%H%M%S') if ts else ''}"
+
+    def marks(self):
+        return self.cfg.setdefault("marks", {})
+
+    def get_mark(self, rec):
+        return self.marks().get(self.mark_key(rec), "")
+
+    def set_marks(self, recs, val):
+        val = " ".join(val.split())          # 換行、多餘空白整理成一行
+        m = self.marks()
+        for r in recs:
+            if val:
+                m[self.mark_key(r)] = val
+            else:
+                m.pop(self.mark_key(r), None)
+        self.shell.save()
+        self.refresh_view()
+
+    def on_cell_edit(self, rec, key, val):
+        if key == MARK_COL and val.strip() != self.get_mark(rec):
+            self.set_marks([rec], val)
+
+    def edit_mark(self, recs):
+        from tkinter import simpledialog
+        if not recs:
+            return
+        cur = self.get_mark(recs[0]) if len(recs) == 1 else ""
+        title = "編輯 Mark" if len(recs) == 1 else f"設定 {len(recs)} 列的 Mark"
+        v = simpledialog.askstring(title, "Mark（留空 = 清除）：", initialvalue=cur, parent=self.root)
+        if v is not None:
+            self.set_marks(recs, v)
+
+    def _style(self, rec, key):
+        if key == MARK_COL:
+            return ("#FFF8C5", "#5C4400", False) if self.get_mark(rec) else None
+        return self.cell_style(rec, key)
 
     def col_width(self, key, title):
         return max(60, min(320, 9 * len(title) + 24))
+
+    def _cw(self, key, title):
+        return 260 if key == MARK_COL else self.col_width(key, title)
 
     def _reset_sort(self):
         self.sort_key, self.sort_desc = None, False
@@ -427,6 +489,7 @@ class TableTab:
         sns = [s.lower() for s in re.split(r"[\s,;]+", self.sn_var.get().strip()) if s]
         combos = {k: v.get() for k, v in self.combo_vars.items() if v.get() != ALL}
         timed = fd or ft or td or tt
+        mk = [w for w in self.mark_var.get().lower().split() if w]
         out = []
         for r in self.records:
             if self.sel_dates and self.rec_date(r) not in self.sel_dates:
@@ -441,6 +504,10 @@ class TableTab:
                     continue
             if self.dup_var.get() and r.get("__dup_total", 1) < 2:
                 continue
+            if mk or self.has_mark_var.get():
+                m = self.get_mark(r).lower()
+                if not m or any(w not in m for w in mk):
+                    continue
             if timed:
                 ts = self.rec_dt(r)
                 if ts is None:
@@ -470,6 +537,8 @@ class TableTab:
         self.from_var.set("")
         self.to_var.set("")
         self.dup_var.set(False)
+        self.mark_var.set("")
+        self.has_mark_var.set(False)
         self.sel_dates = set()
         self.only_ids = None
         self._update_date_btn()
@@ -568,6 +637,9 @@ class TableTab:
             def k(r):
                 if sk == DUP_COL:
                     return (0, r.get("__dup_no", 1), "")
+                if sk == MARK_COL:
+                    m = self.get_mark(r).lower()
+                    return (0 if m else 1, 0, m) if not self.sort_desc else (1 if m else 0, 0, m)
                 v = self.sort_value(r, sk)
                 if not isinstance(v, str):
                     return (0, v, "")
@@ -588,7 +660,7 @@ class TableTab:
             widths = self.cfg.get("widths", {})
             self._col_keys = keys
             self._titles = {k: t for k, t, _a in cols}
-            gcols = [[k, t, a, widths.get(k, self.col_width(k, t))] for k, t, a in cols]
+            gcols = [[k, t, a, widths.get(k, self._cw(k, t))] for k, t, a in cols]
         else:
             gcols = self.grid.cols
         for c in gcols:
@@ -706,6 +778,11 @@ class TableTab:
         m.add_cascade(label="複製更多", menu=more)
         m.add_separator()
         m.add_command(label="查看詳細資料", command=lambda: self.show_detail(rec))
+        targets = sel if rec in sel else [rec]
+        m.add_command(label="編輯 Mark…" if len(targets) == 1 else f"設定選取 {len(targets)} 列的 Mark…",
+                      command=lambda: self.edit_mark(targets))
+        if any(self.get_mark(r) for r in targets):
+            m.add_command(label="清除 Mark", command=lambda: self.set_marks(targets, ""))
         self.context_extra(m, rec)
         m.add_separator()
         sn = self.rec_sn(rec)

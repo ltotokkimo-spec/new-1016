@@ -193,8 +193,8 @@ class SummaryTab(TableTab):
     def rec_dt(self, rec):
         return rec.get("__ts")
 
-    def mark_key(self, rec):
-        return f"{self.sheet_var.get()}|{self.rec_sn(rec)}|{rec.get('Timestamp', '')}"
+    def mark_key(self, rec, sheet=None):
+        return f"{sheet or self.sheet_var.get()}|{self.rec_sn(rec)}|{rec.get('Timestamp', '')}"
 
     def rec_date(self, rec):
         return rec.get("Date", "")
@@ -359,8 +359,16 @@ class SummaryTab(TableTab):
 
     def _write(self, path, data):
         from tkinter import messagebox
+        marks = self.marks()                       # 每筆資料帶上 Mark，匯出到最後一欄
+        headers, widths, data = dict(self.headers), {k: dict(v) for k, v in self.widths.items()}, dict(data)
+        for sh in merge_core.SHEETS:
+            if not headers.get(sh):
+                continue
+            data[sh] = [dict(r, Mark=marks.get(self.mark_key(r, sh), "")) for r in data.get(sh, [])]
+            headers[sh] = [h for h in (headers.get(sh) or []) if h != "Mark"] + ["Mark"]
+            widths.setdefault(sh, {})["Mark"] = 30
         try:
-            merge_core.write_output(path, self.headers, data, self.widths, self.file_info)
+            merge_core.write_output(path, headers, data, widths, self.file_info)
         except PermissionError:
             messagebox.showerror(self.TAB_TITLE, f"無法寫入，檔案可能正在 Excel 中開啟：\n{path}")
             return

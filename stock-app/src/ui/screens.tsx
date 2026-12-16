@@ -766,6 +766,41 @@ export function AiReportView({ r }: { r: AiReport }) {
 }
 
 // ---------------- 持股 ----------------
+// ---------------- 簡易個股頁（12/16）：盤中資金／族群輪動裡、App 評分名單沒有的股票（例如成交金額未達門檻）也要點得開 ----------------
+export function SimpleStockDetail({ code, name, onClose }: { code: string; name: string; onClose: () => void }) {
+  const lq = useStore((st) => st.live[code]);
+  useEffect(() => {
+    refreshLive([code]);
+    const retry = setTimeout(() => { if (!getState().live[code]) refreshLive([code]); }, 5000);
+    const t = setInterval(() => { if (livePolling()) refreshLive([code]); }, LIVE_MS);
+    return () => { clearInterval(t); clearTimeout(retry); };
+  }, [code]);
+  const [askCopied, setAskCopied] = useState("");
+  useEffect(() => {
+    const f = (e: Event) => setAskCopied((e as CustomEvent<boolean>).detail ? "已複製提問（題材・未來・新聞）。Claude 有帶入就按送出；沒帶入就長按輸入框「貼上」再送出。" : "沒辦法自動複製，請在 Claude 輸入股名後送出。");
+    window.addEventListener("ask-claude-copied", f);
+    return () => window.removeEventListener("ask-claude-copied", f);
+  }, []);
+  const market = lq?.ex === "otc" ? "TPEX" : lq?.ex === "tse" ? "TWSE" : undefined;
+  const chg = lq && lq.prevClose > 0 ? lq.price / lq.prevClose - 1 : NaN;
+  const intraday = !!lq && lq.date === taipeiToday() && !lq.final && marketOpen();
+  return (
+    <Sheet title={`${lq?.name || name} ${code}`} onClose={onClose}>
+      <div data-testid="simple-detail">
+        <div class="price num" data-testid="simple-price">{lq ? fmtPrice(lq.price) : "—"}</div>
+        <div class="num" style={{ fontSize: "13px", marginTop: "4px" }}>
+          {lq ? <><span class="muted">{intraday ? `盤中 ${lq.time.slice(0, 5)}` : `收盤 ${lq.date ? pretty(lq.date) : ""}`}</span>　<span class={cls(chg)} data-testid="simple-chg">{fmtPct(chg)}</span></> : <span class="muted">抓取現價中…</span>}
+        </div>
+        <div class="muted" style={{ fontSize: "13px", marginTop: "6px" }}>{market === "TPEX" ? "上櫃" : market === "TWSE" ? "上市" : ""}</div>
+      </div>
+      <div class="section-title" style={{ alignItems: "center" }}><span>走勢</span><AskClaudeButton prompt={askClaudePrompt({ name: lq?.name || name, code, market: market ?? "TWSE" }, taipeiToday())} /></div>
+      {askCopied && <div class="muted" style={{ fontSize: "12px", margin: "-4px 0 8px" }} data-testid="ask-claude-copied">{askCopied}</div>}
+      <div class="card">{market ? <IntradayChart code={code} market={market} /> : <div class="empty">載入中…</div>}</div>
+      <div class="notice" style={{ marginTop: "10px" }} data-testid="simple-note">這檔不在 App 的評分名單裡（例如平常成交金額未達 5 千萬的門檻），所以沒有評等、分數與法人資料，只提供報價、走勢與「問 Claude」。</div>
+    </Sheet>
+  );
+}
+
 // ---------------- 興櫃個股詳細（沒有評等，只有報價、走勢、我的損益） ----------------
 function EsbDetail({ h, onClose }: { h: { code: string; name: string; shares: number; cost: number }; onClose: () => void }) {
   // 和一般個股一樣用分頁切換「走勢／K 線圖」，記住上次看的（和一般個股共用同一個設定）

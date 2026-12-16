@@ -754,6 +754,18 @@ function check(ok, name, detail = "") {
     const rot = await page.evaluate(() => ({ head: document.querySelector('[data-testid="flow-headline"]').innerText, blocks: ["flow-now-in", "flow-now-out", "flow-d5-in", "flow-d5-out"].map((t) => !!document.querySelector(`[data-testid="${t}"]`)), note: document.querySelector('[data-testid="flow-note"]')?.innerText || "" }));
     log("族群輪動", JSON.stringify(rot));
     check(rot.head.length > 4 && rot.blocks.every(Boolean) && /推估/.test(rot.note), "族群「族群輪動」有大字標題、流入／流出／近 5 日增減四區與說明", JSON.stringify(rot).slice(0, 300));
+    const rot2 = await page.evaluate(() => ({
+      labels: [...document.querySelectorAll('[data-testid="flow-rotation"] [data-testid="flow-stock-label"]')].map((e) => e.innerText),
+      deltas: [...document.querySelectorAll('[data-testid="flow-rotation"] [data-testid="flow-delta"]')].map((e) => e.innerText).slice(0, 3),
+      noRecent: document.querySelector('[data-testid="flow-no-recent"]')?.innerText || "",
+      nowBlocks: !!document.querySelector('[data-testid="flow-now-in"]'),
+    }));
+    log("族群輪動白話", JSON.stringify(rot2));
+    check(rot2.labels.some((t) => /今日成交最大|這段時間成交最多的 3 檔/.test(t)) && rot2.deltas.every((t) => /資金占比比(今天稍早|近 5 日平均) [+-]?\d/.test(t)) && !rot2.deltas.some((t) => /^比重/.test(t)), "族群輪動股票有小標、比重改白話", JSON.stringify(rot2).slice(0, 300));
+    check(rot2.nowBlocks || /目前沒有最近一段的資料/.test(rot2.noRecent), "族群輪動沒有最近一段資料時顯示提示（不留白）", rot2.noRecent);
+    await page.click('[data-testid="flow-d5-in-help"]').catch(() => {});
+    const helpTxt = await page.$eval('[data-testid="flow-d5-in-help-text"]', (e) => e.innerText).catch(() => "");
+    check(/近 5 個交易日/.test(helpTxt), "族群輪動標題旁「？」有白話說明", helpTxt.slice(0, 80));
     await shot("04d-族群輪動-資金");
     // 點股票進個股頁（App 裡有這檔才可點）
     const code = await page.evaluate(() => document.querySelector('[data-testid="flow-rotation"] [data-testid="flow-stock"]')?.getAttribute("data-code") || "");

@@ -17,6 +17,7 @@ export interface LiveQuote {
   // 美股才有：最近一筆盤前或盤後成交（現在不在盤前／盤後也保留；date 是紐約日期 YYYYMMDD）
   xq?: { label: "盤前" | "盤後"; price: number; chg: number; time: string; date: string };
   volume?: number; // 當日累積成交量（股）；台股由證交所 mis 的 v（張）× 1000
+  ex?: "tse" | "otc"; // 台股：證交所回傳的市場（上市 tse／上櫃 otc）；簡易個股頁用來決定走勢圖的市場
 }
 
 /** 即時報價網址。知道上市／上櫃的只查一個頻道（tse_ 或 otc_），不知道的才兩個都查：
@@ -51,7 +52,7 @@ export function parseLive(json: any): Record<string, LiveQuote> {
     // 漲停價 u、跌停價 w 是證交所給的；沒有就用規則算（ETF 代號 00 開頭，升降單位不同）
     const up = num(m.u), dn = num(m.w);
     const limit: Limit | undefined = Number.isFinite(up) && price >= up - 1e-6 ? "up" : Number.isFinite(dn) && price <= dn + 1e-6 ? "down" : Number.isFinite(up) || Number.isFinite(dn) ? undefined : limitState(price, prev, /^00\d/.test(code));
-    out[code] = { code, name: String(m.n ?? code), price, prevClose: prev, open: num(m.o), high: num(m.h), low: num(m.l), date: String(m.d ?? ""), time, final: time >= "13:30:00", volume: num(m.v) * 1000, ...(trial ? { trial: true } : {}), ...(limit ? { limit } : {}) };
+    out[code] = { code, name: String(m.n ?? code), price, prevClose: prev, open: num(m.o), high: num(m.h), low: num(m.l), date: String(m.d ?? ""), time, final: time >= "13:30:00", volume: num(m.v) * 1000, ...(m.ex === "tse" || m.ex === "otc" ? { ex: m.ex } : {}), ...(trial ? { trial: true } : {}), ...(limit ? { limit } : {}) };
   }
   return out;
 }

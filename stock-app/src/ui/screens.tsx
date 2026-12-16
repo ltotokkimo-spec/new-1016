@@ -18,7 +18,7 @@ import {
 } from "../store";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
 import { BROKERS, brokerOf, mergeHoldings, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
-import { type AiReport, analyzeStock, claudeAppPrompt, claudeAppUrl, client, explainError, parseUrls, holdingsAppPrompt, holdingsReviewPrompt, parseHoldingsReply, marketBrief, MODEL, type ImportedHolding } from "../ai/claude";
+import { type AiReport, analyzeStock, askClaudePrompt, claudeAppPrompt, claudeAppUrl, client, explainError, parseUrls, holdingsAppPrompt, holdingsReviewPrompt, parseHoldingsReply, marketBrief, MODEL, type ImportedHolding } from "../ai/claude";
 import { twHistory } from "../data/history";
 import { esbHistory } from "../data/esb";
 import { indexHistory, isCryptoSymbol, isUsIndexSymbol, type IndexHist } from "../data/indexHistory";
@@ -620,6 +620,8 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
           <div class="num" style={{ fontSize: "26px", fontWeight: 800, marginTop: "6px" }}>{s.score}<span class="muted" style={{ fontSize: "13px" }}> / 100</span></div>
         </div>
       </div>
+
+      <AskClaudeButton prompt={askClaudePrompt(s, today)} />
 
       <div class="grid2" style={{ marginTop: "14px" }}>
         <Metric k="近 1 週" v={fmtPct(s.ret1w)} c={cls(s.ret1w)} onClick={() => setMx("1w")} id="mx-1w" />
@@ -2144,6 +2146,19 @@ function ClaudeAppButton({ prompt }: { prompt: string }) {
       <a class="btn secondary block" href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer" onClick={copy} data-testid="claude-app">在 Claude App 解析</a>
       {copied === "ok" && <div class="muted" style={{ fontSize: "13px", textAlign: "center" }} data-testid="claude-app-copied">已複製提問。如果 Claude 沒有自動帶入，在輸入框長按「貼上」再送出。</div>}
       {copied === "fail" && <div class="muted" style={{ fontSize: "13px" }}>沒辦法自動複製，請在 Claude 自行描述要分析的股票。</div>}
+    </div>
+  );
+}
+
+/** 個股頁上方「🔍 問 Claude」：只帶股名代號，開 Claude 新對話並帶入提問；同時複製提問，App 沒帶入時貼上即可 */
+function AskClaudeButton({ prompt }: { prompt: string }) {
+  const [copied, setCopied] = useState<"" | "ok" | "fail">("");
+  return (
+    <div style={{ marginTop: "12px" }}>
+      <a class="btn secondary block" href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer"
+        onClick={() => copyText(prompt, (ok) => setCopied(ok ? "ok" : "fail"))} data-testid="ask-claude">🔍 問 Claude（題材・未來・新聞）</a>
+      {copied === "ok" && <div class="muted" style={{ fontSize: "13px", textAlign: "center", marginTop: "4px" }} data-testid="ask-claude-copied">已複製提問。Claude 有帶入就直接按送出；沒帶入就在輸入框長按「貼上」再送出。</div>}
+      {copied === "fail" && <div class="muted" style={{ fontSize: "13px", marginTop: "4px" }}>沒辦法自動複製，請在 Claude 輸入股名後送出。</div>}
     </div>
   );
 }

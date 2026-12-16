@@ -391,6 +391,16 @@ function check(ok, name, detail = "") {
   await sleep(400);
   await shot("03b-免費解析");
 
+  // 個股頁上方「問 Claude」：只帶股名代號（不帶持股成本），連結帶入提問、按下會複製
+  const askHref = await page.$eval('[data-testid="ask-claude"]', (a) => a.getAttribute("href")).catch(() => "");
+  const askQ = decodeURIComponent((askHref || "").split("?q=")[1] || "");
+  check(askHref.startsWith("https://claude.ai/new?q=") && askQ.includes(detail.title.split(" ").pop()) && /近一週/.test(askQ) && !/成本|股數|持有 \d/.test(askQ), "個股頁「問 Claude」帶入股名代號與提問（不含持股）", askQ.slice(0, 120));
+  await page.$eval('[data-testid="ask-claude"]', (a) => a.click());
+  await sleep(3000);
+  await shot("03a-問Claude");
+  await device.shell(`am start -n ${PKG}/.MainActivity`);
+  await sleep(2000);
+  check(await page.$('[data-testid="ask-claude-copied"]').then((x) => !!x).catch(() => false), "按下「問 Claude」時已複製提問");
   // 用 Claude App 解析：連結帶入提問、按下去會離開 App（打開 Claude App 或瀏覽器）並複製提問
   const href = await page.$eval('[data-testid="claude-app"]', (a) => a.getAttribute("href"));
   const q = decodeURIComponent(href.split("?q=")[1] || "");

@@ -396,6 +396,21 @@ ${rows.map(line).join("\n")}
 最後加上：以上為研究參考，非投資建議。之後我會在這個對話繼續追問。`;
 }
 
+/** 個股頁「問 Claude」：只帶股名與代號（不帶持股、成本、股數、模型分數），請 Claude 上網整理這檔的資訊 */
+export function askClaudePrompt(s: { name: string; code: string; market: string; refOnly?: boolean }, today: string): string {
+  const d = /^\d{8}$/.test(today) ? `${today.slice(0, 4)}/${today.slice(4, 6)}/${today.slice(6)}` : today;
+  const place = s.market === "US" ? "美股" : s.market === "TPEX" ? "台灣上櫃" : "台灣上市";
+  const etf = !!s.refOnly || (s.market !== "US" && /^00\d{2,4}[A-Z]?$/.test(s.code));
+  const what = etf ? `${place} ETF` : `${place}股票`;
+  const items = etf
+    ? ["近期淨值與股價走勢、折溢價", "主要成分股與產業配置（最新公布）", "配息紀錄與最近一次配息、殖利率", "經理費、保管費等費用率，追蹤指數與規模", "近一週相關新聞與資金流向", "其他值得注意的資訊（風險、適合的持有方式）"]
+    : ["近期股價走勢（近 1 週、1 個月、3 個月）", "公司主要業務與相關題材", "未來展望：營收、獲利、法說會、產業趨勢", "近一週新聞（每則寫日期與來源）", "其他相關資訊（法人動向、重大訊息、風險）"];
+  return `今天是 ${d}。請用網路搜尋幫我整理${what}「${s.name}」（代號 ${s.code}）的最新資訊，用繁體中文、台灣用語回答：
+${items.map((t, i) => `${i + 1}. ${t}`).join("\n")}
+
+請條列、具體，寫出資料日期與來源；查不到就說查不到，不要猜。最後加上：以上為研究參考，非投資建議。`;
+}
+
 // 網址太長時手機瀏覽器可能打不開，改成只開新對話、靠剪貼簿貼上
 export const claudeAppUrl = (prompt: string) => {
   const q = encodeURIComponent(prompt);

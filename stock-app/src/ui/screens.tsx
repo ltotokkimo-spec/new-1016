@@ -165,6 +165,20 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
     return () => clearInterval(t);
   }, [liveKey]);
 
+  // 12/16：盤中現價太久沒更新要明說（以前抓不到時畫面停在舊價格、沒有任何提示）
+  const liveErr = useStore((s) => s.liveError);
+  const [, setTick] = useState(0);
+  useEffect(() => { const t = setInterval(() => setTick((n) => n + 1), 30_000); return () => clearInterval(t); }, []);
+  const staleMin = (() => {
+    if (market === "US" || dt || !marketOpen()) return 0;
+    const today = taipeiToday();
+    const newest = liveCodes.map((c) => live[c]).filter((x) => x && x.date === today && !x.trial).map((x) => x!.time).sort().at(-1);
+    if (!newest) return 0;
+    const d = new Date(Date.now() + 8 * 3600_000), nowM = d.getUTCHours() * 60 + d.getUTCMinutes();
+    const lag = nowM - (Number(newest.slice(0, 2)) * 60 + Number(newest.slice(3, 5)));
+    return lag >= 5 ? lag : 0;
+  })();
+
   return (
     <div>
       <div class="row" style={{ justifyContent: "space-between" }}>
@@ -227,6 +241,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
             </div>
           ) : (
             <div class="list">
+              {staleMin > 0 && <div class="muted" style={{ fontSize: "12px", padding: "6px 10px" }} data-testid="live-stale">⚠ 現價已 {staleMin} 分鐘沒更新{liveErr ? `（${liveErr}）` : ""}，自動重試中；可以按右上角重新整理</div>}
               {shownList.slice(0, 150).map((s) => <StockRow s={s} q={freshLive(s)} turn={filter === "剛轉強" ? turnMap.get(s.code) : undefined} quad={filter === "四因子" ? quadMap.get(s.code) : undefined} onClick={() => open(s, shownList.slice(0, 150))} />)}
             </div>
           )}

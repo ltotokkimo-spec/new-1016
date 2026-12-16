@@ -794,6 +794,11 @@ function saveLiveSoon() {
     kv.set("liveToday", { date: today, q }).catch(() => {});
   }, 5000);
 }
+/** 即時價抓取紀錄（最近 40 筆，給自動測試與除錯看；不含個人資料） */
+const liveLog: { at: string; n: number; ok?: number; newest?: string; ms?: number; err?: string; q?: boolean }[] = [];
+(globalThis as any).__srLiveLog = liveLog;
+const logLive = (x: (typeof liveLog)[number]) => { liveLog.push(x); if (liveLog.length > 40) liveLog.shift(); };
+const hms = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(11, 19);
 export async function refreshLive(codes: string[], esbHint: string[] = [], priority = false, retry = 0) {
   const list = [...new Set(codes.filter((c) => /^[0-9A-Z]{4,6}$/.test(c)))];
   if (!list.length) return;
@@ -816,6 +821,7 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
     const q = (liveQueue ??= { codes: new Set(), esb: new Set(), hi: new Set() });
     list.forEach((c) => { q.codes.add(c); if (priority) q.hi.add(c); });
     esbHint.forEach((c) => q.esb.add(c));
+    logLive({ at: hms(), n: list.length, q: true });
     return;
   }
   liveBusy.tw = true;
@@ -824,11 +830,15 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
     const got: Record<string, LiveQuote> = {};
     for (let i = 0; i < list.length; i += 20) {
       try {
-        Object.assign(got, parseLive(await withTimeout(fetcher(liveUrl(list.slice(i, i + 20))), LIVE_FETCH_MS)));
+        const t0 = Date.now(), at = hms();
+        const part = parseLive(await withTimeout(fetcher(liveUrl(list.slice(i, i + 20))), LIVE_FETCH_MS));
+        Object.assign(got, part);
+        logLive({ at, n: Math.min(20, list.length - i), ok: Object.keys(part).length, newest: Object.values(part).map((x) => x.time).sort().at(-1), ms: Date.now() - t0 });
         set({ live: { ...state.live, ...got }, liveAt: Date.now(), liveError: undefined }); // 每一批抓到就先存，不要等全部批次
         saveLiveSoon();
       } catch (e: any) {
         failed = true;
+        logLive({ at: hms(), n: list.length - i, err: String(e?.message ?? e).slice(0, 60) });
         set({ liveError: String(e?.message ?? e).slice(0, 60) });
         break;
       }

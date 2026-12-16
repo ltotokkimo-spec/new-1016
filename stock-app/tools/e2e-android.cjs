@@ -157,6 +157,35 @@ function check(ok, name, detail = "") {
   log("標題雷達", JSON.stringify(radar));
   check(!!radar && radar.fan === 38 && radar.blips === 4 && /240,\s*178,\s*62|183,\s*122,\s*7/.test(radar.ring) && /radar-spin/.test(radar.anim), "標題雷達：金色圓環、長殘影扇形、4 個紅色目標點、旋轉動畫", JSON.stringify(radar));
   await shot("02-選股-台股");
+  // 12/16 使用者：盤中現價停在 9 點多沒更新。交易時段內等 75 秒（至少兩次 30 秒更新），列表最新的「現價 HH:MM」不能落後台北時間超過 3 分鐘；
+  // 同時記下 App 的抓取紀錄，和直接向證交所查（有／沒有防快取參數）的時間對照
+  {
+    const tw = () => new Date(Date.now() + 8 * 3600_000);
+    const mins = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
+    const d0 = tw(), m0 = d0.getUTCHours() * 60 + d0.getUTCMinutes();
+    if (d0.getUTCDay() >= 1 && d0.getUTCDay() <= 5 && m0 >= 9 * 60 + 3 && m0 <= 13 * 60 + 24) {
+      const before = await page.evaluate(() => [...document.querySelectorAll(".list .item")].map((e) => (e.innerText.match(/現價 (\d\d:\d\d)/) || [])[1]).filter(Boolean));
+      await sleep(75000);
+      const times = await page.evaluate(() => [...document.querySelectorAll(".list .item")].map((e) => (e.innerText.match(/現價 (\d\d:\d\d)/) || [])[1]).filter(Boolean));
+      const liveLog = await page.evaluate(() => (window.__srLiveLog || []).slice(-15));
+      const direct = await page.evaluate(async () => {
+        try {
+          const H = window.Capacitor?.Plugins?.CapacitorHttp; if (!H) return "沒有 CapacitorHttp";
+          const u = "https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch=tse_2330.tw";
+          const t = (r) => { const d = typeof r.data === "string" ? JSON.parse(r.data) : r.data; return d?.msgArray?.[0]?.t; };
+          const a = t(await H.get({ url: u, responseType: "json" }));
+          await new Promise((r) => setTimeout(r, 1500));
+          const b = t(await H.get({ url: `${u}&_=${Date.now()}`, responseType: "json" }));
+          return { 沒防快取: a, 有防快取: b };
+        } catch (e) { return String(e?.message ?? e); }
+      });
+      const now = tw().toISOString().slice(11, 16);
+      const newest = [...times].sort().at(-1);
+      const lag = newest ? mins(now) - mins(newest) : 999;
+      log("盤中現價更新", JSON.stringify({ now, before: [...before].sort().at(-1), after: newest, lag, direct, liveLog }));
+      check(lag <= 3, "盤中現價有跟上（等 75 秒後，最新現價時間落後台北時間 ≤ 3 分鐘）", JSON.stringify({ now, newest, lag, direct }));
+    } else log("不在交易時段，跳過盤中現價更新檢查");
+  }
   // 搜尋不限評等：預設在「買入」，查不在買入名單的股票（台積電 2330）也要找得到；查完清掉
   await page.fill(".search", "2330");
   await page.waitForFunction(() => [...document.querySelectorAll(".list .item")].some((e) => /2330/.test(e.innerText)), null, { timeout: 10000 }).catch(() => {});

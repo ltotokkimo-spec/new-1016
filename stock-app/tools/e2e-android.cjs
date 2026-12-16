@@ -176,7 +176,13 @@ function check(ok, name, detail = "") {
           const a = t(await H.get({ url: u, responseType: "json" }));
           await new Promise((r) => setTimeout(r, 1500));
           const b = t(await H.get({ url: `${u}&_=${Date.now()}`, responseType: "json" }));
-          return { 沒防快取: a, 有防快取: b };
+          // 對照：舊做法（20 檔、每檔 tse_＋otc_ 兩個頻道）要多久
+          const codes = [...document.querySelectorAll(".list .item")].map((e) => (e.innerText.match(/\s(\d{4,6}[A-Z]?)\s/) || [])[1]).filter(Boolean).slice(0, 20);
+          await new Promise((r) => setTimeout(r, 1500));
+          const t0 = Date.now();
+          let old20 = "";
+          try { const r = await Promise.race([H.get({ url: `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch=${codes.flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join("|")}&_=${Date.now()}`, responseType: "json" }), new Promise((_, j) => setTimeout(() => j(new Error("20 秒逾時")), 20000))]); const d = typeof r.data === "string" ? JSON.parse(r.data) : r.data; old20 = `${d?.msgArray?.length ?? 0} 筆`; } catch (e) { old20 = String(e?.message ?? e); }
+          return { 沒防快取: a, 有防快取: b, 舊做法20檔兩頻道: `${old20}，${Date.now() - t0} ms（${codes.length} 檔）` };
         } catch (e) { return String(e?.message ?? e); }
       });
       const now = tw().toISOString().slice(11, 16);
@@ -184,6 +190,7 @@ function check(ok, name, detail = "") {
       const lag = newest ? mins(now) - mins(newest) : 999;
       log("盤中現價更新", JSON.stringify({ now, before: [...before].sort().at(-1), after: newest, lag, direct, liveLog }));
       check(lag <= 3, "盤中現價有跟上（等 75 秒後，最新現價時間落後台北時間 ≤ 3 分鐘）", JSON.stringify({ now, newest, lag, direct }));
+      check(liveLog.some((x) => x.ok > 0) && !liveLog.slice(-4).some((x) => x.err), "盤中即時價抓取成功（最近幾次沒有逾時）", JSON.stringify(liveLog.slice(-6)));
     } else log("不在交易時段，跳過盤中現價更新檢查");
   }
   // 搜尋不限評等：預設在「買入」，查不在買入名單的股票（台積電 2330）也要找得到；查完清掉

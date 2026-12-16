@@ -775,6 +775,7 @@ const liveBusy = { tw: false, us: false };
 /** 即時價的單一請求最多等這麼久；證交所沒回應時不要卡著（原本最久會等 4～5 分鐘，這段時間整個更新都停住、畫面也沒有任何提示） */
 const LIVE_FETCH_MS = 15_000;
 const LIVE_RETRY_MS = 4_000;
+const LIVE_BATCH = 10;
 const withTimeout = <T,>(p: Promise<T>, ms: number): Promise<T> => {
   let t: ReturnType<typeof setTimeout>;
   return Promise.race([p, new Promise<T>((_, rej) => { t = setTimeout(() => rej(new Error("連線逾時")), ms); })]).finally(() => clearTimeout(t));
@@ -828,12 +829,16 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
   let failed = false;
   try {
     const got: Record<string, LiveQuote> = {};
-    for (let i = 0; i < list.length; i += 20) {
+    // 已知上市／上櫃的只查一個頻道；每批 10 檔（以前 20 檔×2 頻道，12/16 盤中一直逾時，現價停在 9 點多）
+    const mk = new Map<string, "TWSE" | "TPEX">();
+    for (const x of [...state.tw.scored, ...state.etf.scored, ...state.holdings]) if (x.market === "TWSE" || x.market === "TPEX") mk.set(x.code, x.market);
+    const B = LIVE_BATCH;
+    for (let i = 0; i < list.length; i += B) {
       try {
         const t0 = Date.now(), at = hms();
-        const part = parseLive(await withTimeout(fetcher(liveUrl(list.slice(i, i + 20))), LIVE_FETCH_MS));
+        const part = parseLive(await withTimeout(fetcher(liveUrl(list.slice(i, i + B), (c) => mk.get(c))), LIVE_FETCH_MS));
         Object.assign(got, part);
-        logLive({ at, n: Math.min(20, list.length - i), ok: Object.keys(part).length, newest: Object.values(part).map((x) => x.time).sort().at(-1), ms: Date.now() - t0 });
+        logLive({ at, n: Math.min(B, list.length - i), ok: Object.keys(part).length, newest: Object.values(part).map((x) => x.time).sort().at(-1), ms: Date.now() - t0 });
         set({ live: { ...state.live, ...got }, liveAt: Date.now(), liveError: undefined }); // 每一批抓到就先存，不要等全部批次
         saveLiveSoon();
       } catch (e: any) {
@@ -842,7 +847,7 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
         set({ liveError: String(e?.message ?? e).slice(0, 60) });
         break;
       }
-      if (liveQueue?.hi.size && i + 20 < list.length) { list.slice(i + 20).forEach((c) => liveQueue!.codes.add(c)); break; } // 持股在排隊：先處理它，剩下的稍後
+      if (liveQueue?.hi.size && i + B < list.length) { list.slice(i + B).forEach((c) => liveQueue!.codes.add(c)); break; } // 持股在排隊：先處理它，剩下的稍後
     }
     // 興櫃：證交所查不到，改用櫃買中心每分鐘更新的當日行情表（一次下載全部，只取需要的代號）
     const esbCodes = failed ? [] : list.filter((c) => (state.esb[c] || esbHint.includes(c)) && !got[c]); // esbHint：詳情頁已知是興櫃，不用等興櫃名單下載完

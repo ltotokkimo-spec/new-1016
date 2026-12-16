@@ -50,18 +50,28 @@ describe("即時價更新排隊", () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => { release = r; });
     _inject(memoryKV(), async (url: string) => { urls.push(url); if (urls.length === 1) await gate; return mis(codesOf(url)); });
-    const list = Array.from({ length: 45 }, (_, i) => String(3000 + i)); // 選股頁 45 檔 → 3 批（20、20、5）
+    const list = Array.from({ length: 25 }, (_, i) => String(3000 + i)); // 選股頁 25 檔 → 3 批（10、10、5）
     const first = refreshLive(list);
     await refreshLive(["2409", "6182"], [], true); // 開 App 切到持股頁
     release();
     await first; await tick(); await tick();
     const order = urls.map((u) => codesOf(u));
-    expect(order[0]).toHaveLength(20); // 第一批照常
+    expect(order[0]).toHaveLength(10); // 第一批照常
     expect(order[1]).toEqual(expect.arrayContaining(["2409", "6182"])); // 第二個請求的第一批就有持股（排在選股剩下的前面），不是等選股抓完
     expect(order[1][0]).toBe("2409");
-    expect(new Set(order.slice(1).flat()).size).toBe(27); // 持股 2 檔＋選股剩下的 25 檔，之後都補抓，一檔都沒漏
+    expect(new Set(order.slice(1).flat()).size).toBe(17); // 持股 2 檔＋選股剩下的 15 檔，之後都補抓，一檔都沒漏
     expect(getState().live["2409"]?.price).toBe(100);
-    expect(getState().live["3044"]?.price).toBe(100);
+    expect(getState().live["3024"]?.price).toBe(100);
+  });
+
+  it("已知上市／上櫃的只查一個頻道，每批最多 10 檔", async () => {
+    const urls: string[] = [];
+    _inject(memoryKV(), async (url: string) => { urls.push(url); return mis(codesOf(url)); });
+    _setState({ tw: { ...getState().tw, status: "ready", scored: [{ code: "2330", market: "TWSE" } as any, { code: "6488", market: "TPEX" } as any] } });
+    await refreshLive(["2330", "6488", "9999", ...Array.from({ length: 9 }, (_, i) => String(4000 + i))]);
+    expect(urls).toHaveLength(2);
+    expect(urls[0]).toContain("ex_ch=tse_2330.tw|otc_6488.tw|tse_9999.tw|otc_9999.tw|");
+    expect(codesOf(urls[0])).toHaveLength(10);
   });
 
   it("沒有排隊時照常一次抓完", async () => {

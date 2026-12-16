@@ -19,8 +19,10 @@ export interface LiveQuote {
   volume?: number; // 當日累積成交量（股）；台股由證交所 mis 的 v（張）× 1000
 }
 
-export const liveUrl = (codes: string[]) =>
-  `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch=${codes.flatMap((c) => [`tse_${c}.tw`, `otc_${c}.tw`]).join("|")}&_=${Date.now()}`; // _=時間：跟證交所網頁一樣加防快取參數，避免拿到舊的快取
+/** 即時報價網址。知道上市／上櫃的只查一個頻道（tse_ 或 otc_），不知道的才兩個都查：
+ *  12/16 實測 20 檔、每檔兩個頻道（40 個）的請求在證交所一直逾時，單檔查詢卻馬上回應 */
+export const liveUrl = (codes: string[], mkt: (code: string) => "TWSE" | "TPEX" | undefined = () => undefined) =>
+  `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch=${codes.flatMap((c) => { const m = mkt(c); return m === "TWSE" ? [`tse_${c}.tw`] : m === "TPEX" ? [`otc_${c}.tw`] : [`tse_${c}.tw`, `otc_${c}.tw`]; }).join("|")}&_=${Date.now()}`; // _=時間：跟證交所網頁一樣加防快取參數
 
 export const parseNum = (s: unknown) => { const n = parseFloat(String(s ?? "")); return Number.isFinite(n) && n > 0 ? n : NaN; };
 const num = parseNum;

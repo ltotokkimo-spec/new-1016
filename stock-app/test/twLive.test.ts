@@ -12,6 +12,7 @@ describe("證交所即時報價", () => {
   });
   it("網址同時問上市與上櫃", () => {
     expect(liveUrl(["2330", "6488"])).toContain("ex_ch=tse_2330.tw|otc_2330.tw|tse_6488.tw|otc_6488.tw");
+    expect(liveUrl(["2330", "6488", "9999"], (c) => (c === "2330" ? "TWSE" : c === "6488" ? "TPEX" : undefined))).toContain("ex_ch=tse_2330.tw|otc_6488.tw|tse_9999.tw|otc_9999.tw&_=");
   });
   it("解析成交價；盤中沒成交用最佳買價；收盤後標示 final", () => {
     const r = parseLive({ msgArray: [

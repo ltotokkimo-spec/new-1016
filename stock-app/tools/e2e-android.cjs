@@ -1876,6 +1876,22 @@ function check(ok, name, detail = "") {
   log("綜合評比", JSON.stringify(comp));
   check((/綜合首選：/.test(comp.pick) && /模型 \d 票、Claude \d\/\d 同意/.test(comp.why) || /今日無綜合首選/.test(comp.pick)) && /尚未回測/.test(comp.note) && /下單清單不受影響/.test(comp.note), "Claude 回覆比對最下面有「綜合評比」：首選（或今日無首選）、理由、未回測註記", JSON.stringify(comp).slice(0, 300));
   check(!comp.copy || /【綜合首選】\d{4}-\d{2}-\d{2} /.test(comp.copy), "「待買進分析」複製文字第一行是【綜合首選】日期＋股名代號＋理由", comp.copy.slice(0, 200));
+  // 12/17 使用者：方塊可以點標題收合／展開；頁面上方「全部收合／全部展開」，收合後頁面變短
+  try {
+    const f0 = await page.evaluate(() => ({ cards: document.querySelectorAll("main .card").length, fold: document.querySelectorAll("main .card[data-fold]").length, sec: document.querySelectorAll("main .section-title[data-sfold]").length, bar: !!document.querySelector('[data-testid="fold-all"]'), h: document.querySelector("main").scrollHeight, keys: [...document.querySelectorAll("main .card[data-fold]")].slice(0, 12).map((c) => c.getAttribute("data-fold")) }));
+    log("可收合方塊", JSON.stringify(f0));
+    const one = await page.evaluate(() => { const c = document.querySelector("main .card[data-fold]"); if (!c) return null; const h = c.firstElementChild; h.click(); const folded = c.hasAttribute("data-folded") && [...c.children].slice(1).every((x) => getComputedStyle(x).display === "none"); h.click(); return { folded, back: !c.hasAttribute("data-folded") && [...c.children].slice(1).some((x) => getComputedStyle(x).display !== "none") }; });
+    check(f0.bar && f0.fold >= 5 && one && one.folded && one.back, "自組 ETF 分頁的方塊可以點標題收合、再點展開（上方有全部收合／展開）", JSON.stringify({ ...f0, one }));
+    await page.evaluate(() => document.querySelector("main").scrollTo(0, 0));
+    await page.click('[data-testid="fold-all-close"]');
+    await sleep(500);
+    const h1 = await page.evaluate(() => document.querySelector("main").scrollHeight);
+    await shot("05z-全部收合");
+    await page.click('[data-testid="fold-all-open"]');
+    await sleep(500);
+    const h2 = await page.evaluate(() => ({ h: document.querySelector("main").scrollHeight, folded: document.querySelectorAll("main [data-folded], main [data-sfolded]").length }));
+    check(h1 < f0.h * 0.7 && h2.folded === 0, "按「全部收合」頁面明顯變短，「全部展開」恢復", JSON.stringify({ before: f0.h, closed: h1, after: h2 }));
+  } catch (e) { check(false, "方塊收合測試", String(e)); }
   const wide = await page.evaluate(() => { const m = document.querySelector("main"); return [m.scrollWidth, m.clientWidth]; });
   check(wide[0] <= wide[1] + 1, "我的實單紀錄固定滿版，不會左右晃動", `內容寬 ${wide[0]}／螢幕寬 ${wide[1]}`);
   // 成交紀錄預設收合（11/14）：先檢查收合、再點開

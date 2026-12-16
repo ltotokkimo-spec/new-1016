@@ -300,3 +300,16 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .mvtag.watch { color: var(--hold); background: var(--hold-bg); border-color: var(--hold); }
 .mvtag.sell { color: var(--down); background: var(--down-bg); border-color: var(--down); }
 .mvtag.none { color: var(--muted); background: transparent; border-color: var(--line); font-weight: 600; }
+
+/* 12/17 方塊收合（ui/fold.tsx）：點標題收合／展開 */
+.card[data-fold] > :first-child { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.card[data-fold] > :first-child::after { content: " ▾"; color: var(--muted); font-weight: 400; font-size: .85em; }
+.card[data-folded] > :first-child::after { content: " ▸"; }
+.card[data-folded] > :not(:first-child) { display: none !important; }
+.card[data-folded] { padding-top: 10px; padding-bottom: 10px; }
+.fold-all { display: flex; gap: 12px; align-items: center; justify-content: flex-end; font-size: 12.5px; margin: 0 2px 6px; }
+.fold-all .muted { margin-right: auto; }
+.section-title[data-sfold] { cursor: pointer; }
+.section-title[data-sfold] > :first-child::after { content: " ▾"; color: var(--muted); font-weight: 400; }
+.section-title[data-sfolded] > :first-child::after { content: " ▸"; }
+[data-fold-hide] { display: none !important; }

@@ -10,6 +10,7 @@ import { setPushDetail } from "./ui/detailNav";
 import { AiJobBanner, HoldingsScreen, MacroScreen, PicksScreen, SectorsScreen, SettingsScreen, StockDetail, UpdateBanner } from "./ui/screens";
 import { BlockedGate, DisclaimerGate } from "./ui/disclaimer";
 import { ToolsScreen } from "./ui/tools";
+import { FoldAll, useFolds } from "./ui/fold";
 
 type Tab = "picks" | "sectors" | "holdings" | "aietf" | "macro" | "etfrank" | "tools" | "settings";
 
@@ -66,6 +67,7 @@ export function App() {
     return () => document.removeEventListener("visibilitychange", onShow);
   }, []);
   const mainRef = useRef<HTMLElement>(null);
+  const foldN = useFolds(mainRef); // 12/17 方塊收合
   useEffect(() => { history.replaceState(null, "", `#${tab}`); mainRef.current?.scrollTo(0, 0); }, [tab, market, sector]);
 
   const ms = market === "TW" ? tw : market === "ETF" ? etf : us;
@@ -107,6 +109,7 @@ export function App() {
       <main ref={mainRef}>
         {tab !== "settings" && <UpdateBanner />}
         <AiJobBanner open={openJob} />
+        <FoldAll main={mainRef} count={foldN} />
         {tab === "picks" && <PicksScreen market={market} setMarket={setMarket} sector={sector} setSector={setSector} open={openDetail} />}
         {tab === "sectors" && <SectorsScreen market={market} setMarket={setMarket} pick={(s) => { setSector(s); setTab("picks"); }} open={openDetail} />}
         {tab === "holdings" && <HoldingsScreen open={openDetail} />}

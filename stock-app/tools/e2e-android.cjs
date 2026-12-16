@@ -722,6 +722,49 @@ function check(ok, name, detail = "") {
   await page.waitForFunction(() => !document.querySelector('[data-testid="sector-filter"]'), null, { timeout: 5000 });
   const allN = await page.$eval('.chips .chip[aria-pressed="true"]', (c) => Number(/(\d+) 檔/.exec(c.textContent)?.[1]));
   check(allN >= chipN, "取消族群篩選後恢復全部", `${allN} 檔`);
+  // 12/16 族群分頁新增「盤中資金」「族群輪動」（讀 intraday.json，只做顯示）
+  try {
+    await page.click("nav.tabs button:nth-child(2)");
+    await page.click('[data-testid="sector-sub-money"]');
+    await page.waitForSelector('[data-testid="flow-group"], [data-testid="flow-empty"]', { timeout: 30000 });
+    await page.waitForSelector('[data-testid="flow-group"]', { timeout: 30000 }).catch(() => {});
+    const money = await page.evaluate(() => ({
+      market: document.querySelector('[data-testid="flow-market"]')?.innerText.replace(/\s+/g, " ") || "",
+      updated: document.querySelector('[data-testid="flow-updated"]')?.innerText || "",
+      groups: [...document.querySelectorAll('[data-testid="flow-group"]')].slice(0, 3).map((e) => e.innerText.replace(/\s+/g, " ").slice(0, 120)),
+      n: document.querySelectorAll('[data-testid="flow-group"]').length,
+      note: document.querySelector('[data-testid="flow-note"]')?.innerText || "",
+      empty: document.querySelector('[data-testid="flow-empty"]')?.innerText || "",
+    }));
+    log("盤中資金", JSON.stringify(money));
+    check(money.n >= 5 && /今日成交 [\d,.]+ 億/.test(money.market) && /資金熱度 [+-]?\d/.test(money.groups[0] || "") && /量能 平常的/.test(money.groups[0] || ""), "族群「盤中資金」列出族群資金熱度與今日成交", JSON.stringify(money).slice(0, 300));
+    check(/推估/.test(money.note) && /不是買賣訊號/.test(money.note), "盤中資金頁底有「推估、不是買賣訊號」說明", money.note);
+    await page.click('[data-testid="flow-group"] [role="button"]');
+    await page.waitForSelector('[data-testid="flow-group"] [data-testid="flow-stock"]', { timeout: 5000 }).catch(() => {});
+    const chips = await page.$$eval('[data-testid="flow-group"] [data-testid="flow-stock"]', (cs) => cs.map((c) => c.innerText.replace(/\s+/g, " ")));
+    check(chips.length > 0 && chips.every((t) => /[一-鿿]/.test(t)), "盤中資金族群展開後列出個股（中文股名＋漲跌）", JSON.stringify(chips.slice(0, 4)));
+    await shot("04c-盤中資金");
+    await page.click('[data-testid="flow-kind"] button:nth-child(2)');
+    await sleep(300);
+    const indN = await page.$$eval('[data-testid="flow-group"]', (g) => g.length);
+    check(indN >= 5, "盤中資金可切換「官方產業別」", `${indN} 個產業`);
+    await page.click('[data-testid="flow-kind"] button:nth-child(1)');
+    await page.click('[data-testid="sector-sub-rotation"]');
+    await page.waitForSelector('[data-testid="flow-headline"]', { timeout: 10000 });
+    const rot = await page.evaluate(() => ({ head: document.querySelector('[data-testid="flow-headline"]').innerText, blocks: ["flow-now-in", "flow-now-out", "flow-d5-in", "flow-d5-out"].map((t) => !!document.querySelector(`[data-testid="${t}"]`)), note: document.querySelector('[data-testid="flow-note"]')?.innerText || "" }));
+    log("族群輪動", JSON.stringify(rot));
+    check(rot.head.length > 4 && rot.blocks.every(Boolean) && /推估/.test(rot.note), "族群「族群輪動」有大字標題、流入／流出／近 5 日增減四區與說明", JSON.stringify(rot).slice(0, 300));
+    await shot("04d-族群輪動-資金");
+    // 點股票進個股頁（App 裡有這檔才可點）
+    const code = await page.evaluate(() => document.querySelector('[data-testid="flow-rotation"] [data-testid="flow-stock"]')?.getAttribute("data-code") || "");
+    if (code) {
+      await page.click(`[data-testid="flow-rotation"] [data-testid="flow-stock"][data-code="${code}"]`);
+      const opened = await page.waitForSelector('[data-testid="detail-price"]', { timeout: 8000 }).then(() => true).catch(() => false);
+      log("族群輪動點股票", code, opened);
+      if (opened) await page.click('button[aria-label="返回"]').catch(() => {});
+    }
+  } catch (e) { check(false, "盤中資金／族群輪動頁測試", String(e).slice(0, 200)); }
+  await page.click('[data-testid="sector-sub-strength"]').catch(() => {});
 
   // 數據：CNBC 國際指標＋證交所指數（數據頁預設打開左邊的「新聞」，先切到右邊的「數據」）
   await page.click("nav.tabs button:nth-child(5)");

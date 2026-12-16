@@ -108,7 +108,7 @@ export function App() {
         {tab !== "settings" && <UpdateBanner />}
         <AiJobBanner open={openJob} />
         {tab === "picks" && <PicksScreen market={market} setMarket={setMarket} sector={sector} setSector={setSector} open={openDetail} />}
-        {tab === "sectors" && <SectorsScreen market={market} setMarket={setMarket} pick={(s) => { setSector(s); setTab("picks"); }} />}
+        {tab === "sectors" && <SectorsScreen market={market} setMarket={setMarket} pick={(s) => { setSector(s); setTab("picks"); }} open={openDetail} />}
         {tab === "holdings" && <HoldingsScreen open={openDetail} />}
         {tab === "aietf" && <AiEtfScreen open={openDetail} />}
         {tab === "macro" && <MacroScreen />}

@@ -1,4 +1,5 @@
 import { NewsPane } from "./news";
+import { IntradayMoney, SectorRotation } from "./intradayFlow";
 import { ActiveTag } from "./activeTag";
 import { DayTradeRank } from "./dayTrade";
 import { ProfilePanel } from "./profile";
@@ -493,11 +494,24 @@ function BacktestSheet({ market, onClose }: { market: Market; onClose: () => voi
 }
 
 // ---------------- 族群 ----------------
-export function SectorsScreen({ market, setMarket, pick }: { market: Market; setMarket: (m: Market) => void; pick: (s: string) => void }) {
+export function SectorsScreen({ market, setMarket, pick, open }: { market: Market; setMarket: (m: Market) => void; pick: (s: string) => void; open: (s: Scored) => void }) {
   const ms = useStore((s) => (market === "TW" ? s.tw : market === "ETF" ? s.etf : s.us));
   const rising = ms.sectors.filter((s) => s.rotation === "轉強");
+  // 12/16：族群分頁多兩頁「盤中資金」「族群輪動」（並排切換，記住上次選的）
+  const [sub, setSub0] = useState<"strength" | "money" | "rotation">(() => { try { const v = localStorage.getItem("sectorSub"); return v === "money" || v === "rotation" ? v : "strength"; } catch { return "strength"; } });
+  const setSub = (v: "strength" | "money" | "rotation") => { setSub0(v); try { localStorage.setItem("sectorSub", v); } catch { /* 不重要 */ } };
+  const subSeg = (
+    <div class="seg" role="group" aria-label="族群頁" data-testid="sector-sub" style={{ marginBottom: "10px" }}>
+      <button aria-pressed={sub === "strength"} onClick={() => setSub("strength")} data-testid="sector-sub-strength">族群強弱</button>
+      <button aria-pressed={sub === "money"} onClick={() => setSub("money")} data-testid="sector-sub-money">盤中資金</button>
+      <button aria-pressed={sub === "rotation"} onClick={() => setSub("rotation")} data-testid="sector-sub-rotation">族群輪動</button>
+    </div>
+  );
+  if (sub === "money") return <div>{subSeg}<IntradayMoney open={open} /></div>;
+  if (sub === "rotation") return <div>{subSeg}<SectorRotation open={open} /></div>;
   return (
     <div>
+      {subSeg}
       <MarketSeg market={market} setMarket={setMarket} />
       {ms.status === "loading" && <Progress p={ms.progress} />}
       {ms.status === "ready" && (

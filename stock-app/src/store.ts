@@ -1,4 +1,5 @@
 import { BOOK_INFO, type PickBook, type PickPerfFile } from "./engine/pickLog";
+import { INTRADAY_FLOW_URL, parseIntradayFlow, type IntradayFlow } from "./data/intradayFlow";
 import { adjustReturns, type ExMap } from "./engine/exdiv";
 // App 狀態：資料快照、評分結果、持股、設定。全部存在手機的 IndexedDB。
 import { useEffect, useState } from "preact/hooks";
@@ -153,6 +154,8 @@ export interface State {
   sizing?: { data: SizingData; fetchedAt: number };
   modelViews?: { data: ModelViewsData; fetchedAt: number };
   insights?: { data: InsightsData; fetchedAt: number };
+  intraFlow?: { data: IntradayFlow; fetchedAt: number }; // 盤中資金／族群輪動（只做顯示）
+  intraFlowError?: string;
   modelNotes?: Record<string, ModelNote>; // 12/8：使用者貼回的逐檔文字評語（只存本機，不進 git）
   watch?: { data: VirtualEtf; fetchedAt: number; error?: string };
   wide?: { data: VirtualEtf; fetchedAt: number; error?: string };
@@ -892,6 +895,15 @@ export async function refreshModelViews() {
     if (data?.version !== 1 || !data.views || typeof data.views !== "object") throw new Error("格式不對");
     set({ modelViews: { data, fetchedAt: Date.now() } });
   } catch { /* 沒有檔案或格式不對：不顯示 */ }
+}
+
+/** 下載盤中資金／族群輪動（intraday.json）；1 分鐘內抓過就不抓；失敗沿用上次的 */
+export async function refreshIntradayFlow(force = false) {
+  if (!force && state.intraFlow && Date.now() - state.intraFlow.fetchedAt < 60_000) return;
+  try {
+    const data = parseIntradayFlow(await fetchData(INTRADAY_FLOW_URL));
+    set({ intraFlow: { data, fetchedAt: Date.now() }, intraFlowError: undefined });
+  } catch (e: any) { set({ intraFlowError: String(e?.message ?? e).slice(0, 60) }); }
 }
 
 /** 下載大盤提醒與 SHAP；失敗就沿用上次的（沒有就不顯示，所有欄位都可能缺） */

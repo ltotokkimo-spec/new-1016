@@ -1,7 +1,8 @@
 // 「自組ETF」分頁：請 Claude 建議要買什麼、買幾股，照著實際下單後填入成交，追蹤淨值並和 0050 比較。
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ActiveTag } from "./activeTag";
-import { ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag } from "./modelView";
+import { ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, modelViewOf, voteClass, voteOf } from "./modelView";
+import { compositeLine, compositePick, passesGate, type CompositeCand } from "../engine/composite";
 export { modelAnalysisText, modelViewOf, MODEL_ANALYSIS_URL } from "./modelView";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
@@ -669,9 +670,10 @@ export function sizingHint(sz: { asOf: string; weights: Record<string, number> }
   if (!(age <= 5)) return undefined;
   return { pct: w, shares: Math.floor((nav * w) / price) };
 }
-function ConsensusCard({ replies, agreed, held, nav, blocked = [] }: { replies: ReplyInfo[]; agreed: ReturnType<typeof agreePlans>; held: Set<string>; nav: number; blocked?: SwapBlock[] }) {
+function ConsensusCard({ replies, agreed, held, nav, blocked = [], heldVal = {} }: { replies: ReplyInfo[]; agreed: ReturnType<typeof agreePlans>; held: Set<string>; nav: number; blocked?: SwapBlock[]; heldVal?: Record<string, number> }) {
   const sizing = useStore((s) => s.sizing?.data);
-  useEffect(() => { void refreshSizing(); }, []);
+  const mv = useStore((s) => s.modelViews?.data);
+  useEffect(() => { void refreshSizing(); void refreshModelViews(); }, []);
   const name = (c: string) => getState().prices[c]?.name ?? c;
   const key = (x: { side: string; code: string }) => `${x.side}:${x.code}`;
   const verdict = new Map<string, "go" | "once" | "low">();
@@ -703,6 +705,14 @@ function ConsensusCard({ replies, agreed, held, nav, blocked = [] }: { replies: 
     return { ok: false, head: `⏳ 結果：不下單（只出現 1 次）`, why: opp.length ? `意見相反：${who(same)}建議${act}，${who(opp)}建議${r.side === "buy" ? "賣出" : "買進"}。` : replies.length < 2 ? `只有 1 份回覆，再問一次、兩份都出現才下單。` : `只有${who(same)}建議${act}，其他沒有這個建議。` };
   };
   const n = { go: agreed.go.length, once: agreed.once.length, low: agreed.low.length };
+  // 12/17 綜合評比（只改顯示，不改下單清單）：每檔要買的候選，依模型票數、Claude 同意份數、價量名次、建議部位差距排出首選
+  const cands: CompositeCand[] = rows.filter((r) => r.side === "buy").map((r) => {
+    const vo = voteOf(mv, r.code), mvv = modelViewOf(mv, r.code) as { rank?: number } | undefined;
+    const sz = sizing?.weights?.[r.code] !== undefined && sizingHint(sizing, r.code, nav || 1, 1) ? sizing.weights[r.code] : undefined;
+    return { code: r.code, name: name(r.code), votes: vo?.shown, unrated: voteClass(mv, r.code) === "none", agree: replies.filter((rp) => rp.p.items.some((x) => x.side === "buy" && x.code === r.code)).length, of: replies.length, rank: mvv?.rank, sizePct: sz, heldPct: nav > 0 ? (heldVal[r.code] ?? 0) / nav : 0 };
+  });
+  const comp = cands.length ? compositePick(cands) : undefined;
+  const compPrefix = comp ? compositeLine(comp, taipeiToday()) : undefined;
   return (
     <div class="card stack" data-testid="consensus">
       <b style={{ fontSize: "16px" }}>Claude 回覆比對（{replies.length} 份）</b>
@@ -734,15 +744,24 @@ function ConsensusCard({ replies, agreed, held, nav, blocked = [] }: { replies: 
               <div style={{ marginTop: "8px", paddingTop: "8px", borderTop: "1px dashed var(--line)", lineHeight: 1.5 }} data-testid="consensus-result">
                 <b class={x.ok ? "up" : ""} style={{ fontSize: "14.5px" }}>{x.head}</b>
                 <div class="muted" style={{ fontSize: "12px" }}>{x.why}</div>
+                {x.ok && r.side === "buy" && (() => { const cd = cands.find((c) => c.code === r.code); return cd && !passesGate(cd) ? <div style={{ fontSize: "12px", color: "var(--warn, #b26a00)" }} data-testid="consensus-downgrade">綜合評比降為觀察：{cd.votes === undefined ? (cd.unrated ? "模型未評" : "沒有模型資料") : "模型 0 票"}（只供參考，下單清單不變）</div> : null; })()}
                 {r.side === "buy" && (() => { const h = sizingHint(sizing, r.code, nav, etfPrice(r.code)); return h ? <div class="num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="consensus-sizing">建議部位 <b>{(h.pct * 100).toFixed(1)}%</b>（約 {h.shares.toLocaleString()} 股）<span class="muted">・依波動調整，只供參考</span><div class="muted" style={{ fontSize: "11px" }}>參考用：此比重在 TURN+ 回測通過，實單規則回測未通過</div></div> : null; })()}
               </div>
             ); })()}
           </div>
         ))}
       </div>}
-      {agreed.go.some((x) => x.side === "buy") && <ModelAnalysisButton codes={[...new Set(agreed.go.filter((x) => x.side === "buy").map((x) => x.code))]} name={name} kind="我的實單・待買進" label="待買進分析" tid="model-analysis-real-buy" paste />}
+      {agreed.go.some((x) => x.side === "buy") && <ModelAnalysisButton codes={[...new Set(agreed.go.filter((x) => x.side === "buy").map((x) => x.code))]} name={name} kind="我的實單・待買進" label="待買進分析" tid="model-analysis-real-buy" paste prefix={compPrefix} />}
       <SwapBlockedNotice blocked={blocked} name={name} />
       <ReplyDetails replies={replies} held={held} name={name} />
+      {comp && (
+        <div class="notice" style={{ lineHeight: 1.6 }} data-testid="composite">
+          <b style={{ fontSize: "15px" }} data-testid="composite-pick">{comp.pick ? <>🏅 綜合首選：{comp.pick.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{comp.pick.code}</span></> : "今日無綜合首選（候選皆未獲模型支持）"}</b>
+          {comp.pick && <div class="num" style={{ fontSize: "13px" }} data-testid="composite-why">{comp.pick.why}</div>}
+          {comp.others.length > 0 && <div style={{ fontSize: "12.5px", marginTop: "4px" }} data-testid="composite-others">{comp.others.map((o) => <div>・{o.name}：{o.why}</div>)}</div>}
+          <div class="muted" style={{ fontSize: "11.5px", marginTop: "4px" }} data-testid="composite-note">綜合評比為新規則、尚未回測，只供參考，不是買賣訊號；每週六檢視時追蹤成效。排序：模型票數（扣高波動後）→ Claude 幾份建議買 → 價量名次 → 建議部位與目前持股的差距；模型 0 票或未評的不選。上面的下單清單不受影響。</div>
+        </div>
+      )}
       <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>同一檔、同方向（都買或都賣）在 2 份以上出現才算一致；股數取最少的那份，信心取最低的。「不動」＝那份回覆建議續抱，「沒提到」＝那份沒有這檔。最多比對同一天最近 3 份。</div>
     </div>
   );
@@ -2779,7 +2798,7 @@ function RealEtfScreen() {
   return (
     <div>
       <ProResume />
-      {fillSrc === "pro" && agreed && sameReplies.length > 0 && <ConsensusCard replies={sameReplies} agreed={agreed} held={new Set(pos.map((p) => p.code))} nav={v.nav} blocked={swapBlocked} />}
+      {fillSrc === "pro" && agreed && sameReplies.length > 0 && <ConsensusCard replies={sameReplies} agreed={agreed} held={new Set(pos.map((p) => p.code))} heldVal={Object.fromEntries(pos.map((p) => [p.code, p.shares * (etfPrice(p.code) ?? 0)]))} nav={v.nav} blocked={swapBlocked} />}
       <OrderList rows={orderRows} holds={holdRows} cash={v.cash} asOf={st.asOf} planAsOf={fillSrc === "pro" ? etf.proAsOf : etf.planAsOf} hasPlan={showFill} wait={pendingPlan && agreed ? { n: agreed.n, once: agreed.once.map((x) => ({ name: nameOf(x.code), code: x.code, side: x.side, count: x.count })), low: agreed.low.map((x) => ({ name: nameOf(x.code), code: x.code, side: x.side })) } : undefined} canAsk={!busy && !!st.apiKey && st.twReady} busy={busy} onAsk={ask} />
       <AlertCard alerts={alerts} onAsk={ask} canAsk={!busy && !!st.apiKey && st.twReady} asOf={st.asOf} />
       <div class="card stack" data-testid="etf-summary">

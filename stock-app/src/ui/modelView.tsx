@@ -115,10 +115,11 @@ export function ModelNotePaste() {
     </div>
   );
 }
-export function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste = false, kind, label = "模型分析" }: { codes: string[]; name: (c: string) => string; tid?: string; paste?: boolean; kind?: string; label?: string }) {
+export function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste = false, kind, label = "模型分析", prefix }: { codes: string[]; name: (c: string) => string; tid?: string; paste?: boolean; kind?: string; label?: string; prefix?: string }) {
   if (!codes.length) return null; // 這一種名單是空的就不顯示按鈕
   const [msg, setMsg] = useState("");
-  const text = modelAnalysisText(codes, name, undefined, kind);
+  // 12/17：「待買進分析」最前面一行放綜合首選，研究對話用來記錄成效
+  const text = (prefix ? `${prefix}\n` : "") + modelAnalysisText(codes, name, undefined, kind);
   return (
     <div class="stack" style={{ gap: "4px" }} data-testid="model-analysis-box">
       <a class="btn secondary block" href={MODEL_ANALYSIS_URL} target="_blank" rel="noreferrer" data-testid={tid}

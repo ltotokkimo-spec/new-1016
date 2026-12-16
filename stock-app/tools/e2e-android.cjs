@@ -1871,6 +1871,11 @@ function check(ok, name, detail = "") {
   // 12/2：「切回金雷達自動載入剪貼簿」偶爾在這之前又多載入一份（和手動貼的第 1 份相同）→ 變成 3 份：2 筆重複（台積電、鴻海）而不是 1 筆。兩種都算對（重點是並排表、重複才列入下單、只出現一次或信心低不做）
   check(/[12] 筆重複出現 → 列入下單/.test(cons.sum) && cons.rows.length === 3 && cons.rows.some((r) => /2330/.test(r) && /買 10 股/.test(r) && /買 8 股/.test(r) && /列入下單/.test(r)) && cons.rows.some((r) => /2317/.test(r) && (/只出現 1 次/.test(r) || /列入下單/.test(r))) && cons.rows.some((r) => /2454/.test(r) && /信心低/.test(r)),
     "Claude 回覆比對表：2 份回覆每檔並排，重複出現的列入下單、只出現一次與信心低的先不做", JSON.stringify(cons).slice(0, 300));
+  // 12/17 綜合評比：卡片最下面有綜合首選（或「今日無綜合首選」）、每檔沒選的原因、固定註記；待買進分析複製文字第一行是【綜合首選】
+  const comp = await page.evaluate(() => ({ pick: document.querySelector('[data-testid="composite-pick"]')?.innerText || "", why: document.querySelector('[data-testid="composite-why"]')?.innerText || "", others: document.querySelector('[data-testid="composite-others"]')?.innerText || "", note: document.querySelector('[data-testid="composite-note"]')?.innerText || "", copy: document.querySelector('[data-testid="model-analysis-real-buy"]')?.parentElement?.innerText || "" }));
+  log("綜合評比", JSON.stringify(comp));
+  check((/綜合首選：/.test(comp.pick) && /模型 \d 票、Claude \d\/\d 同意/.test(comp.why) || /今日無綜合首選/.test(comp.pick)) && /尚未回測/.test(comp.note) && /下單清單不受影響/.test(comp.note), "Claude 回覆比對最下面有「綜合評比」：首選（或今日無首選）、理由、未回測註記", JSON.stringify(comp).slice(0, 300));
+  check(!comp.copy || /【綜合首選】\d{4}-\d{2}-\d{2} /.test(comp.copy), "「待買進分析」複製文字第一行是【綜合首選】日期＋股名代號＋理由", comp.copy.slice(0, 200));
   const wide = await page.evaluate(() => { const m = document.querySelector("main"); return [m.scrollWidth, m.clientWidth]; });
   check(wide[0] <= wide[1] + 1, "我的實單紀錄固定滿版，不會左右晃動", `內容寬 ${wide[0]}／螢幕寬 ${wide[1]}`);
   // 成交紀錄預設收合（11/14）：先檢查收合、再點開

@@ -84,6 +84,11 @@ function GroupCard({ g, open }: { g: FlowGroup; open: (s: Scored) => void }) {
           量能 平常的 <b>{g.vol_ratio === undefined ? "—" : g.vol_ratio.toFixed(1)}</b> 倍・成交 {fmtE8(g.value_e8)}（占 {g.share?.toFixed(1) ?? "—"}%，平常 {g.normal_share?.toFixed(1) ?? "—"}%）
           <br />上漲股成交占 <span class="up">{g.up_ratio?.toFixed(0) ?? "—"}%</span>・下跌股 <span class="down">{g.down_ratio?.toFixed(0) ?? "—"}%</span>・漲跌中位數 <span class={cls(g.chg_med)}>{sgn(g.chg_med)}%</span>
         </div>
+        {g.vol_ratio !== undefined && g.up_ratio !== undefined && g.down_ratio !== undefined && (
+          <div class="muted num" style={{ fontSize: "11.5px", marginTop: "3px" }} data-testid="flow-heat-calc">
+            熱度＝量能 {g.vol_ratio.toFixed(2)} ×（上漲 {g.up_ratio.toFixed(0)}% − 下跌 {g.down_ratio.toFixed(0)}%）＝ <b class={cls(g.heat)}>{sgn(g.heat, 2)}</b>（只看錢流向漲或跌，不看漲幅大小）
+          </div>
+        )}
       </div>
       {opened && <StockChips stocks={g.stocks} open={open} value label="今日成交最大" />}
     </div>

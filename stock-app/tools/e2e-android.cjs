@@ -739,6 +739,8 @@ function check(ok, name, detail = "") {
     log("盤中資金", JSON.stringify(money));
     check(money.n >= 5 && /今日成交 [\d,.]+ 億/.test(money.market) && /資金熱度 [+-]?\d/.test(money.groups[0] || "") && /量能 平常的/.test(money.groups[0] || ""), "族群「盤中資金」列出族群資金熱度與今日成交", JSON.stringify(money).slice(0, 300));
     check(/推估/.test(money.note) && /不是買賣訊號/.test(money.note), "盤中資金頁底有「推估、不是買賣訊號」說明", money.note);
+    const calc = await page.$eval('[data-testid="flow-group"] [data-testid="flow-heat-calc"]', (e) => e.innerText).catch(() => "");
+    check(/熱度＝量能 [\d.]+ ×（上漲 \d+% − 下跌 \d+%）＝ [+-]?[\d.]+/.test(calc), "資金熱度卡片顯示計算過程", calc);
     await page.click('[data-testid="flow-group"] [role="button"]');
     await page.waitForSelector('[data-testid="flow-group"] [data-testid="flow-stock"]', { timeout: 5000 }).catch(() => {});
     const chips = await page.$$eval('[data-testid="flow-group"] [data-testid="flow-stock"]', (cs) => cs.map((c) => c.innerText.replace(/\s+/g, " ")));

@@ -460,14 +460,18 @@ function check(ok, name, detail = "") {
     log("分享目標", target || q.slice(0, 300));
     if (target) {
       await page.evaluate((t) => { globalThis.__srClaudePkg = t; }, target);
+      await device.shell("logcat -c").catch(() => {});
       await page.$eval('[data-testid="ask-claude"]', (a) => a.click());
       await sleep(3000);
       const top = String(await device.shell("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'"));
+      // 系統紀錄裡要看到「分享（SEND）、文字、指定給對方 App、帶有內容」的啟動（有的 App 收到後會馬上關掉，所以不只看最上層畫面）
+      const startLog = String(await device.shell("logcat -d | grep -m3 'act=android.intent.action.SEND'").catch(() => ""));
       await shot("03a2-分享給Claude");
       await device.shell(`am start -n ${PKG}/.MainActivity`);
       await sleep(2000);
       const via1 = await page.evaluate(() => { const v = globalThis.__srClaudeVia || ""; delete globalThis.__srClaudePkg; return v; });
-      check(via1 === "share" && top.includes(target), "按「問 Claude」用分享把提問直接送進對方 App（裝了 Claude App 時就是 Claude 的輸入框）", JSON.stringify({ via1, target, top: top.trim().slice(0, 160) }));
+      const sent = startLog.includes(target) && /typ=text\/plain/.test(startLog) && /has extras|\(has extras\)/.test(startLog);
+      check(via1 === "share" && (sent || top.includes(target)), "按「問 Claude」用分享把提問直接送進對方 App（裝了 Claude App 時就是 Claude 的輸入框）", JSON.stringify({ via1, target, sent, top: top.trim().slice(0, 120), log: startLog.trim().slice(0, 300) }));
     } else check(false, "模擬器找得到可以接收分享文字的 App（測試用）", q.slice(0, 200));
   } catch (e) { check(false, "分享給 Claude 測試", String(e)); }
   // 用 Claude App 解析：連結帶入提問、按下去會離開 App（打開 Claude App 或瀏覽器）並複製提問

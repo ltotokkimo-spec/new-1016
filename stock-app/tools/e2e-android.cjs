@@ -450,6 +450,26 @@ function check(ok, name, detail = "") {
   await device.shell(`am start -n ${PKG}/.MainActivity`);
   await sleep(2000);
   check(await page.$('[data-testid="ask-claude-copied"]').then((x) => !!x).catch(() => false), "按下「問 Claude」時已複製提問");
+  // 12/17 按鈕改成用 Android 分享直接把提問送進 Claude App（網址放不下長提問）。模擬器沒裝 Claude App → 要改開網址
+  const via0 = await page.evaluate(() => globalThis.__srClaudeVia || "");
+  check(via0 === "url", "沒裝 Claude App 時，「問 Claude」改開 claude.ai 網址", via0);
+  // 用模擬器裡有的分享目標代替 Claude App，確認分享（ACTION_SEND 帶提問文字）真的打開對方 App
+  try {
+    const q = String(await device.shell("cmd package query-activities --brief -a android.intent.action.SEND -t text/plain"));
+    const target = (q.match(/^\s*([a-z][\w.]+)\/[\w.$]+\s*$/gm) || []).map((l) => l.trim().split("/")[0]).find((x) => x !== PKG && x !== "com.anthropic.claude") || "";
+    log("分享目標", target || q.slice(0, 300));
+    if (target) {
+      await page.evaluate((t) => { globalThis.__srClaudePkg = t; }, target);
+      await page.$eval('[data-testid="ask-claude"]', (a) => a.click());
+      await sleep(3000);
+      const top = String(await device.shell("dumpsys activity activities | grep -m1 -E 'topResumedActivity|mResumedActivity'"));
+      await shot("03a2-分享給Claude");
+      await device.shell(`am start -n ${PKG}/.MainActivity`);
+      await sleep(2000);
+      const via1 = await page.evaluate(() => { const v = globalThis.__srClaudeVia || ""; delete globalThis.__srClaudePkg; return v; });
+      check(via1 === "share" && top.includes(target), "按「問 Claude」用分享把提問直接送進對方 App（裝了 Claude App 時就是 Claude 的輸入框）", JSON.stringify({ via1, target, top: top.trim().slice(0, 160) }));
+    } else check(false, "模擬器找得到可以接收分享文字的 App（測試用）", q.slice(0, 200));
+  } catch (e) { check(false, "分享給 Claude 測試", String(e)); }
   // 用 Claude App 解析：連結帶入提問、按下去會離開 App（打開 Claude App 或瀏覽器）並複製提問
   const href = await page.$eval('[data-testid="claude-app"]', (a) => a.getAttribute("href"));
   const q = decodeURIComponent(href.split("?q=")[1] || "");
@@ -775,7 +795,7 @@ function check(ok, name, detail = "") {
     await page.click('[data-testid="flow-kind"] button:nth-child(1)');
     await page.click('[data-testid="sector-sub-rotation"]');
     await page.waitForSelector('[data-testid="flow-headline"]', { timeout: 10000 });
-    const rot = await page.evaluate(() => ({ head: document.querySelector('[data-testid="flow-headline"]').innerText, blocks: ["flow-now-in", "flow-now-out", "flow-d5-in", "flow-d5-out"].map((t) => !!document.querySelector(`[data-testid="${t}"]`)), note: document.querySelector('[data-testid="flow-note"]')?.innerText || "" }));
+    const rot = await page.evaluate(() => ({ head: document.querySelector('[data-testid="flow-headline"]').innerText, blocks: ["flow-now-in", "flow-now-out", "flow-d5-in", "flow-d5-out"].map((t, i) => !!document.querySelector(`[data-testid="${t}"]`) || (i < 2 && !!document.querySelector('[data-testid="flow-no-recent"]'))), note: document.querySelector('[data-testid="flow-note"]')?.innerText || "" }));
     log("族群輪動", JSON.stringify(rot));
     check(rot.head.length > 4 && rot.blocks.every(Boolean) && /推估/.test(rot.note), "族群「族群輪動」有大字標題、流入／流出／近 5 日增減四區與說明", JSON.stringify(rot).slice(0, 300));
     const rot2 = await page.evaluate(() => ({

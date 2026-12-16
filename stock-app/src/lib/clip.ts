@@ -5,6 +5,7 @@ interface ClipNative extends Plugin {
   has(): Promise<{ has: boolean; focus?: boolean }>;
   read(): Promise<{ text: string }>;
   write(o: { text: string }): Promise<void>;
+  sendTo(o: { text: string; url?: string; pkg?: string }): Promise<{ via: "share" | "url" | "none" }>;
 }
 const Clip = registerPlugin<ClipNative>("Clip");
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
@@ -42,3 +43,17 @@ export function onAppResume(cb: () => void): () => void {
 
 // 自動測試用：把文字放進手機的系統剪貼簿，模擬「在 Claude App 按了複製」
 if (Capacitor.isNativePlatform()) (window as any).__srClipWrite = (text: string) => Clip.write({ text });
+
+/**
+ * 12/17：「在 Claude App …」按鈕：手機 App 裡直接把提問分享給 Claude App（輸入框已帶入，只要按送出）；
+ * 沒裝 Claude App 就開 claude.ai 網址。瀏覽器版照原本的連結開。放在連結的 onClick 裡用。
+ */
+export function sendToClaude(e: Event, text: string, url: string, pkg?: string): void {
+  if (!Capacitor.isNativePlatform()) return;
+  e.preventDefault();
+  const g = globalThis as { __srClaudeVia?: string; __srClaudePkg?: string };
+  g.__srClaudeVia = "pending";
+  void within(Clip.sendTo({ text, url, pkg: pkg ?? g.__srClaudePkg }), 5000)
+    .then((r) => { g.__srClaudeVia = r.via; })
+    .catch(() => { g.__srClaudeVia = "url-js"; location.href = url; });
+}

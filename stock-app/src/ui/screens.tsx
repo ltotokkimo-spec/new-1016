@@ -5,7 +5,7 @@ import { DayTradeRank } from "./dayTrade";
 import { ProfilePanel } from "./profile";
 import { nameLookup, parseOcrShots, soldByOmission, type OcrLine } from "../engine/ocrHoldings";
 import { fileToBase64, recognizeText } from "../lib/ocr";
-import { onAppResume, readClipboard } from "../lib/clip";
+import { onAppResume, readClipboard, sendToClaude } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
 import { DisposalTag } from "./disposalTag";
 import { holdRefStop } from "../engine/holdStop";
@@ -1049,11 +1049,11 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
           <ol class="steps muted" style={{ fontSize: "12.5px", lineHeight: 1.7, margin: 0, paddingLeft: "18px" }}>
             <li>先在{brokerLabel}證券 App 截好「庫存」畫面。</li>
             <li>按下面的按鈕：會複製提問並打開 Claude App。</li>
-            <li>在 Claude App <b>附上截圖</b>（迴紋針或＋），輸入框長按<b>貼上</b>提問後送出。</li>
+            <li>Claude App 會帶入提問，<b>附上截圖</b>（迴紋針或＋）後送出（沒帶入就在輸入框長按<b>貼上</b>）。</li>
             <li>Claude 回答完，按回覆下方的<b>「複製」</b>，切回金雷達會<b>自動載入</b>並跳出確認畫面，檢查後加入。沒有自動載入時，貼在下面按「整理成持股」。</li>
           </ol>
           <a class="btn secondary block" href={claudeAppUrl(appPrompt)} target="_blank" rel="noreferrer"
-            onClick={() => { holdImport.set(broker); setAppStatus("已按下按鈕，等你從 Claude 複製回覆後切回來。"); copyText(appPrompt, (ok) => setAppCopied(ok ? "ok" : "fail")); }} data-testid="app-import-open">複製提問並打開 Claude App</a>
+            onClick={(e) => { holdImport.set(broker); setAppStatus("已按下按鈕，等你從 Claude 複製回覆後切回來。"); copyText(appPrompt, (ok) => setAppCopied(ok ? "ok" : "fail")); sendToClaude(e, appPrompt, claudeAppUrl(appPrompt)); }} data-testid="app-import-open">複製提問並打開 Claude App</a>
           {appCopied === "ok" && <div class="muted" style={{ fontSize: "12px" }}>已複製提問。記得在 Claude App 附上截圖再送出。</div>}
           {appCopied === "fail" && <div class="muted" style={{ fontSize: "12px" }}>沒辦法自動複製，請再按一次。</div>}
           {appStatus && <div class="notice" style={{ fontSize: "12.5px" }} data-testid="app-import-status">自動偵測：{appStatus}</div>}
@@ -1120,8 +1120,8 @@ function HoldingsProReview({ views, label }: { views: any[]; label: string }) {
       <div class="muted" style={{ fontSize: "12.5px", lineHeight: 1.6 }}>
         按下去會複製提問並打開 Claude App，帶入這個分頁的 {views.length} 檔持股（股數、成本、現價、損益、App 評等、外資）。Claude 會查新聞與法人資料，逐檔給續抱／減碼／加碼／停損建議；看完可以直接在 Claude 追問，不用貼回來。單一檔要細看，點持股進個股頁，按「在 Claude App 解析」。
       </div>
-      <a class="btn secondary block" href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer" onClick={() => copyText(prompt, (ok) => setCopied(ok ? "ok" : "fail"))} data-testid="hold-pro-open">在 Claude App 解析持股</a>
-      {copied === "ok" && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="hold-pro-copied">已複製提問。Claude 沒有自動帶入的話（持股多時網址放不下），在輸入框長按「貼上」再送出。</div>}
+      <a class="btn secondary block" href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer" onClick={(e) => { copyText(prompt, (ok) => setCopied(ok ? "ok" : "fail")); sendToClaude(e, prompt, claudeAppUrl(prompt)); }} data-testid="hold-pro-open">在 Claude App 解析持股</a>
+      {copied === "ok" && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="hold-pro-copied">已把提問送進 Claude App，按送出即可（也已複製；沒帶入就在輸入框長按「貼上」）。</div>}
       {copied === "fail" && <div class="muted" style={{ fontSize: "12.5px" }}>沒辦法自動複製，請再按一次。</div>}
     </div>
   );
@@ -2180,8 +2180,8 @@ function ClaudeAppButton({ prompt }: { prompt: string }) {
       <div class="notice">
         會打開手機上的 Claude App，帶入這檔股票的 App 數據與提問。Claude App 用你的 Claude 訂閱（不扣這裡的 API 額度），可以上網搜尋新聞，也能用你在 Claude 連接的台股工具（MCP）查營收與法人資料，還能繼續追問。
       </div>
-      <a class="btn secondary block" href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer" onClick={copy} data-testid="claude-app">在 Claude App 解析</a>
-      {copied === "ok" && <div class="muted" style={{ fontSize: "13px", textAlign: "center" }} data-testid="claude-app-copied">已複製提問。如果 Claude 沒有自動帶入，在輸入框長按「貼上」再送出。</div>}
+      <a class="btn secondary block" href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer" onClick={(e) => { copy(); sendToClaude(e, prompt, claudeAppUrl(prompt)); }} data-testid="claude-app">在 Claude App 解析</a>
+      {copied === "ok" && <div class="muted" style={{ fontSize: "13px", textAlign: "center" }} data-testid="claude-app-copied">已把提問送進 Claude App，按送出即可（也已複製；沒帶入就在輸入框長按「貼上」）。</div>}
       {copied === "fail" && <div class="muted" style={{ fontSize: "13px" }}>沒辦法自動複製，請在 Claude 自行描述要分析的股票。</div>}
     </div>
   );
@@ -2191,7 +2191,7 @@ function ClaudeAppButton({ prompt }: { prompt: string }) {
 function AskClaudeButton({ prompt }: { prompt: string }) {
   return (
     <a class="btn secondary mini" style={{ whiteSpace: "nowrap", alignSelf: "center" }} href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer"
-      onClick={() => copyText(prompt, (ok) => window.dispatchEvent(new CustomEvent("ask-claude-copied", { detail: ok })))} data-testid="ask-claude">🔍 問 Claude</a>
+      onClick={(e) => { copyText(prompt, (ok) => window.dispatchEvent(new CustomEvent("ask-claude-copied", { detail: ok }))); sendToClaude(e, prompt, claudeAppUrl(prompt)); }} data-testid="ask-claude">🔍 問 Claude</a>
   );
 }
 

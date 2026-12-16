@@ -16,7 +16,7 @@ import type { Scored } from "../engine/score";
 import type { VirtualEtf } from "../engine/virtualEtf";
 import { twHistory } from "../data/history";
 import { buyConds, cashFlow, FEE, sellConds, holdConds, dailyHoldingCheck, takeProfitSignal, TAKE_PROFIT, type HoldCheck, type EtfTrade, type EtfFlow, agreePlans, comparePlans, DEFAULT_STOP, planReadable, fitBudget, groupBySector, isOwnPrompt, looksLikePlanReply, proClipboardAction, replySig, parsePlan, positions, tradePnls, oversold, reconcilePhoto, stopOf, type PhotoRow, valuate, type EtfAlert, type PlanItem, type Position } from "../engine/aiEtf";
-import { onAppResume, readClipboard } from "../lib/clip";
+import { onAppResume, readClipboard, sendToClaude } from "../lib/clip";
 import { DUAL_REAL, dualExitOrders, dualOrders, fullTargets, soldSinceDecision, waterLevel, type DualOrder, type WaterLevel } from "../engine/dualReal";
 import { limitFromChg } from "../lib/limit";
 import { isEtf } from "../data/tw";
@@ -545,20 +545,20 @@ function ProReview({ disabled, review }: { disabled: boolean; review: boolean })
     <div class="card stack" data-testid="pro-review">
       <b>用 Claude Pro 檢視（免費，用你的訂閱）</b>
       <ol class="steps muted" style={{ fontSize: "12.5px", lineHeight: 1.7, margin: 0, paddingLeft: "18px" }} data-testid="pro-steps">
-        <li>按下面「-1／-2／-3」其中一個，會複製提問並開一個新對話（第一行寫日期-編號當標題）。要比對 3 份就依序各按一次、各自貼上送出。</li>
-        <li>在 Claude App 的輸入框<b>貼上並送出</b>，等它回答完。</li>
+        <li>按下面「-1／-2／-3」其中一個，會把提問直接送進 Claude App 的新對話（第一行寫日期-編號當標題）。要比對 3 份就依序各按一次。</li>
+        <li>在 Claude App <b>按送出</b>，等它回答完（沒帶入提問時，在輸入框長按「貼上」再送出）。</li>
         <li>按回覆<b>下方的「複製」圖示</b>（複製整段回覆；不用全選整個對話）。</li>
         <li>每份回覆複製後切回這個 App，會<b>自動載入並整理</b>（3 份會自動比對），畫面會自動捲到最上面的整理結果（不用再按、不用貼）。按鈕下方的「自動偵測」會寫出這次讀到什麼；沒有自動載入時再用下面的輸入框手動貼上。</li>
       </ol>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "6px" }}>
         {[1, 2, 3].map((k) => (
           <a class="btn secondary block" key={k} aria-disabled={disabled} href={basePrompt ? claudeAppUrl(promptFor(k)) : undefined} target="_blank" rel="noreferrer"
-            onClick={() => { if (basePrompt) { proFlag.set(); window.dispatchEvent(new Event("pro-armed")); setProStatus(`已開第 ${k} 組新對話（${dayTag}-${k}），等你從 Claude 複製回覆後切回來。`); copyText(promptFor(k), (ok) => setCopied(ok ? "ok" : "fail")); } }} data-testid={k === 1 ? "pro-open" : `pro-open-${k}`}>
+            onClick={(e) => { if (basePrompt) { proFlag.set(); window.dispatchEvent(new Event("pro-armed")); setProStatus(`已開第 ${k} 組新對話（${dayTag}-${k}），等你從 Claude 複製回覆後切回來。`); copyText(promptFor(k), (ok) => setCopied(ok ? "ok" : "fail")); sendToClaude(e, promptFor(k), claudeAppUrl(promptFor(k))); } }} data-testid={k === 1 ? "pro-open" : `pro-open-${k}`}>
             {review ? "檢視調整" : "建議建倉"} {dayTag}-{k}
           </a>
         ))}
       </div>
-      {copied === "ok" && <div class="muted" style={{ fontSize: "12px" }} data-testid="pro-copied">已複製提問。Claude 沒有自動帶入的話，在輸入框長按「貼上」再送出。</div>}
+      {copied === "ok" && <div class="muted" style={{ fontSize: "12px" }} data-testid="pro-copied">已把提問送進 Claude App，按送出即可（也已複製；沒帶入就在輸入框長按「貼上」）。</div>}
       {copied === "fail" && <div class="muted" style={{ fontSize: "12px" }}>沒辦法自動複製提問，請再按一次。</div>}
       {status && <div class="notice" style={{ fontSize: "12.5px" }} data-testid="pro-status">自動偵測：{status}</div>}
       <label class="field">偵測不到時，手動貼上 Claude 的回覆

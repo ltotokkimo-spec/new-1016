@@ -19,13 +19,13 @@ function KindSeg({ kind, setKind }: { kind: FlowKind; setKind: (k: FlowKind) => 
 }
 
 /** 股票列：中文股名＋漲跌（＋成交億）；每一檔都能點：App 有評分就開原本的個股頁，沒有就開簡易個股頁 */
-function StockChips({ stocks, open, value, label }: { stocks: FlowStock[]; open: (s: Scored) => void; value?: boolean; label?: string }) {
+function StockChips({ stocks, open, value, label, dim, testid }: { stocks: FlowStock[]; open: (s: Scored) => void; value?: boolean; label?: string; dim?: boolean; testid?: string }) {
   const [simple, setSimple] = useState<FlowStock | null>(null);
   if (!stocks.length) return null;
   return (
     <>
       {label && <div class="muted" style={{ fontSize: "11.5px", marginTop: "6px" }} data-testid="flow-stock-label">{label}</div>}
-      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: label ? "3px" : "6px" }}>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: label ? "3px" : "6px", opacity: dim ? 0.6 : undefined }} data-testid={testid}>
         {stocks.map((x) => (
           <button class="chip" onClick={() => { const s = findScored(x.code, "TW"); if (s) open(s); else setSimple(x); }} data-testid="flow-stock" data-code={x.code}>
             {x.name}<span class="muted num" style={{ fontSize: "11px" }}> {x.code}</span> <span class={`num ${cls(x.chg)}`}>{x.chg === undefined ? "" : `${sgn(x.chg)}%`}</span>
@@ -91,11 +91,12 @@ function GroupCard({ g, open }: { g: FlowGroup; open: (s: Scored) => void }) {
         )}
         {g.chg_med !== undefined && (
           <div class="muted num" style={{ fontSize: "11.5px", marginTop: "2px" }} data-testid="flow-med-note">
-            漲跌中位數＝族群 {g.n ?? g.stocks.length} 檔今天漲跌幅由小排到大、正中間那一檔的 <span class={cls(g.chg_med)}>{sgn(g.chg_med)}%</span>（每檔一票，不看成交金額；不是平均）
+            漲跌中位數＝族群{g.related?.length ? "核心股" : ""} {g.n ?? g.stocks.length} 檔今天漲跌幅由小排到大、正中間那一檔的 <span class={cls(g.chg_med)}>{sgn(g.chg_med)}%</span>（每檔一票，不看成交金額；不是平均）
           </div>
         )}
       </div>
-      {opened && <StockChips stocks={g.stocks} open={open} value label="今日成交最大" />}
+      {opened && <StockChips stocks={g.stocks} open={open} value label={g.related?.length ? "核心股・今日成交最大" : "今日成交最大"} />}
+      {opened && !!g.related?.length && <StockChips stocks={g.related} open={open} value dim testid="flow-related" label="相關股（只列出參考，不計入族群數字）" />}
     </div>
   );
 }
@@ -119,7 +120,7 @@ export function IntradayMoney({ open }: { open: (s: Scored) => void }) {
       {groups.length ? groups.map((g) => <GroupCard key={g.name} g={g} open={open} />) : <div class="empty">沒有族群資料</div>}
       <details class="card" style={{ fontSize: "12.5px", lineHeight: 1.7 }}>
         <summary>說明</summary>
-        {[flow.explain.heat, flow.explain.vol_ratio, flow.explain.int_delta, flow.explain.d5_delta].filter(Boolean).map((t) => <div>・{t}</div>)}
+        {[flow.explain.core, flow.explain.heat, flow.explain.vol_ratio, flow.explain.int_delta, flow.explain.d5_delta].filter(Boolean).map((t) => <div>・{t}</div>)}
       </details>
       <Note note={flow.explain.note} />
     </div>

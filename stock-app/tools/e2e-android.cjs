@@ -741,12 +741,32 @@ function check(ok, name, detail = "") {
     check(/推估/.test(money.note) && /不是買賣訊號/.test(money.note), "盤中資金頁底有「推估、不是買賣訊號」說明", money.note);
     const calc = await page.$eval('[data-testid="flow-group"] [data-testid="flow-heat-calc"]', (e) => e.innerText).catch(() => "");
     const medNote = await page.$eval('[data-testid="flow-group"] [data-testid="flow-med-note"]', (e) => e.innerText).catch(() => "");
-    check(/漲跌中位數＝族群 \d+ 檔.*正中間/.test(medNote), "資金熱度卡片顯示漲跌中位數說明", medNote);
+    check(/漲跌中位數＝族群(核心股)? \d+ 檔.*正中間/.test(medNote), "資金熱度卡片顯示漲跌中位數說明", medNote);
     check(/熱度＝量能 [\d.]+ ×（上漲 \d+% − 下跌 \d+%）＝ [+-]?[\d.]+/.test(calc), "資金熱度卡片顯示計算過程", calc);
     await page.click('[data-testid="flow-group"] [role="button"]');
     await page.waitForSelector('[data-testid="flow-group"] [data-testid="flow-stock"]', { timeout: 5000 }).catch(() => {});
     const chips = await page.$$eval('[data-testid="flow-group"] [data-testid="flow-stock"]', (cs) => cs.map((c) => c.innerText.replace(/\s+/g, " ")));
     check(chips.length > 0 && chips.every((t) => /[一-鿿]/.test(t)), "盤中資金族群展開後列出個股（中文股名＋漲跌）", JSON.stringify(chips.slice(0, 4)));
+    // 12/16 題材分核心股／相關股：相關股淡色列在下方、不計入族群數字（第一張卡片沒有相關股時找有的那張）
+    const rel = await page.evaluate(() => {
+      const cards = [...document.querySelectorAll('[data-testid="flow-group"]')];
+      const c = cards.find((x) => x.querySelector('[data-testid="flow-related"]')) || null;
+      if (!c) return { found: false, total: cards.length };
+      const labels = [...c.querySelectorAll('[data-testid="flow-stock-label"]')].map((e) => e.innerText);
+      return { found: true, labels, rel: [...c.querySelectorAll('[data-testid="flow-related"] [data-testid="flow-stock"]')].map((e) => e.innerText.replace(/\s+/g, " ")).slice(0, 4) };
+    });
+    if (!rel.found) {
+      // 展開其他卡片找相關股
+      await page.evaluate(() => [...document.querySelectorAll('[data-testid="flow-group"] [role="button"][aria-expanded="false"]')].slice(0, 12).forEach((b) => b.click()));
+      await sleep(300);
+      Object.assign(rel, await page.evaluate(() => {
+        const c = [...document.querySelectorAll('[data-testid="flow-group"]')].find((x) => x.querySelector('[data-testid="flow-related"]'));
+        if (!c) return { found: false };
+        return { found: true, labels: [...c.querySelectorAll('[data-testid="flow-stock-label"]')].map((e) => e.innerText), rel: [...c.querySelectorAll('[data-testid="flow-related"] [data-testid="flow-stock"]')].map((e) => e.innerText.replace(/\s+/g, " ")).slice(0, 4) };
+      }));
+    }
+    log("相關股", JSON.stringify(rel));
+    check(rel.found && rel.labels.some((t) => /核心股/.test(t)) && rel.labels.some((t) => /相關股.*不計入/.test(t)) && rel.rel.length > 0, "題材卡片展開後分列核心股與相關股（不計入族群數字）", JSON.stringify(rel).slice(0, 300));
     await shot("04c-盤中資金");
     await page.click('[data-testid="flow-kind"] button:nth-child(2)');
     await sleep(300);

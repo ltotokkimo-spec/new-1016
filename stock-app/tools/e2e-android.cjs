@@ -390,6 +390,19 @@ function check(ok, name, detail = "") {
   await page.evaluate(() => document.querySelector(".sheet .body").scrollTo(0, document.querySelector('[data-testid="free-report"]').offsetTop - 60));
   await sleep(400);
   await shot("03b-免費解析");
+  // 免費解析可以收合／展開；個股頁不再有付費 API 深度解析；「問 Claude」是圖表分頁旁的小按鈕
+  await page.click('[data-testid="free-toggle"]');
+  await sleep(300);
+  const freeHidden = await page.$eval('[data-testid="free-report"]', (e) => getComputedStyle(e).display === "none");
+  await shot("03b2-免費解析收合");
+  await page.click('[data-testid="free-toggle"]');
+  await sleep(300);
+  const freeShown = await page.$eval('[data-testid="free-report"]', (e) => getComputedStyle(e).display !== "none");
+  check(freeHidden && freeShown, "免費解析可以收合再展開", JSON.stringify({ freeHidden, freeShown }));
+  const noPaid = await page.evaluate(() => !/AI 深度解析|深度解析（付費）/.test(document.querySelector(".sheet")?.innerText || ""));
+  check(noPaid, "個股頁已拿掉付費 API 深度解析");
+  const askPos = await page.evaluate(() => { const a = document.querySelector('[data-testid="ask-claude"]'); const t = document.querySelector('[data-testid="chart-tabs"]'); return { sameRow: !!a && !!t && a.parentElement === t.parentElement, text: a?.textContent || "" }; });
+  check(askPos.sameRow && /問 Claude/.test(askPos.text), "「問 Claude」小按鈕在圖表分頁（公司）旁", JSON.stringify(askPos));
 
   // 個股頁上方「問 Claude」：只帶股名代號（不帶持股成本），連結帶入提問、按下會複製
   const askHref = await page.$eval('[data-testid="ask-claude"]', (a) => a.getAttribute("href")).catch(() => "");
@@ -2363,22 +2376,6 @@ function check(ok, name, detail = "") {
     await page2.waitForFunction(() => /金鑰可以使用|金鑰無效|權限|額度|連不到/.test(document.body.innerText), null, { timeout: 60000 });
     const keyMsg = await page2.$eval(".notice", (e) => e.innerText);
     check(/金鑰可以使用/.test(keyMsg), "Claude API 金鑰測試", keyMsg);
-
-    // 個股 AI 深度解析（含網路搜尋）
-    await page2.click("nav.tabs button:nth-child(1)");
-    await page2.click(".seg button:nth-child(1)");
-    await page2.waitForSelector(".item", { timeout: 30000 });
-    await page2.click(".item");
-    await page2.click('button:has-text("AI 深度解析")');
-    await page2.waitForFunction(() => document.querySelector(".report") || document.querySelector(".sheet .error"), null, { timeout: 5 * 60_000 });
-    const rep = await page2.evaluate(() => ({ err: document.querySelector(".sheet .error")?.textContent, text: document.querySelector(".report")?.innerText, rating: document.querySelector(".ai-rating")?.innerText, sources: document.querySelectorAll(".sources li").length }));
-    log("AI 解析", JSON.stringify({ ...rep, text: rep.text?.slice(0, 1500) }));
-    check(!rep.err && !!rep.text, "AI 深度解析完成", rep.err || "");
-    check(/(買入|觀望|離場)/.test(rep.rating || ""), "AI 給出評等", rep.rating);
-    check(rep.sources > 0, "AI 解析附上網路資料來源", `${rep.sources} 個來源`);
-    await page2.evaluate(() => document.querySelector(".sheet .body").scrollTo(0, document.querySelector(".report").offsetTop - 60));
-    await shot("10-AI深度解析");
-    await page2.click('button[aria-label="返回"]');
 
     // 國內外數據 AI 解讀
     await page2.click("nav.tabs button:nth-child(5)");

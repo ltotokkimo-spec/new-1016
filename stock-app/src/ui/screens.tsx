@@ -18,7 +18,7 @@ import {
 } from "../store";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
 import { BROKERS, brokerOf, mergeHoldings, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
-import { type AiReport, analyzeStock, askClaudePrompt, claudeAppPrompt, claudeAppUrl, client, explainError, parseUrls, holdingsAppPrompt, holdingsReviewPrompt, parseHoldingsReply, marketBrief, MODEL, type ImportedHolding } from "../ai/claude";
+import { type AiReport, askClaudePrompt, claudeAppPrompt, claudeAppUrl, client, explainError, holdingsAppPrompt, holdingsReviewPrompt, parseHoldingsReply, marketBrief, MODEL, type ImportedHolding } from "../ai/claude";
 import { twHistory } from "../data/history";
 import { esbHistory } from "../data/esb";
 import { indexHistory, isCryptoSymbol, isUsIndexSymbol, type IndexHist } from "../data/indexHistory";
@@ -527,7 +527,7 @@ export function SectorsScreen({ market, setMarket, pick }: { market: Market; set
 /** nav：切換到同一份清單的上一檔／下一檔（選股的台股、ETF、美股，持股，ETF 排行）；頭尾循環 */
 export interface DetailNav { pos: number; total: number; prev: () => void; next: () => void; prevName: string; nextName: string; around?: { code: string; market: string }[] }
 export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => void; nav?: DetailNav }) {
-  const { holdings, apiKey, reports } = useStore((st) => ({ holdings: st.holdings, apiKey: st.settings.apiKey, reports: st.reports }));
+  const { holdings } = useStore((st) => ({ holdings: st.holdings }));
   const [bars, setBars] = useState<CandleBar[] | null>(null);
   const [barsErr, setBarsErr] = useState("");
   const [barsMore, setBarsMore] = useState(true); // 更早的月份還在下載
@@ -539,11 +539,17 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
   const [mx, setMx] = useState<null | "1w" | "1m" | "3m" | "rs" | "nav">(null);
   const goFlows = () => { setChartTab("flow"); setTimeout(() => document.querySelector('[data-testid="chart-tabs"]')?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
   const [adding, setAdding] = useState(false);
+  const [askCopied, setAskCopied] = useState("");
+  useEffect(() => {
+    const f = (e: Event) => setAskCopied((e as CustomEvent<boolean>).detail ? "已複製提問（題材・未來・新聞）。Claude 有帶入就按送出；沒帶入就長按輸入框「貼上」再送出。" : "沒辦法自動複製，請在 Claude 輸入股名後送出。");
+    window.addEventListener("ask-claude-copied", f);
+    return () => window.removeEventListener("ask-claude-copied", f);
+  }, []);
+  const [freeOpen, setFreeOpen0] = useState(() => { try { return localStorage.getItem("freeOpen") !== "0"; } catch { return true; } });
+  const setFreeOpen = (v: boolean) => { setFreeOpen0(v); try { localStorage.setItem("freeOpen", v ? "1" : "0"); } catch { /* 不重要 */ } };
   const holding = holdings.find((h) => h.code === s.code);
   const isExtra = useStore((st) => st.usExtra.some((x) => x.symbol === s.code)) && !holding;
   const today = taipeiToday();
-  const reportKey = `stock:${s.code}:${today}`;
-  const report = reports[reportKey];
   // 現價與 ETF 即時折溢價：大字原本是最近一個「收盤價」（可能是昨天），開啟詳情頁就抓即時價，盤中每 30 秒更新
   const live = useStore((st) => st.live[s.code]);
   const snapAsOf = useStore((st) => (s.market === "US" ? st.us.asOf : st.tw.asOf));
@@ -590,17 +596,6 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
     } catch { /* 營收只是補充 */ } finally { setFreeBusy(false); }
   };
 
-  const job = useStore((st) => st.aiJobs[reportKey]);
-  const busy = job?.status === "running";
-  const [newsText, setNewsText] = useState("");
-  const newsUrls = parseUrls(newsText);
-  // 在這一頁看到結果了，就不用再在上方提醒
-  useEffect(() => { if (job?.status === "done") dismissAiJob(reportKey); }, [job?.status]);
-  const runAi = () => {
-    if (report && !confirmRerun(0.5)) return;
-    startAiJob({ key: reportKey, kind: "stock", title: `${s.name} ${s.code}`, code: s.code, market: s.market === "US" ? "US" : s.refOnly ? "ETF" : "TW" },
-      (onProgress) => analyzeStock(apiKey, s, today, holding, onProgress, newsUrls));
-  };
 
   return (
     <>
@@ -621,8 +616,6 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
         </div>
       </div>
 
-      <AskClaudeButton prompt={askClaudePrompt(s, today)} />
-
       <div class="grid2" style={{ marginTop: "14px" }}>
         <Metric k="近 1 週" v={fmtPct(s.ret1w)} c={cls(s.ret1w)} onClick={() => setMx("1w")} id="mx-1w" />
         <Metric k="近 1 月" v={fmtPct(s.ret1m)} c={cls(s.ret1m)} onClick={() => setMx("1m")} id="mx-1m" />
@@ -641,14 +634,16 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
       {etf && <EtfDividend code={s.code} price={price} />}
       {s.market === "US" && <UsOvernight code={s.code} close={s.close} />}
 
-      <div class="section-title">
+      <div class="section-title" style={{ alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
         <div class="seg" role="group" aria-label="圖表" data-testid="chart-tabs">
           <button aria-pressed={chartTab === "intra"} onClick={() => setChartTab("intra")} data-testid="tab-intra">{s.market === "US" ? "走勢（盤前後）" : "走勢"}</button>
           <button aria-pressed={chartTab === "k" || (chartTab === "flow" && s.market === "US")} onClick={() => setChartTab("k")} data-testid="tab-k">{s.market === "US" ? "K 線圖（日）" : "K 線圖"}</button>
           {s.market !== "US" && <button aria-pressed={chartTab === "flow"} onClick={() => setChartTab("flow")} data-testid="tab-flow">法人</button>}
           {hasProfile && <button aria-pressed={chartTab === "profile"} onClick={() => setChartTab("profile")} data-testid="tab-profile">公司</button>}
         </div>
+        <AskClaudeButton prompt={askClaudePrompt(s, today)} />
       </div>
+      {askCopied && <div class="muted" style={{ fontSize: "12px", margin: "-4px 0 8px" }} data-testid="ask-claude-copied">{askCopied}</div>}
       <div class="card">
         {chartTab === "intra" && s.market === "US"
           ? <UsIntradayChart code={s.code} />
@@ -682,8 +677,8 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
         </>
       )}
 
-      <div class="section-title"><span>免費解析（App 內建，不花錢）</span></div>
-      {free ? <div class="card" data-testid="free-report"><Markdown text={free.replace(/^評等：.*\n/, "")} />{freeBusy && <div class="muted" style={{ fontSize: "12px" }}>正在下載每月營收…</div>}</div> : (
+      <div class="section-title"><span>免費解析（App 內建，不花錢）</span>{free && <button class="btn secondary mini" onClick={() => setFreeOpen(!freeOpen)} aria-expanded={freeOpen} data-testid="free-toggle">{freeOpen ? "收合 ▲" : "展開 ▼"}</button>}</div>
+      {free ? <div class="card" data-testid="free-report" style={freeOpen ? undefined : { display: "none" }}><Markdown text={free.replace(/^評等：.*\n/, "")} />{freeBusy && <div class="muted" style={{ fontSize: "12px" }}>正在下載每月營收…</div>}</div> : (
         <div class="notice">用 App 已有的資料（走勢、均線、法人籌碼、族群、每月營收）依固定規則寫成解析，馬上產生、完全免費。不含新聞與國際經濟數據。</div>
       )}
       {!free && <button class="btn secondary block" style={{ marginTop: "10px" }} disabled={freeBusy || bars === null} onClick={runFree} data-testid="free-btn">
@@ -693,29 +688,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
       <div class="section-title"><span>用 Claude App 解析（用你的訂閱，不扣 API 額度）</span></div>
       <ClaudeAppButton prompt={claudeAppPrompt(s, today, holding)} />
 
-      <div class="section-title"><span>Claude AI 深度解析（付費）</span>{report && <span>{new Date(report.at).toLocaleTimeString("zh-TW", { hour: "2-digit", minute: "2-digit" })} 更新</span>}</div>
-      {job?.status === "error" && <div class="error">{job.error}</div>}
-      {busy && <AiProgressView job={job!} />}
-      {report && !busy ? <AiReportView r={report} /> : busy ? null : (
-        <div class="notice">
-          {s.refOnly
-            ? "Claude 會搜尋這檔 ETF 的成分股、配息、費用率與國內外經濟數據，說明特性、風險與適合的持有方式（不給買賣評等）。"
-            : "Claude 會搜尋這檔股票最近的新聞、法說會與國內外經濟數據發表，搭配上面的籌碼數據寫成解析，並給出評等。"}每次約 2 分鐘，實測花費約台幣 15~20 元（每份解析下方會顯示實際花費）。
-        </div>
-      )}
       <div class="stack" style={{ marginTop: "12px" }}>
-        {!busy && apiKey && (
-          <label class="field">想讓 Claude 一起讀的新聞網址（選填，最多 3 個）
-            <textarea rows={2} value={newsText} onInput={(e) => setNewsText((e.target as HTMLTextAreaElement).value)} placeholder="在新聞頁按「分享 → 複製連結」，貼在這裡" data-testid="news-urls"
-              style={{ border: "1px solid var(--line)", background: "var(--surface)", color: "var(--fg)", borderRadius: "10px", padding: "10px 12px", fontSize: "14px", resize: "vertical" }} />
-            {newsText.trim() && <span style={{ fontSize: "12px" }}>{newsUrls.length ? `Claude 會先讀這 ${newsUrls.length} 篇文章再分析` : "沒有找到網址，請貼 http 開頭的連結"}</span>}
-          </label>
-        )}
-        <button class="btn block" disabled={busy || !apiKey} onClick={runAi}>
-          {busy ? "Claude 分析中，可以先去看別的…" : report ? "重新解析（API 付費）" : "AI 深度解析（API 付費）"}
-        </button>
-        {!apiKey && <div class="muted" style={{ fontSize: "13px", textAlign: "center" }}>先到「設定」貼上 Claude API 金鑰才能使用</div>}
-        {apiKey && <BalanceHint />}
         {!holding && <button class="btn secondary block" onClick={() => setAdding(true)}>加入我的持股</button>}
         {isExtra && <button class="btn danger block" onClick={async () => { await removeUsSymbol(s.code); onClose(); }}>從美股清單移除 {s.code}</button>}
       </div>
@@ -2150,16 +2123,11 @@ function ClaudeAppButton({ prompt }: { prompt: string }) {
   );
 }
 
-/** 個股頁上方「🔍 問 Claude」：只帶股名代號，開 Claude 新對話並帶入提問；同時複製提問，App 沒帶入時貼上即可 */
+/** 個股頁圖表分頁旁的小按鈕「🔍 問 Claude」：只帶股名代號，開 Claude 新對話並帶入提問；同時複製提問，App 沒帶入時貼上即可 */
 function AskClaudeButton({ prompt }: { prompt: string }) {
-  const [copied, setCopied] = useState<"" | "ok" | "fail">("");
   return (
-    <div style={{ marginTop: "12px" }}>
-      <a class="btn secondary block" href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer"
-        onClick={() => copyText(prompt, (ok) => setCopied(ok ? "ok" : "fail"))} data-testid="ask-claude">🔍 問 Claude（題材・未來・新聞）</a>
-      {copied === "ok" && <div class="muted" style={{ fontSize: "13px", textAlign: "center", marginTop: "4px" }} data-testid="ask-claude-copied">已複製提問。Claude 有帶入就直接按送出；沒帶入就在輸入框長按「貼上」再送出。</div>}
-      {copied === "fail" && <div class="muted" style={{ fontSize: "13px", marginTop: "4px" }}>沒辦法自動複製，請在 Claude 輸入股名後送出。</div>}
-    </div>
+    <a class="btn secondary mini" style={{ whiteSpace: "nowrap", alignSelf: "center" }} href={claudeAppUrl(prompt)} target="_blank" rel="noreferrer"
+      onClick={() => copyText(prompt, (ok) => window.dispatchEvent(new CustomEvent("ask-claude-copied", { detail: ok })))} data-testid="ask-claude">🔍 問 Claude</a>
   );
 }
 

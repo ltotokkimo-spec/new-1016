@@ -89,6 +89,11 @@ function GroupCard({ g, open }: { g: FlowGroup; open: (s: Scored) => void }) {
             熱度＝量能 {g.vol_ratio.toFixed(2)} ×（上漲 {g.up_ratio.toFixed(0)}% − 下跌 {g.down_ratio.toFixed(0)}%）＝ <b class={cls(g.heat)}>{sgn(g.heat, 2)}</b>（只看錢流向漲或跌，不看漲幅大小）
           </div>
         )}
+        {g.chg_med !== undefined && (
+          <div class="muted num" style={{ fontSize: "11.5px", marginTop: "2px" }} data-testid="flow-med-note">
+            漲跌中位數＝族群 {g.n ?? g.stocks.length} 檔今天漲跌幅由小排到大、正中間那一檔的 <span class={cls(g.chg_med)}>{sgn(g.chg_med)}%</span>（每檔一票，不看成交金額；不是平均）
+          </div>
+        )}
       </div>
       {opened && <StockChips stocks={g.stocks} open={open} value label="今日成交最大" />}
     </div>

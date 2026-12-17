@@ -1299,9 +1299,13 @@ function check(ok, name, detail = "") {
     // 清掉這筆測試資料，不影響後面的檢查
     await page.evaluate(async () => { const t = [...document.querySelectorAll('[data-testid="turnacct-trades-box"] summary')][0]; t?.click(); });
     await sleep(300);
-    page.once("dialog", (d) => d.accept());
-    await page.click('[data-testid="turnacct-trade-del"]', { timeout: 10000 }).catch(() => {});
+    // 12/17：#670、#671 第 2 台在這裡跳出的「是不是記錯」確認框沒被按掉（模擬器上 dialog 事件晚到），之後的點擊全部卡住
+    // → 刪測試資料時暫時讓 window.confirm 直接回「確定」，不經過原生對話框；刪完還原
+    await page.evaluate(() => { window.__srConfirm = window.confirm; window.confirm = () => true; });
+    await page.evaluate(() => { const b = document.querySelector('[data-testid="turnacct-trade-del"]'); b?.scrollIntoView({ block: "center" }); b?.click(); });
     await page.waitForFunction(() => !document.querySelector('[data-testid="turnacct-pos-item"]'), null, { timeout: 10000 }).catch(() => {});
+    await page.evaluate(() => { if (window.__srConfirm) window.confirm = window.__srConfirm; delete window.__srConfirm; });
+    log("剛轉強實單測試資料清除", JSON.stringify(await page.evaluate(() => ({ pos: document.querySelectorAll('[data-testid="turnacct-pos-item"]').length, trades: document.querySelectorAll('[data-testid="turnacct-trade"]').length }))));
     await page.click('[data-testid="mode-turn"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="mode-turn"]')?.click()));
   }
   { // 12/1 使用者：剛轉強分頁「照剛轉強下單試算」：輸入金額按確定，算出要買的股票、股數與金額（加總不超過投入金額）

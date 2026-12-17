@@ -38,3 +38,24 @@ describe("當沖標示", () => {
     expect(flagOf("9999", "TPEX", lists)).toEqual({});
   });
 });
+
+import { parseNotice } from "../src/engine/dtFlags";
+describe("parseNotice（12/17 注意股）", () => {
+  it("證交所格式：代號、注意事由", () => {
+    const m = parseNotice([{ Number: "1", Code: "2330", Name: "台積電", NumberOfAnnouncement: "1", TradingInfoForAttention: "最近六個營業日累積漲幅達 32%", Date: "1151217", ClosingPrice: "2090" }], "20261217");
+    expect(m.get("2330")).toEqual({ date: "20261217", reason: "最近六個營業日累積漲幅達 32%" });
+  });
+  it("櫃買有好幾天的紀錄：只留最新一天，權證略過、晚於今天的不算", () => {
+    const m = parseNotice([
+      { Date: "1151216", SecuritiesCompanyCode: "2061", CompanyName: "風青", TradingInformation: "跌幅達32%" },
+      { Date: "1151217", SecuritiesCompanyCode: "2221", CompanyName: "大甲", TradingInformation: "漲幅達191%" },
+      { Date: "1151217", SecuritiesCompanyCode: "704712", CompanyName: "精材元大61購04", TradingInformation: "跌幅" },
+      { Date: "1151218", SecuritiesCompanyCode: "3081", CompanyName: "聯亞", TradingInformation: "未來" },
+    ], "20261217");
+    expect([...m.keys()]).toEqual(["2221"]);
+    expect(m.get("2221")?.reason).toBe("漲幅達191%");
+  });
+  it("沒有日期欄也能用", () => {
+    expect([...parseNotice([{ 證券代號: "6221", 證券名稱: "晉泰", 注意交易資訊: "週轉率" }], "20261217").entries()]).toEqual([["6221", { date: undefined, reason: "週轉率" }]]);
+  });
+});

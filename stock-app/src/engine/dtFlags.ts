@@ -1,7 +1,7 @@
 // 當沖排行的標示（11/12 使用者）：處置股（不能當沖）、不可現股當沖、暫停先賣後買。
 // 各來源格式不一（OpenAPI 物件陣列、證交所 tables/fields/data），用欄位名稱和內容認出代號、期間、註記。
 export interface DtFlag { disposal?: { period: string; reason?: string }; noDayTrade?: boolean; noSellFirst?: boolean }
-export interface DtLists { disposal: Map<string, { period: string; reason?: string }>; eligible: { TWSE?: Map<string, boolean>; TPEX?: Map<string, boolean> } }
+export interface DtLists { disposal: Map<string, { period: string; reason?: string }>; notice?: Map<string, { date?: string; reason?: string }>; eligible: { TWSE?: Map<string, boolean>; TPEX?: Map<string, boolean> } }
 
 const CODE = /^\d{4,6}[A-Z]?$/;
 type Row = Record<string, unknown>;
@@ -64,6 +64,30 @@ export function parseDisposal(json: any, today: string): Map<string, { period: s
     if (p && (today < p[0] || today > p[1])) continue;
     const reason = vals.find(([k]) => /(處置條件|處置原因|Reason)/i.test(k))?.[1]?.trim();
     out.set(code, { period: p ? `${+p[0].slice(4, 6)}/${+p[0].slice(6)}～${+p[1].slice(4, 6)}/${+p[1].slice(6)}` : "", reason: reason || undefined });
+  }
+  return out;
+}
+
+/** 12/17 使用者：注意股也像處置股一樣標示。證交所／櫃買「公布注意股票」：每檔可能有好幾天的紀錄，只留最新那一天（不晚於今天）；
+ *  欄位名稱不確定，用關鍵字找代號、日期、注意事由；權證（5～6 位數代號）略過 */
+export function parseNotice(json: any, today: string): Map<string, { date?: string; reason?: string }> {
+  const rows: { code: string; date?: string; reason?: string }[] = [];
+  for (const r of rowsOf(json)) {
+    const code = codeOf(r);
+    if (!code || !/^\d{4}[A-Z]?$/.test(code)) continue;
+    const vals = Object.entries(r).map(([k, v]) => [k, String(v ?? "").trim()] as const);
+    const dk = vals.find(([k, v]) => /(^Date$|日期|TradeDate|公告日)/i.test(k) && toYmd(v));
+    const date = dk ? toYmd(dk[1]) : undefined;
+    if (date && date > today) continue;
+    const reason = vals.find(([k]) => /(注意|事由|Reason|TradingInfo|Information|Attention|Warning)/i.test(k) && !/(代號|名稱|Code|Name|Number)/i.test(k))?.[1];
+    rows.push({ code, date, reason: reason || undefined });
+  }
+  const latest = rows.reduce((m, x) => (x.date && x.date > m ? x.date : m), "");
+  const out = new Map<string, { date?: string; reason?: string }>();
+  for (const x of rows) {
+    if (latest && x.date && x.date !== latest) continue;
+    const old = out.get(x.code);
+    out.set(x.code, { date: x.date, reason: old?.reason && x.reason && old.reason !== x.reason ? `${old.reason}；${x.reason}` : (x.reason ?? old?.reason) });
   }
   return out;
 }

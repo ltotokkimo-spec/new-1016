@@ -657,6 +657,10 @@ function check(ok, name, detail = "") {
     const dtf = await page.evaluate(() => ({ st: JSON.parse(document.querySelector('[data-testid="dt-note"]')?.dataset.flags || "{}"), flags: [...document.querySelectorAll('[data-testid="dt-row"]')].map((e) => [e.dataset.code, [...e.querySelectorAll('[data-testid="dt-flag"]')].map((x) => x.textContent).join(",")]).filter((x) => x[1]) }));
     log("當沖標示", JSON.stringify(dtf));
     const nEl = Number(/上市可當沖 (\d+)/.exec(dtf.st.counts || "")?.[1]);
+    { // 12/17 使用者：注意股也像處置股一樣標示 → 證交所／櫃買的注意股名單要抓得到（櫃買每天都有幾十檔）
+      const nNotice = Number(/注意 (\d+)/.exec(dtf.st.counts || "")?.[1]);
+      check((dtf.st.noticeTwse === "ok" || dtf.st.noticeTpex === "ok") && nNotice >= 1, "抓到證交所／櫃買的注意股名單（至少 1 檔）", JSON.stringify({ counts: dtf.st.counts, twse: dtf.st.noticeTwse, tpex: dtf.st.noticeTpex }));
+    }
     check(dtf.st.disposalTwse === "ok" && nEl >= 500, "當沖排行抓到證交所處置股與可現股當沖標的（上市可當沖上千檔）", JSON.stringify(dtf.st));
     // 11/13 使用者選 A：每次問 100 檔，一輪 3 次就抓完；證交所要接受這麼長的網址（每批都成功、拿到大部分候選股）
     // 第一輪會排在 App 啟動時的其他即時報價後面（11/13 run 363：17.4 秒）；按「立即更新」量第二輪才是平常的速度
@@ -707,6 +711,11 @@ function check(ok, name, detail = "") {
   const dsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="disposal-tag"]')].map((e) => ({ name: e.closest(".item")?.querySelector(".name")?.textContent || "", t: e.textContent, sub: /外資5日 [^・]*$/.test(e.parentElement?.innerText || "") })));
   log("選股處置標示", JSON.stringify(dsp));
   check(dsp.every((x) => /^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) && x.sub), "選股列表的處置股在「外資5日 … 張」後面標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(dsp).slice(0, 200));
+  { // 12/17 使用者：注意股像處置股一樣在「外資5日 … 張」後面標「注意」（已是處置股的只標處置）
+    const ntc = await page.evaluate(() => [...document.querySelectorAll('[data-testid="notice-tag"]')].map((e) => ({ name: e.closest(".item")?.querySelector(".name")?.textContent || "", t: e.textContent, title: e.getAttribute("title") || "", sub: /外資5日 [^・]*$/.test(e.parentElement?.innerText || ""), both: !!e.parentElement?.querySelector('[data-testid="disposal-tag"]') })));
+    log("選股注意標示", JSON.stringify(ntc).slice(0, 400));
+    check(ntc.every((x) => x.t === "注意" && /^注意股/.test(x.title) && x.sub && !x.both), "選股列表的注意股在「外資5日 … 張」後面標「注意」（處置股只標處置；沒有注意股就不標）", JSON.stringify(ntc).slice(0, 200));
+  }
 
   // 12/14：模型池沒收錄的股票顯示灰色「模型未評」（不是 0 票）；「模型未評」篩選只留這些
   try {

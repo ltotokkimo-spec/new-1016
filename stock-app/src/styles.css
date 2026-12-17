@@ -250,6 +250,7 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .rank-key { color: var(--fg); font-weight: 600; }
 .dt-flag { display: inline-block; font-size: 11px; font-weight: 700; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; }
 .dt-flag.bad { background: var(--up); color: #fff; }
+.dt-flag.attn { background: #d97706; color: #fff; }
 .dt-flag.warn { border: 1px solid var(--muted); color: var(--muted); }
 .rank-head { display: grid; gap: 10px; align-items: end; padding: 7px 12px; font-size: 11.5px; line-height: 1.3; border-bottom: 1px solid var(--line); background: var(--surface-2); }
 .rank-head span:first-child { text-align: center; }

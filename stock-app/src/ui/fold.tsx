@@ -13,8 +13,9 @@ function bold(el: Element): boolean {
 }
 function headOf(card: Element): Element | null {
   const f = card.firstElementChild;
-  if (!f || card.childElementCount < 2 || card.tagName === "DETAILS") return null;
-  if (f.getAttribute("role") === "button" || f.hasAttribute("aria-expanded") && !f.closest(".card[data-fold]")) return null; // 自己已經會收合的（例如族群卡）
+  if (!f || card.childElementCount < 2 || /^(DETAILS|BUTTON|A)$/.test(card.tagName) || card.getAttribute("role") === "button") return null; // 整張是按鈕的（例如推薦績效卡）不收合
+  if (f.hasAttribute("data-fold-head")) return f; // 已經是我們加的標題
+  if (f.getAttribute("role") === "button" || f.hasAttribute("aria-expanded")) return null; // 自己已經會收合的（例如族群卡）
   if (/^(B|STRONG|H2|H3)$/.test(f.tagName)) return f;
   if (f.tagName === "DIV") {
     const c = f.firstElementChild;
@@ -43,6 +44,7 @@ export function scanFolds(root: ParentNode): number {
     n++;
     if (card.getAttribute("data-fold") !== k) {
       card.setAttribute("data-fold", k);
+      h.setAttribute("data-fold-head", "1");
       h.setAttribute("role", "button");
       h.setAttribute("tabindex", "0");
       setFold(card, read(k));
@@ -73,15 +75,24 @@ function scanSections(root: ParentNode): number {
 export function useFolds(main: { current: HTMLElement | null }): number {
   const [count, setCount] = useState(0);
   useEffect(() => {
-    const el = main.current;
-    if (!el) return;
+    // 12/17 CI：掛載當下 <main> 可能還沒出現（先顯示免責聲明），所以監看整個 body、每次再找 <main>
+    const root = () => main.current ?? document.querySelector("main");
     let raf = 0;
-    const run = () => { raf = 0; ob.disconnect(); const c = scanFolds(el) + scanSections(el); ob.observe(el, { childList: true, subtree: true }); setCount(c); };
+    const run = () => {
+      raf = 0;
+      const el = root();
+      if (!el) return;
+      ob.disconnect();
+      try { setCount(scanFolds(el) + scanSections(el)); } catch (e) { console.warn("fold scan", e); }
+      finally { ob.observe(document.body, { childList: true, subtree: true }); }
+    };
     const ob = new MutationObserver(() => { if (!raf) raf = requestAnimationFrame(run); });
-    ob.observe(el, { childList: true, subtree: true });
+    ob.observe(document.body, { childList: true, subtree: true });
     run();
     const toggle = (e: Event) => {
+      const el = root();
       const t = e.target as HTMLElement;
+      if (!el || !el.contains(t)) return;
       if (t.closest("a, button, input, select, textarea, label, summary")) return;
       if (e.type === "keydown" && !["Enter", " "].includes((e as KeyboardEvent).key)) return;
       const st = t.closest<HTMLElement>(".section-title[data-sfold]");
@@ -100,9 +111,9 @@ export function useFolds(main: { current: HTMLElement | null }): number {
       setFold(card, on);
       write(card.getAttribute("data-fold")!, on);
     };
-    el.addEventListener("click", toggle);
-    el.addEventListener("keydown", toggle);
-    return () => { ob.disconnect(); el.removeEventListener("click", toggle); el.removeEventListener("keydown", toggle); if (raf) cancelAnimationFrame(raf); };
+    document.addEventListener("click", toggle);
+    document.addEventListener("keydown", toggle);
+    return () => { ob.disconnect(); document.removeEventListener("click", toggle); document.removeEventListener("keydown", toggle); if (raf) cancelAnimationFrame(raf); };
   }, []);
   return count;
 }

@@ -247,6 +247,7 @@
 **這個對話學到的坑**：推送後新 run 要等數十秒才出現（用 head_sha 查、名稱 "Stock App"）；推送會取消進行中的 run；模擬器偶發 webview 逾時／開機失敗一律 `rerun-failed-jobs`；Bash 開頭單獨 `sleep` 會被擋，等待用迴圈；回報第一行一定寫 ✅／❌／⏳ 並發推播。
 
 ## 10. 接手檢查清單
+- **換研究（模型）對話時先檢查、更正連結（12/17 使用者）**：App 的「模型分析／待買進分析」按鈕開的對話，讀 `gold-radar-compute/app/model-views.json` 的 `research_url`（`https://claude.ai/code/session_…`）與 `research_title`；沒寫才用 `stock-app/src/ui/modelView.tsx` 的預設（目前 1214 對話）。新研究對話接手第一件事：把這兩欄改成自己的網址與名稱、推上 main，再請使用者看按鈕下方「開啟的研究對話：…」是否正確。App 其他地方沒有寫死對話連結。
 0. **排程轉移**（若接手者不是持有排程的那個對話）：照 `stock-app/virtual/ROUTINES.md` §D（建新、停舊、核對 `list_triggers`、當天 16:40 後確認有跑）。
 1. `git remote set-url …`（見 §4）→ `git pull origin claude/ui-calculator-interface-t3x9kh` → `git log --oneline -5`。
 2. 看 `stock-app/RELEASE_NOTES.txt` 與 Releases 的 `version.json` 確認已發布版本。

@@ -8,7 +8,15 @@ import { copyText } from "../lib/copy";
 import { readClipboard } from "../lib/clip";
 
 /** 12/8 使用者：把最後的實單選股清單交給研究對話的模型解讀。只複製股名與代號（不含股數、價格、金額），再開研究對話，不經第三方。 */
-export const MODEL_ANALYSIS_URL = "https://claude.ai/code/session_01JrEEmbSKRfQgEXtQBTKNoK";
+// 12/17 使用者：研究對話換新時連結要跟著換、不必發版 → 由研究對話寫在 model-views.json 的 research_url（及 research_title）；
+// 沒寫或格式不對才用這個預設（12/14 起的「金雷達AI模型-1214」）。
+export const MODEL_ANALYSIS_URL = "https://claude.ai/code/session_01JrEEmaEzkNdwtGSWrkrPrm";
+export const RESEARCH_TITLE = "金雷達AI模型-1214";
+export function researchLink(mv: { research_url?: string; research_title?: string } | undefined): { url: string; title: string; fromData: boolean } {
+  const u = mv?.research_url;
+  if (typeof u === "string" && /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{10,}$/.test(u)) return { url: u, title: (mv?.research_title || "").slice(0, 40) || u.slice(-8), fromData: true };
+  return { url: MODEL_ANALYSIS_URL, title: RESEARCH_TITLE, fromData: false };
+}
 export function modelAnalysisText(codes: string[], name: (c: string) => string, today = taipeiToday(), kind?: string): string {
   const d = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
   return `【模型分析${kind ? `・${kind}` : ""}】${d} 名單：${codes.map((c) => `${name(c)}(${c})`).join("、")}`;
@@ -120,10 +128,12 @@ export function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste
   const [msg, setMsg] = useState("");
   // 12/17：「待買進分析」最前面一行放綜合首選，研究對話用來記錄成效
   const text = (prefix ? `${prefix}\n` : "") + modelAnalysisText(codes, name, undefined, kind);
+  const rl = researchLink(useStore((s) => s.modelViews?.data));
   return (
     <div class="stack" style={{ gap: "4px" }} data-testid="model-analysis-box">
-      <a class="btn secondary block" href={MODEL_ANALYSIS_URL} target="_blank" rel="noreferrer" data-testid={tid}
+      <a class="btn secondary block" href={rl.url} target="_blank" rel="noreferrer" data-testid={tid} data-research={rl.title}
         onClick={() => copyText(text, (ok) => setMsg(ok ? "已複製名單，貼到研究對話送出即可" : "複製失敗，請長按下面的文字手動複製"))}><ModelIcon />{label}（{codes.length} 檔・複製名單並開研究對話）</a>
+      <div class="muted" style={{ fontSize: "11.5px" }} data-testid="model-analysis-target">開啟的研究對話：{rl.title}</div>
       {msg && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="model-analysis-msg">{msg}</div>}
       <div class="muted num" style={{ fontSize: "11.5px", overflowWrap: "anywhere" }}>{text}</div>
       {paste && <ModelNotePaste />}

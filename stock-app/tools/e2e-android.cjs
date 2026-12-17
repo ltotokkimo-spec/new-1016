@@ -1875,6 +1875,8 @@ function check(ok, name, detail = "") {
   const comp = await page.evaluate(() => ({ pick: document.querySelector('[data-testid="composite-pick"]')?.innerText || "", why: document.querySelector('[data-testid="composite-why"]')?.innerText || "", others: document.querySelector('[data-testid="composite-others"]')?.innerText || "", note: document.querySelector('[data-testid="composite-note"]')?.innerText || "", copy: document.querySelector('[data-testid="model-analysis-real-buy"]')?.parentElement?.innerText || "" }));
   log("綜合評比", JSON.stringify(comp));
   check((/綜合首選：/.test(comp.pick) && /模型 \d 票、Claude \d\/\d 同意/.test(comp.why) || /今日無綜合首選/.test(comp.pick)) && /尚未回測/.test(comp.note) && /下單清單不受影響/.test(comp.note), "Claude 回覆比對最下面有「綜合評比」：首選（或今日無首選）、理由、未回測註記", JSON.stringify(comp).slice(0, 300));
+  const rhref = await page.$eval('[data-testid="model-analysis-real-buy"]', (a) => ({ href: a.getAttribute("href"), t: document.querySelector('[data-testid="model-analysis-target"]')?.innerText || "" })).catch(() => null);
+  check(!rhref || (/^https:\/\/claude\.ai\/code\/session_/.test(rhref.href) && !/01JrEEmbSKRfQgEXtQBTKNoK/.test(rhref.href) && /開啟的研究對話：/.test(rhref.t)), "「待買進分析」開的是目前的研究對話（不是舊的 1204），並寫出對話名稱", JSON.stringify(rhref));
   check(!comp.copy || /【綜合首選】\d{4}-\d{2}-\d{2} /.test(comp.copy), "「待買進分析」複製文字第一行是【綜合首選】日期＋股名代號＋理由", comp.copy.slice(0, 200));
   // 12/17 使用者：方塊可以點標題收合／展開；頁面上方「全部收合／全部展開」，收合後頁面變短
   try {

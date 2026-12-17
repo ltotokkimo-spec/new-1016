@@ -2126,6 +2126,14 @@ function check(ok, name, detail = "") {
     check(hw.length > 0 && hw.filter((x) => x.t).length >= Math.min(1, hw.length) && fmtOk && Math.abs(sum - 100) <= 0.5 + 0.05 * hw.length && recs.every((r) => r >= 4.9 && r <= 13.1) && /推薦佔比/.test(note),
       "持股每檔顯示「佔比 X%・推薦佔比 Y%」，佔比加總約 100%、推薦佔比在 5%～13%", JSON.stringify({ sum: sum.toFixed(1), recs, hw: hw.slice(0, 4) }).slice(0, 300));
   }
+  { // 12/17 研究對話要求（使用者同意分帳戶列）：「現有持股分析」複製文字附上每檔帳戶、股數、均價
+    const mt = await page.evaluate(() => document.querySelector('[data-testid="model-analysis-hold-text"]')?.innerText || "");
+    log("現有持股分析文字", mt.slice(0, 300));
+    const ls = mt.split("\n").map((x) => x.trim()).filter(Boolean);
+    const det = ls.slice(ls.findIndex((x) => x.startsWith("持股明細")) + 1);
+    check(!mt || (/^【模型分析・我的持股】\d{4}-\d{2}-\d{2} 名單：/.test(ls[0]) && ls.some((x) => x === "持股明細（帳戶｜股名(代號)｜股數｜均價）：") && det.length > 0 && det.every((x) => /^(口袋|元大)｜.+\(\w+\)｜\d+｜[\d.]+$/.test(x))),
+      "現有持股分析複製文字：第一行名單不變，後面每檔一行「帳戶｜股名(代號)｜股數｜均價」", mt.slice(0, 200));
+  }
   // 12/14 使用者：持股頁的處置股也加一樣的「處置 起～迄」標示（在股票名稱那一行）
   const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
   log("持股處置標示", JSON.stringify(hdsp));

@@ -113,3 +113,15 @@ describe("風險溫度計標籤（12/15：第 N 級・等級名稱）", () => {
   });
   it("都沒有：不顯示標籤", () => expect(riskLabel({})).toBeNull());
 });
+
+import { holdingDetailText } from "../src/ui/modelView";
+describe("holdingDetailText", () => {
+  it("分帳戶每檔一行：帳戶｜股名(代號)｜股數｜均價", () => {
+    expect(holdingDetailText([
+      { account: "口袋", name: "聚陽", code: "1477", shares: 100, cost: 272.4912 },
+      { account: "元大", name: "欣興", code: "3037", shares: 80, cost: 843.71 },
+      { account: "元大", name: "空", code: "0000", shares: 0, cost: 1 },
+    ])).toBe("持股明細（帳戶｜股名(代號)｜股數｜均價）：\n口袋｜聚陽(1477)｜100｜272.49\n元大｜欣興(3037)｜80｜843.71");
+  });
+  it("沒有持股回傳空字串", () => expect(holdingDetailText([])).toBe(""));
+});

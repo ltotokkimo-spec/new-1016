@@ -10,7 +10,7 @@ import { replySig } from "../engine/aiEtf";
 import { DisposalTag } from "./disposalTag";
 import { holdRefStop } from "../engine/holdStop";
 import { holdWeights, recommendedWeight } from "../engine/holdWeight";
-import { ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, VoteTag, voteOf, voteClass, UNRATED_WHY } from "./modelView";
+import { holdingDetailText, ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, VoteTag, voteOf, voteClass, UNRATED_WHY } from "./modelView";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   LIVE_MS,
@@ -1081,7 +1081,8 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
         return mc.length > 0 ? (
           <div class="card stack" style={{ marginBottom: "12px" }} data-testid="hold-model">
             <ModelCaveat codes={mc} />
-            <ModelAnalysisButton codes={mc} name={(c) => views.find((v: any) => v.code === c)?.name ?? c} kind="我的持股" label="現有持股分析" tid="model-analysis-hold" paste />
+            <ModelAnalysisButton codes={mc} name={(c) => views.find((v: any) => v.code === c)?.name ?? c} kind="我的持股" label="現有持股分析" tid="model-analysis-hold" paste
+              suffix={holdingDetailText(BROKERS.flatMap((b) => hs.filter((h) => brokerOf(h) === b.key && h.market !== "US" && (tab === "stats" || tab === b.key)).map((h) => ({ account: b.label, name: h.name, code: h.code, shares: h.shares, cost: h.cost }))))} />
           </div>
         ) : null;
       })()}

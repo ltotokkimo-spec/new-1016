@@ -21,6 +21,14 @@ export function modelAnalysisText(codes: string[], name: (c: string) => string, 
   const d = `${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6, 8)}`;
   return `【模型分析${kind ? `・${kind}` : ""}】${d} 名單：${codes.map((c) => `${name(c)}(${c})`).join("、")}`;
 }
+/** 12/17 研究對話要求（使用者同意，分帳戶列）：「模型分析・我的持股」複製文字附上每檔股數與均價，
+ *  研究對話靠使用者貼上的文字算持股比例。只放進使用者自己複製的文字，App 不上傳。 */
+export function holdingDetailText(rows: { account: string; name: string; code: string; shares: number; cost: number }[]): string {
+  const ok = rows.filter((r) => r.shares > 0);
+  if (!ok.length) return "";
+  const cost = (x: number) => (Number.isFinite(x) ? String(Math.round(x * 100) / 100) : "—");
+  return ["持股明細（帳戶｜股名(代號)｜股數｜均價）：", ...ok.map((r) => `${r.account}｜${r.name}(${r.code})｜${Math.round(r.shares)}｜${cost(r.cost)}`)].join("\n");
+}
 /** 使用者貼回的逐檔文字評語（只存本機）：顯示在股名下面，超過 5 天不顯示 */
 export function ModelNoteText({ code }: { code: string }) {
   const n = useStore((s) => s.modelNotes?.[code]);
@@ -123,11 +131,11 @@ export function ModelNotePaste() {
     </div>
   );
 }
-export function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste = false, kind, label = "模型分析", prefix }: { codes: string[]; name: (c: string) => string; tid?: string; paste?: boolean; kind?: string; label?: string; prefix?: string }) {
+export function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste = false, kind, label = "模型分析", prefix, suffix }: { codes: string[]; name: (c: string) => string; tid?: string; paste?: boolean; kind?: string; label?: string; prefix?: string; suffix?: string }) {
   if (!codes.length) return null; // 這一種名單是空的就不顯示按鈕
   const [msg, setMsg] = useState("");
   // 12/17：「待買進分析」最前面一行放綜合首選，研究對話用來記錄成效
-  const text = (prefix ? `${prefix}\n` : "") + modelAnalysisText(codes, name, undefined, kind);
+  const text = (prefix ? `${prefix}\n` : "") + modelAnalysisText(codes, name, undefined, kind) + (suffix ? `\n${suffix}` : "");
   const rl = researchLink(useStore((s) => s.modelViews?.data));
   return (
     <div class="stack" style={{ gap: "4px" }} data-testid="model-analysis-box">
@@ -135,7 +143,7 @@ export function ModelAnalysisButton({ codes, name, tid = "model-analysis", paste
         onClick={() => copyText(text, (ok) => setMsg(ok ? "已複製名單，貼到研究對話送出即可" : "複製失敗，請長按下面的文字手動複製"))}><ModelIcon />{label}（{codes.length} 檔・複製名單並開研究對話）</a>
       <div class="muted" style={{ fontSize: "11.5px" }} data-testid="model-analysis-target">開啟的研究對話：{rl.title}</div>
       {msg && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="model-analysis-msg">{msg}</div>}
-      <div class="muted num" style={{ fontSize: "11.5px", overflowWrap: "anywhere" }}>{text}</div>
+      <div class="muted num" style={{ fontSize: "11.5px", overflowWrap: "anywhere", whiteSpace: "pre-line" }} data-testid={`${tid}-text`}>{text}</div>
       {paste && <ModelNotePaste />}
     </div>
   );

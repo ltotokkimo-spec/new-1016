@@ -2116,6 +2116,16 @@ function check(ok, name, detail = "") {
     return (!peak || want > x.avg * 0.92) && Math.abs(v - want) <= Math.max(0.06, want * 0.0011);
   });
   check(hrs.length > 0 && hrsOk, "持股頁個股顯示「參考停損＝max（均價×0.92，加入後最高價×0.88）」移動停損、從加入那天起算，ETF／美股不顯示", JSON.stringify(hrs).slice(0, 300));
+  { // 12/17 使用者：持股每檔卡片加「佔比」與「推薦佔比」；有價格的佔比加總約 100%，台股個股多半有推薦佔比（依波動 5%～13%）
+    const hw = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ code: it?.querySelector(".name .num")?.textContent?.trim() || "", t: it?.querySelector('[data-testid="hold-weight"]')?.textContent?.replace(/\s+/g, " ").trim() || "", rec: it?.querySelector('[data-testid="hold-weight"]')?.getAttribute("data-rec") === "1" })));
+    log("持股佔比", JSON.stringify(hw));
+    const fmtOk = hw.filter((x) => x.t).every((x) => /^佔比 \d+\.\d% ?・推薦佔比 ?(\d+\.\d%(（(高於|低於|接近)推薦）)?|美股無資料|無資料)$/.test(x.t));
+    const sum = hw.reduce((a, x) => a + Number(/^佔比 (\d+\.\d)%/.exec(x.t)?.[1] ?? 0), 0);
+    const recs = hw.filter((x) => x.rec).map((x) => Number(/推薦佔比 ?(\d+\.\d)%/.exec(x.t)?.[1]));
+    const note = await page.evaluate(() => document.querySelector('[data-testid="hold-weight-note"]')?.textContent || "");
+    check(hw.length > 0 && hw.filter((x) => x.t).length >= Math.min(1, hw.length) && fmtOk && Math.abs(sum - 100) <= 0.5 + 0.05 * hw.length && recs.every((r) => r >= 4.9 && r <= 13.1) && /推薦佔比/.test(note),
+      "持股每檔顯示「佔比 X%・推薦佔比 Y%」，佔比加總約 100%、推薦佔比在 5%～13%", JSON.stringify({ sum: sum.toFixed(1), recs, hw: hw.slice(0, 4) }).slice(0, 300));
+  }
   // 12/14 使用者：持股頁的處置股也加一樣的「處置 起～迄」標示（在股票名稱那一行）
   const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
   log("持股處置標示", JSON.stringify(hdsp));

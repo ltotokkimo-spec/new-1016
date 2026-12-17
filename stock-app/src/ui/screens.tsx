@@ -9,13 +9,14 @@ import { onAppResume, readClipboard, sendToClaude } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
 import { DisposalTag } from "./disposalTag";
 import { holdRefStop } from "../engine/holdStop";
+import { holdWeights, recommendedWeight } from "../engine/holdWeight";
 import { ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, VoteTag, voteOf, voteClass, UNRATED_WHY } from "./modelView";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   LIVE_MS,
   findScored, getFetcher, getKv, getState, holdingViews, syncHoldPeaks, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
-  addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
+  addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
 import { BROKERS, brokerOf, mergeHoldings, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
@@ -880,7 +881,8 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const usAsOf = useStore((s) => s.us.asOf);
   // 持股即時價：台股用證交所、美股用 CNBC（盤中每 30 秒更新）
   const hs = useStore((s) => s.holdings);
-  useEffect(() => { void refreshModelViews(); }, []);
+  useEffect(() => { void refreshModelViews(); void refreshSizing(); }, []);
+  const sizing = useStore((s) => s.sizing?.data);
   const twCodes = hs.filter((h) => h.market !== "US").map((h) => h.code);
   // 12/15 持股移動停損：持股或即時價變動時，更新每檔加入後的最高價（只升不降）
   const peakKey = hs.map((h) => `${h.code}|${h.since ?? ""}|${live[h.code]?.price ?? ""}`).join(",");
@@ -923,6 +925,9 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
     return { ...v, qDate: (isUs ? usAsOf : twAsOf) ?? "", chg: v.scored?.chg1d ?? NaN, liveLabel: "收盤", limit: isUs || getState().esb[v.code] ? undefined : limitFromChg(v.price, v.scored?.chg1d, isEtf(v.code)) };
   });
   const views = withLive(base);
+  // 12/17 使用者：每檔卡片加「佔比」（佔這個分頁持股市值）與「推薦佔比」（依波動調整的建議部位）
+  const weights = holdWeights(views as any[], fx);
+  const recOf = (v: any) => recommendedWeight(sizing, v.code, v.market, today);
   const byBroker = tab === "stats" ? BROKERS.map((b) => ({ ...b, rows: withLive(hs.filter((h) => brokerOf(h) === b.key)) })) : [];
   const [adding, setAdding] = useState(false);
   const [esbOpen, setEsbOpen] = useState<any>(null);
@@ -1088,7 +1093,8 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
         <div class="empty" data-testid="hold-empty">{tab === "stats" ? "還沒有持股。" : <>還沒有{brokerLabel}持股。<br />按「截圖匯入（免費）」，選一張{brokerLabel}證券 App 的「庫存」截圖，手機會直接辨識；或按「手動新增」。</>}</div>
       ) : (
         <div class="list">
-          {views.map((v) => <HoldingRow v={v} brokers={tab === "stats" ? (v as any).brokers : undefined} open={(s) => open(s, views.map((x) => x.scored).filter((x): x is Scored => !!x))} onEsb={setEsbOpen} fx={fx} />)}
+          <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "-4px 0 8px" }} data-testid="hold-weight-note">佔比＝該檔市值 ÷ {tab === "stats" ? "全部" : brokerLabel}持股市值；推薦佔比＝研究模型依波動算的建議部位（佔總資金，每檔 5%～13%，波動大的給少），只供參考、不是買賣訊號。</div>
+          {views.map((v) => <HoldingRow w={weights[v.code]} rec={recOf(v)} v={v} brokers={tab === "stats" ? (v as any).brokers : undefined} open={(s) => open(s, views.map((x) => x.scored).filter((x): x is Scored => !!x))} onEsb={setEsbOpen} fx={fx} />)}
         </div>
       )}
       {views.length > 0 && <HoldingsProReview views={views} label={tab === "stats" ? "口袋＋元大合併" : `${brokerLabel}證券`} />}
@@ -1266,7 +1272,7 @@ function RecoveryCard({ views }: { views: any[] }) {
 }
 
 /** 持股一列：左邊是名稱、損益金額（含報酬率）、建議；右邊是現價、今日漲跌、（美股盤前盤後）；賺紅賠綠 */
-function HoldingRow({ v, open, onEsb, fx, brokers }: { v: any; open: (s: Scored) => void; onEsb?: (v: any) => void; fx?: number; brokers?: Broker[] }) {
+function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s: Scored) => void; onEsb?: (v: any) => void; fx?: number; brokers?: Broker[]; w?: number; rec?: number }) {
   const isEsb = useStore((st) => !!st.esb[v.code]);
   return (
     <button class="item" onClick={() => (v.scored ? open(v.scored) : isEsb && onEsb?.(v))}>
@@ -1274,6 +1280,14 @@ function HoldingRow({ v, open, onEsb, fx, brokers }: { v: any; open: (s: Scored)
         <div class="name">{v.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{v.code}</span>{v.market !== "US" && <ModelTag code={v.code} />}{v.market !== "US" && <DisposalTag code={v.code} />}{brokers && <span class="muted" style={{ fontWeight: 400, fontSize: "11px", marginLeft: "6px" }} data-testid="hold-brokers">{brokers.map((b) => BROKERS.find((x) => x.key === b)!.label).join("＋")}</span>}</div>
         <div class={`num ${cls(v.pnl)}`} style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px" }} data-testid="hold-pnl"><span class="lbl" style={{ fontFamily: "var(--font)", fontSize: "11px", fontWeight: 400, color: "var(--muted)", marginRight: "4px" }}>累計損益</span>{v.market === "US" && fx ? fmtNtd(v.pnl, fx) : fmtSigned(v.pnl, v.market)}<span style={{ whiteSpace: "nowrap" }}>（{fmtPct(v.pnlPct)}）</span></div>
         <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
+        {w !== undefined && (() => {
+          const p1 = (x: number) => `${(x * 100).toFixed(1)}%`;
+          const gap = rec !== undefined ? w - rec : 0;
+          const hint = rec === undefined ? "" : gap > 0.05 ? "高於推薦" : gap < -0.05 ? "低於推薦" : "接近推薦";
+          return <div class="num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-weight" data-rec={rec !== undefined ? "1" : undefined}>
+            <span class="muted">佔比</span> <b>{p1(w)}</b><span class="muted">・推薦佔比</span> {rec !== undefined ? <><b>{p1(rec)}</b>{hint && <span style={{ marginLeft: "4px", color: hint === "高於推薦" ? "var(--warn, #b45309)" : "var(--muted)" }}>（{hint}）</span>}</> : <span class="muted">{v.market === "US" ? "美股無資料" : "無資料"}</span>}
+          </div>;
+        })()}
         {v.market !== "US" && <ModelNoteText code={v.code} />}
         <CostValue shares={v.shares} avgCost={v.cost} price={v.price} us={v.market === "US"} fx={fx} />
         {(() => {

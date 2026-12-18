@@ -2427,6 +2427,20 @@ function check(ok, name, detail = "") {
       await sleep(5000);
     }
     log("等美股評分", Math.round((Date.now() - t0) / 1000), "秒", r);
+    if (/無資料|沒有 AAPL/.test(r)) { // 12/18：等 4 分鐘仍無評分 → 直接用 App 的原生連線問一次 Nasdaq，記下回應，查是 Nasdaq 擋掉還是格式改了
+      const probe = await page.evaluate(async () => {
+        const H = window.Capacitor?.Plugins?.CapacitorHttp; if (!H) return "沒有 CapacitorHttp";
+        const d = new Date(Date.now() + 8 * 3600e3), to = d.toISOString().slice(0, 10), from = new Date(d.getTime() - 280 * 86400e3).toISOString().slice(0, 10);
+        const out = [];
+        for (const url of [`https://api.nasdaq.com/api/quote/AAPL/historical?assetclass=stocks&fromdate=${from}&limit=400&todate=${to}`, `https://api.nasdaq.com/api/quote/AAPL/info?assetclass=stocks`]) {
+          try { const r = await H.get({ url, headers: { Accept: "application/json, text/plain, */*", "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36" }, responseType: "text", connectTimeout: 20000, readTimeout: 60000 });
+            out.push(`${url.split("?")[0].split("/").pop()} HTTP ${r.status} ${String(typeof r.data === "string" ? r.data : JSON.stringify(r.data)).slice(0, 300)}`);
+          } catch (e) { out.push(`${url.split("?")[0].split("/").pop()} 錯誤 ${String(e?.message ?? e).slice(0, 200)}`); }
+        }
+        return out.join(" ｜ ");
+      }).catch((e) => `probe 失敗 ${String(e).slice(0, 120)}`);
+      log("Nasdaq 連線檢查", probe);
+    }
   }
   // 12/18：清晨（美股剛收盤）兩次點了沒開個股頁 → 美股評分可能還在下載（沒評分的持股點了不會開），最多每 10 秒再點一次、共 3 次，並記下當時狀態
   for (let k = 0; k < 3; k++) {

@@ -379,6 +379,24 @@ function check(ok, name, detail = "") {
   check(/^\d+\/\d+ 開 /.test(cdT.info), "點一下 K 線圖顯示當天的開高低收", cdT.info);
   await page.click('[data-testid="ind-KD"]');
   // 法人分頁：最近一個月每天的三大法人買賣超（張）與股價
+  // 12/18：大盤位置一行（選股頁上方）與「外資賣、投信買」標籤（法人分頁上方）：只是參考；資料超過 3 個交易日不顯示
+  try {
+    const getJ = (u) => new Promise((res) => require("https").get(u, (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));
+    const RAW = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/";
+    const [ipJ, ftJ] = await Promise.all([getJ(RAW + "index-position.json"), getJ(RAW + "flow-tags.json")]);
+    const wdAfter = (a) => { let n = 0; const t0 = Date.UTC(+a.slice(0, 4), +a.slice(4, 6) - 1, +a.slice(6, 8)); const tw = new Date(Date.now() + 8 * 3600_000); const t1 = Date.UTC(tw.getUTCFullYear(), tw.getUTCMonth(), tw.getUTCDate()); for (let t = t0 + 864e5; t <= t1; t += 864e5) { const w = new Date(t).getUTCDay(); if (w && w !== 6) n++; } return n; };
+    const ip = await page.waitForSelector('[data-testid="index-pos"]', { state: "attached", timeout: 15000 }).then(() => page.$eval('[data-testid="index-pos"]', (e) => ({ t: e.innerText.replace(/\s+/g, " "), near: e.dataset.near }))).catch(() => null);
+    if (ipJ && /^\d{8}$/.test(ipJ.asOf || "") && wdAfter(ipJ.asOf) <= 3) check(!!ip && ip.t.includes(ipJ.text) && ip.near === ((ipJ.near || []).length ? "1" : "0"), "選股頁上方顯示大盤位置（在均線下方 1.5% 內時黃色提示）", JSON.stringify(ip));
+    else log("大盤位置資料太舊或抓不到，App 不顯示", JSON.stringify(ip));
+    const codeNow = await page.evaluate(() => { const m = /\b(\d{4,6}[A-Z]?)\b/.exec(document.querySelector(".sheet")?.innerText || ""); return m ? m[1] : ""; });
+    const want = !!(ftJ && /^\d{8}$/.test(ftJ.asOf || "") && wdAfter(ftJ.asOf) <= 3 && ftJ.stocks && ftJ.stocks[codeNow]);
+    await page.click('[data-testid="tab-flow"]');
+    await page.waitForSelector('[data-testid="flow-table"]', { timeout: 120000 }).catch(() => {});
+    const has = await page.waitForSelector('[data-testid="flow-tag"]', { timeout: want ? 15000 : 1500 }).then(() => true).catch(() => false);
+    let why = "";
+    if (has) { await page.click('[data-testid="flow-tag"]').catch(() => {}); why = await page.$eval('[data-testid="flow-tag-why"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => ""); }
+    check(has === want && (!want || /外資賣、投信買/.test(why)), "個股法人分頁上方的「外資賣、投信買」標籤只在名單內的股票出現，點開有說明", `${codeNow} want=${want} has=${has} ${why.slice(0, 120)}`);
+  } catch (e) { check(false, "大盤位置／外資賣投信買標籤", String(e).slice(0, 200)); }
   await page.click('[data-testid="tab-flow"]');
   await page.waitForFunction(() => document.querySelectorAll('[data-testid="flow-table"] tbody tr').length >= 15 || /法人資料下載失敗|這段期間沒有法人資料/.test(document.body.innerText), null, { timeout: 180000 });
   const flowRows = await page.$$eval('[data-testid="flow-table"] tbody tr', (rs) => rs.map((r) => [...r.children].map((c) => c.innerText.trim())));

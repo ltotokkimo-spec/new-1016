@@ -1,4 +1,5 @@
 import type { DisposalWatchData } from "./engine/disposalWatch";
+import type { FlowTagsData, IndexPosData } from "./engine/refTags";
 import { BOOK_INFO, type PickBook, type PickPerfFile } from "./engine/pickLog";
 import { INTRADAY_FLOW_URL, parseIntradayFlow, type IntradayFlow } from "./data/intradayFlow";
 import { adjustReturns, type ExMap } from "./engine/exdiv";
@@ -44,6 +45,8 @@ export interface SizingData { version: number; asOf: string; poolMedianVol: numb
 /** 12/8：研究對話分析過的「模型判讀」（買進／觀望／賣出），標在我的實單的待買進與持股旁；資料由研究對話公開庫提供，只顯示不影響下單 */
 export const MODELVIEWS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/model-views.json";
 /** 12/18：研究對話每天收盤後算的「處置倒數」（注意股最快幾日進處置、處置中出關日）；併入處置／注意標籤 */
+export const INDEX_POS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/index-position.json";
+export const FLOW_TAGS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/flow-tags.json";
 export const DISPOSAL_WATCH_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/disposal-watch.json";
 /** 12/8：研究對話每晚算好的「大盤提醒」與逐檔 SHAP 原因（整個模型池，不含實單資料）；只當參考顯示，不接任何下單或換股規則 */
 export const INSIGHTS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/insights.json";
@@ -157,6 +160,8 @@ export interface State {
   sizing?: { data: SizingData; fetchedAt: number };
   modelViews?: { data: ModelViewsData; fetchedAt: number };
   disposalWatch?: { data: DisposalWatchData; fetchedAt: number };
+  indexPos?: { data: IndexPosData; fetchedAt: number }; // 12/18 大盤位置（只是參考）
+  flowTags?: { data: FlowTagsData; fetchedAt: number }; // 12/18 外資賣、投信買（只是參考）
   insights?: { data: InsightsData; fetchedAt: number };
   intraFlow?: { data: IntradayFlow; fetchedAt: number }; // 盤中資金／族群輪動（只做顯示）
   intraFlowError?: string;
@@ -921,6 +926,18 @@ export function refreshDisposalWatch(): Promise<void> {
       set({ disposalWatch: { data, fetchedAt: Date.now() } });
     } catch { /* 沒下載到就不顯示倒數 */ }
   })().finally(() => { dwRun = null; }));
+}
+
+/** 12/18 下載大盤位置與「外資賣、投信買」名單；10 分鐘內不重抓，失敗就不顯示（或沿用上次的） */
+let rtRun: Promise<void> | null = null;
+export function refreshRefTags(): Promise<void> {
+  if (state.indexPos && state.flowTags && Date.now() - Math.min(state.indexPos.fetchedAt, state.flowTags.fetchedAt) < 10 * 60_000) return Promise.resolve();
+  return (rtRun ??= (async () => {
+    await Promise.all([
+      (async () => { try { const data = (await fetchData(INDEX_POS_URL)) as IndexPosData; if (!data || typeof data.text !== "string" || !/^\d{8}$/.test(data.asOf)) throw new Error("格式不對"); set({ indexPos: { data, fetchedAt: Date.now() } }); } catch { /* 不顯示 */ } })(),
+      (async () => { try { const data = (await fetchData(FLOW_TAGS_URL)) as FlowTagsData; if (!data || !data.stocks || typeof data.stocks !== "object" || !/^\d{8}$/.test(data.asOf)) throw new Error("格式不對"); set({ flowTags: { data, fetchedAt: Date.now() } }); } catch { /* 不顯示 */ } })(),
+    ]);
+  })().finally(() => { rtRun = null; }));
 }
 
 /** 下載盤中資金／族群輪動（intraday.json）；1 分鐘內抓過就不抓；失敗沿用上次的 */

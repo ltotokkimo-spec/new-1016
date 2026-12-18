@@ -324,3 +324,9 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .usf { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; border: 1px solid currentColor; }
 .usf-up { color: #d32f2f; }
 .usf-dn { color: #2e7d32; }
+/* 12/18 大盤位置（near＝在某條線下方 1.5% 內，黃色提示）與「外資賣、投信買」中性標籤 */
+.idxpos { margin-top: 8px; font-size: 12.5px; line-height: 1.5; padding: 6px 10px; border-radius: 8px; background: var(--card, rgba(127,127,127,.08)); cursor: pointer; }
+.idxpos.near { background: #fff6d5; color: #6b5200; border: 1px solid #f0d36b; }
+.idxpos-note { margin-top: 4px; font-size: 12px; }
+.ftag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; background: rgba(120,130,150,.15); color: #556; border: 1px solid rgba(120,130,150,.4); }
+.ftag-why { margin: 6px 0; font-size: 12.5px; line-height: 1.6; padding: 6px 10px; border-radius: 8px; background: rgba(120,130,150,.1); }

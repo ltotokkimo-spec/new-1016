@@ -10,6 +10,7 @@ import { replySig } from "../engine/aiEtf";
 import { DisposalTag } from "./disposalTag";
 import { holdRefStop } from "../engine/holdStop";
 import { holdWeights, recommendedWeight } from "../engine/holdWeight";
+import { FlowTag, IndexPosLine } from "./refTags";
 import { holdingDetailText, ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, VoteTag, voteOf, voteClass, UNRATED_WHY } from "./modelView";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
@@ -187,6 +188,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
         <MarketSeg market={market} setMarket={(m) => { setDt(false); setMarket(m); }} dt={dt} setDt={() => { setDt(true); if (market === "US") setMarket("TW"); }} />
         {!dt && <input class="search" type="search" placeholder="代號或名稱" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} aria-label="搜尋股票" />}
       </div>
+      {market !== "US" && !dt && <IndexPosLine />}
       {dt ? <div style={{ marginTop: "10px" }}><DayTradeRank open={open} /></div> : <>
       <div class="chips" style={{ marginTop: "10px" }} role="group" aria-label="評等篩選">
         {refOnly
@@ -279,7 +281,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
   return (
     <button class="item" onClick={onClick} data-live={q ? "1" : undefined}>
       <div style={{ minWidth: 0 }}>
-        <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market === "US" && <ModelTag code={s.code} quiet />}{s.market === "US" && <UsFactTags s={s} />}</div>
+        <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <FlowTag code={s.code} compact />}{s.market === "US" && <ModelTag code={s.code} quiet />}{s.market === "US" && <UsFactTags s={s} />}</div>
         <div class="sub" style={{ whiteSpace: "normal" }}>
           {s.sector}
           {isEtf(s.code) && s.volume ? <>・量 <b class="num">{Math.round(s.volume / 1000).toLocaleString("zh-TW")}</b> 張</> : null}
@@ -687,7 +689,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
           : chartTab === "profile" && hasProfile
           ? <ProfilePanel code={s.code} market={s.market === "TPEX" ? "TPEX" : "TWSE"} price={lq?.price ?? s.close} />
           : chartTab === "flow" && s.market !== "US"
-          ? (bars ? <FlowsPanel code={s.code} market={s.market === "TPEX" ? "TPEX" : "TWSE"} bars={bars} livePrice={lq?.price} /> : barsErr ? <div class="error">{barsErr}</div> : <div class="empty">載入中…</div>)
+          ? (bars ? <><FlowTag code={s.code} /><FlowsPanel code={s.code} market={s.market === "TPEX" ? "TPEX" : "TWSE"} bars={bars} livePrice={lq?.price} /></> : barsErr ? <div class="error">{barsErr}</div> : <div class="empty">載入中…</div>)
           : shownBars ? (shownBars.length > 1 ? <>
               <CandleChart bars={shownBars} us={s.market === "US"} cost={holding?.cost} />
               {barsMore && s.market !== "US" && <div class="muted" style={{ fontSize: "12px" }} data-testid="kline-loading-more">更早的走勢下載中…（現有的已可以看）</div>}

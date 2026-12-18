@@ -1,3 +1,4 @@
+import { DisposalTag } from "./disposalTag";
 // 族群分頁裡的「盤中資金」「族群輪動」（12/16）：讀 intraday.json，只做顯示，不改評分與規則、不放持股資料
 import { useEffect, useState } from "preact/hooks";
 import type { Scored } from "../engine/score";
@@ -28,7 +29,7 @@ function StockChips({ stocks, open, value, label, dim, testid }: { stocks: FlowS
       <div style={{ display: "flex", flexWrap: "wrap", gap: "6px", marginTop: label ? "3px" : "6px", opacity: dim ? 0.6 : undefined }} data-testid={testid}>
         {stocks.map((x) => (
           <button class="chip" onClick={() => { const s = findScored(x.code, "TW"); if (s) open(s); else setSimple(x); }} data-testid="flow-stock" data-code={x.code}>
-            {x.name}<span class="muted num" style={{ fontSize: "11px" }}> {x.code}</span> <span class={`num ${cls(x.chg)}`}>{x.chg === undefined ? "" : `${sgn(x.chg)}%`}</span>
+            {x.name}<span class="muted num" style={{ fontSize: "11px" }}> {x.code}</span><DisposalTag code={x.code} compact /> <span class={`num ${cls(x.chg)}`}>{x.chg === undefined ? "" : `${sgn(x.chg)}%`}</span>
             {value && x.value_e8 !== undefined && <span class="muted num" style={{ fontSize: "11px" }}>・{fmtE8(x.value_e8)}</span>}
           </button>
         ))}

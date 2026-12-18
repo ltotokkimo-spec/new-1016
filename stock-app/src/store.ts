@@ -1,3 +1,4 @@
+import type { DisposalWatchData } from "./engine/disposalWatch";
 import { BOOK_INFO, type PickBook, type PickPerfFile } from "./engine/pickLog";
 import { INTRADAY_FLOW_URL, parseIntradayFlow, type IntradayFlow } from "./data/intradayFlow";
 import { adjustReturns, type ExMap } from "./engine/exdiv";
@@ -42,6 +43,8 @@ export const SIZING_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gol
 export interface SizingData { version: number; asOf: string; poolMedianVol: number; weights: Record<string, number> }
 /** 12/8：研究對話分析過的「模型判讀」（買進／觀望／賣出），標在我的實單的待買進與持股旁；資料由研究對話公開庫提供，只顯示不影響下單 */
 export const MODELVIEWS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/model-views.json";
+/** 12/18：研究對話每天收盤後算的「處置倒數」（注意股最快幾日進處置、處置中出關日）；併入處置／注意標籤 */
+export const DISPOSAL_WATCH_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/disposal-watch.json";
 /** 12/8：研究對話每晚算好的「大盤提醒」與逐檔 SHAP 原因（整個模型池，不含實單資料）；只當參考顯示，不接任何下單或換股規則 */
 export const INSIGHTS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/insights.json";
 export interface InsightsData {
@@ -153,6 +156,7 @@ export interface State {
   virtual?: { data: VirtualEtf; fetchedAt: number; error?: string };
   sizing?: { data: SizingData; fetchedAt: number };
   modelViews?: { data: ModelViewsData; fetchedAt: number };
+  disposalWatch?: { data: DisposalWatchData; fetchedAt: number };
   insights?: { data: InsightsData; fetchedAt: number };
   intraFlow?: { data: IntradayFlow; fetchedAt: number }; // 盤中資金／族群輪動（只做顯示）
   intraFlowError?: string;
@@ -895,6 +899,19 @@ export async function refreshModelViews() {
     if (data?.version !== 1 || !data.views || typeof data.views !== "object") throw new Error("格式不對");
     set({ modelViews: { data, fetchedAt: Date.now() } });
   } catch { /* 沒有檔案或格式不對：不顯示 */ }
+}
+
+/** 下載處置倒數；10 分鐘內不重抓，失敗就沿用上次的（沒有就只用交易所名單） */
+let dwRun: Promise<void> | null = null;
+export function refreshDisposalWatch(): Promise<void> {
+  if (state.disposalWatch && Date.now() - state.disposalWatch.fetchedAt < 10 * 60_000) return Promise.resolve();
+  return (dwRun ??= (async () => {
+    try {
+      const data = (await fetchData(DISPOSAL_WATCH_URL)) as DisposalWatchData;
+      if (data?.version !== 1 || !data.stocks || typeof data.stocks !== "object") throw new Error("格式不對");
+      set({ disposalWatch: { data, fetchedAt: Date.now() } });
+    } catch { /* 沒下載到就不顯示倒數 */ }
+  })().finally(() => { dwRun = null; }));
 }
 
 /** 下載盤中資金／族群輪動（intraday.json）；1 分鐘內抓過就不抓；失敗沿用上次的 */

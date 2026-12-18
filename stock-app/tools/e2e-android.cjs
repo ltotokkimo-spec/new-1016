@@ -696,9 +696,9 @@ function check(ok, name, detail = "") {
     await page.click(first?.disp !== undefined ? '[data-e2e-pick="1"]' : '[data-testid="dt-row"]');
     await page.waitForSelector(".sheet[role=dialog]", { timeout: 15000 }).catch(() => {});
     await sleep(500);
-    const ddsp = await page.evaluate(() => ({ t: document.querySelector('.sheet [data-testid="disposal-tag"]')?.textContent || "", inLine: !!document.querySelector('.sheet [data-testid="detail-market"] [data-testid="disposal-tag"]') }));
+    const ddsp = await page.evaluate(() => ({ t: document.querySelector('.sheet [data-testid="disposal-tag"]')?.textContent || "", w: document.querySelector('.sheet [data-testid="disposal-tag"]')?.dataset.watch || "", inLine: !!document.querySelector('.sheet [data-testid="detail-market"] [data-testid="disposal-tag"]') }));
     log("個股頁處置標示", JSON.stringify({ code: first?.code, list: first?.disp, detail: ddsp }));
-    check(first?.disp === undefined || (first.disp ? ddsp.t === first.disp && ddsp.inLine : !ddsp.t), "個股頁的處置股在「族群・上市／上櫃」那一行標「處置 起～迄」，和當沖排行的標示一致", JSON.stringify({ code: first?.code, list: first?.disp, detail: ddsp }));
+    check(first?.disp === undefined || (first.disp ? (ddsp.t === first.disp || (ddsp.w && /處置/.test(ddsp.t))) && ddsp.inLine : !ddsp.t), "個股頁的處置股在「族群・上市／上櫃」那一行標「處置 起～迄」，和當沖排行的標示一致", JSON.stringify({ code: first?.code, list: first?.disp, detail: ddsp }));
     const dtTitle = await page.$eval(".sheet[role=dialog]", (e) => e.getAttribute("aria-label") || "").catch(() => "");
     check(!!first && dtTitle.includes(first.code), "點當沖排行第一名會打開該股的個股頁", `${first?.code} → ${dtTitle}`);
     await page.click('button[aria-label="返回"]').catch(() => {});
@@ -708,13 +708,25 @@ function check(ok, name, detail = "") {
   await page.click(".seg button:nth-child(1)");
   // 處置股標示（12/14 使用者：力旺 3529 是處置股，選股列表「外資5日 … 張」後面要標，所有處置股同一規則）
   await sleep(800);
-  const dsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="disposal-tag"]')].map((e) => ({ name: e.closest(".item")?.querySelector(".name")?.textContent || "", t: e.textContent, sub: /外資5日 [^・]*$/.test(e.parentElement?.innerText || "") })));
+  const dsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="disposal-tag"]')].map((e) => ({ name: e.closest(".item")?.querySelector(".name")?.textContent || "", t: e.textContent, w: e.dataset.watch || "", sub: /外資5日 /.test(e.parentElement?.innerText || "") })));
   log("選股處置標示", JSON.stringify(dsp));
-  check(dsp.every((x) => /^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) && x.sub), "選股列表的處置股在「外資5日 … 張」後面標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(dsp).slice(0, 200));
+  check(dsp.every((x) => (/^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) || (/^(處置中|即將處置)$/.test(x.w) && /處置/.test(x.t))) && x.sub), "選股列表的處置股在「外資5日 … 張」後面標「處置 起～迄」或處置倒數（「處置中，M/D 出關」）（沒有處置股就不標）", JSON.stringify(dsp).slice(0, 200));
   { // 12/17 使用者：注意股像處置股一樣在「外資5日 … 張」後面標「注意」（已是處置股的只標處置）
-    const ntc = await page.evaluate(() => [...document.querySelectorAll('[data-testid="notice-tag"]')].map((e) => ({ name: e.closest(".item")?.querySelector(".name")?.textContent || "", t: e.textContent, title: e.getAttribute("title") || "", sub: /外資5日 [^・]*$/.test(e.parentElement?.innerText || ""), both: !!e.parentElement?.querySelector('[data-testid="disposal-tag"]') })));
+    const ntc = await page.evaluate(() => [...document.querySelectorAll('[data-testid="notice-tag"]')].map((e) => ({ name: e.closest(".item")?.querySelector(".name")?.textContent || "", t: e.textContent, w: e.dataset.watch || "", title: e.getAttribute("title") || "", sub: /外資5日 /.test(e.parentElement?.innerText || ""), both: !!e.parentElement?.querySelector('[data-testid="disposal-tag"]') })));
     log("選股注意標示", JSON.stringify(ntc).slice(0, 400));
-    check(ntc.every((x) => x.t === "注意" && /^注意股/.test(x.title) && x.sub && !x.both), "選股列表的注意股在「外資5日 … 張」後面標「注意」（處置股只標處置；沒有注意股就不標）", JSON.stringify(ntc).slice(0, 200));
+    check(ntc.every((x) => ((x.t === "注意" && /^注意股/.test(x.title)) || (x.w === "注意" && /^注意・/.test(x.t) && /觸發|處置/.test(x.title))) && x.sub && !x.both), "選股列表的注意股在「外資5日 … 張」後面標「注意」或「注意・最快 N 日後進入處置」（處置股只標處置；沒有注意股就不標）", JSON.stringify(ntc).slice(0, 200));
+    // 12/18 處置倒數：點有倒數的標籤會在旁邊展開觸發規則與提醒，不會打開個股頁；再點收起
+    const wt = await page.evaluate(() => { const e = document.querySelector('.list [data-watch][role=button]'); if (!e) return null; e.setAttribute("data-e2e-watch", "1"); return { t: e.textContent, w: e.dataset.watch, tone: e.dataset.tone }; });
+    if (wt) {
+      await page.click('[data-e2e-watch="1"]');
+      await sleep(500);
+      const why = await page.evaluate(() => ({ why: document.querySelector('[data-testid="disposal-why"]')?.textContent || "", sheet: !!document.querySelector(".sheet[role=dialog]") }));
+      log("處置倒數標籤", JSON.stringify({ ...wt, ...why }).slice(0, 400));
+      check(/(觸發|處置原因)/.test(why.why) && !why.sheet && /^(bad|d2|d34)$/.test(wt.tone), "處置倒數：標籤寫倒數（處置中寫出關日、注意寫最快幾日進處置），點標籤展開規則說明、不會打開個股頁", JSON.stringify({ ...wt, ...why }).slice(0, 200));
+      await shot("02c-處置倒數標籤");
+      await page.click('[data-e2e-watch="1"]').catch(() => {});
+      if (why.sheet) await page.click('button[aria-label="返回"]').catch(() => {});
+    } else log("處置倒數標籤：選股列表目前沒有倒數標籤（資料過期或名單裡沒有）");
   }
 
   // 12/14：模型池沒收錄的股票顯示灰色「模型未評」（不是 0 票）；「模型未評」篩選只留這些
@@ -2148,9 +2160,9 @@ function check(ok, name, detail = "") {
       "現有持股分析複製文字：第一行名單不變，後面每檔一行「帳戶｜股名(代號)｜股數｜均價」", mt.slice(0, 200));
   }
   // 12/14 使用者：持股頁的處置股也加一樣的「處置 起～迄」標示（在股票名稱那一行）
-  const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
+  const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", w: it?.querySelector('[data-testid="disposal-tag"]')?.dataset.watch || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
   log("持股處置標示", JSON.stringify(hdsp));
-  check(hdsp.every((x) => /^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) && x.inName), "持股頁的處置股在名稱旁標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(hdsp).slice(0, 200));
+  check(hdsp.every((x) => (/^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) || (x.w && /處置/.test(x.t))) && x.inName), "持股頁的處置股在名稱旁標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(hdsp).slice(0, 200));
   { // 12/15 使用者：風險溫度計改白話「第 N 級・等級」（綠／黃／紅），不再顯示「次高」這類舊名稱
     const rk = await page.evaluate(() => { const e = document.querySelector('[data-testid="risk-level"]'); return e ? { t: e.textContent, tone: e.getAttribute("data-tone"), all: document.querySelector('[data-testid="market-alert-risk"]')?.textContent || "" } : null; });
     log("風險溫度計", JSON.stringify(rk));
@@ -2419,6 +2431,7 @@ function check(ok, name, detail = "") {
   await page.click('[data-testid="hold-tab-pocket"]', { timeout: 10000 }).catch(() => {});
   await page.waitForSelector('[data-testid="hold-pnl"]', { timeout: 10000 }).catch(() => {});
   // 持股的 K 線圖要畫出「我的均價線」：點進美股持股 AAPL（均價 100），圖上方標示均價與現價差
+  let nasdaqDown = false; // 12/18：GitHub 機房連 Nasdaq 逾時（手機上不受影響）→ 美股個股頁與美股清單只記參考、不擋發布
   { // 12/18：AAPL 評等「無資料」時點了不會開個股頁（第 4 台從中段開始測，美股評分要從 Nasdaq 逐檔下載，可能還沒下載完）→ 先等評等出現，最多 4 分鐘
     const t0 = Date.now(); let r = "";
     for (let k = 0; k < 48; k++) {
@@ -2440,6 +2453,7 @@ function check(ok, name, detail = "") {
         return out.join(" ｜ ");
       }).catch((e) => `probe 失敗 ${String(e).slice(0, 120)}`);
       log("Nasdaq 連線檢查", probe);
+      nasdaqDown = /timeout|逾時|錯誤/.test(String(probe)) && !/HTTP 200/.test(String(probe));
     }
   }
   // 12/18：清晨（美股剛收盤）兩次點了沒開個股頁 → 美股評分可能還在下載（沒評分的持股點了不會開），最多每 10 秒再點一次、共 3 次，並記下當時狀態
@@ -2448,7 +2462,10 @@ function check(ok, name, detail = "") {
     if (await page.waitForSelector(".sheet", { timeout: 10000 }).then(() => true).catch(() => false)) break;
     log("AAPL 個股頁沒開", k + 1, JSON.stringify(await page.evaluate(() => ({ tab: document.querySelector('[data-testid="hold-tabs"] [aria-pressed="true"]')?.textContent, items: [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")?.querySelector(".name")?.textContent || ""), rating: [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText))?.querySelector(".pill, [class*=rating]")?.textContent || "", us: document.querySelector('[data-testid="us-asof"], .datastamp')?.textContent || "" })).catch((e) => String(e))));
   }
-  await page.waitForSelector(".sheet", { timeout: 20000 });
+  const aaplOpened = await page.waitForSelector(".sheet", { timeout: 20000 }).then(() => true).catch(() => false);
+  if (!aaplOpened && nasdaqDown) log("⚠ 略過 AAPL 個股頁：Nasdaq 連不到（GitHub 機房被擋或逾時），只記參考");
+  if (!aaplOpened && !nasdaqDown) throw new Error("AAPL 個股頁打不開（Nasdaq 有回應）");
+  if (aaplOpened) {
   // 個股頁會記住上次看的分頁（興櫃測試最後停在「走勢」），先切到 K 線圖
   await page.waitForSelector('[data-testid="tab-k"]', { timeout: 10000 }).catch(() => {});
   await page.click('[data-testid="tab-k"]').catch(() => {});
@@ -2507,6 +2524,7 @@ function check(ok, name, detail = "") {
     log("AAPL 24 小時行情 4 時", info4);
     check(/\d+\/\d+ \d\d:\d\d/.test(info4) || /開 [\d,.]+/.test(info4), "美股 24 小時行情：切換 4 時 K 線，顯示時間", info4);
   }
+  }
 
   // 重開 App：持股仍在（存在手機裡）
   const oldPid = webview.pid();
@@ -2541,6 +2559,8 @@ function check(ok, name, detail = "") {
   await ensurePage2();
 
   // 美股：真實 Nasdaq 資料
+  if (nasdaqDown) log("⚠ 略過美股清單：Nasdaq 連不到，只記參考");
+  if (!nasdaqDown) {
   await page2.click("nav.tabs button:nth-child(1)");
   await page2.click(".seg button:nth-child(3)");
   await page2.waitForFunction(() => /全部 [1-9]\d/.test(document.body.innerText), null, { timeout: 6 * 60_000 });
@@ -2590,6 +2610,7 @@ function check(ok, name, detail = "") {
   check(/AAOI/.test(aaoi) && /(買入|觀望|離場)/.test(aaoi) && /分數 \d+/.test(aaoi), "搜尋清單外的美股 AAOI，下載後顯示評等", aaoi);
   await shot("07b-美股-搜尋AAOI");
   await page2.fill(".search", "");
+  }
 
   // ---------- Claude AI（有提供金鑰才測） ----------
   const key = process.env.ANTHROPIC_API_KEY;

@@ -178,9 +178,11 @@ export function ModelCaveat({ codes }: { codes: string[] }) {
   if (!codes.some((c) => modelViewOf(mv, c))) return <MarketAlertCard />;
   return <><MarketAlertCard /><div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "2px 2px 6px" }} data-testid="model-caveat"><ModelIcon />模型判讀：{mv?.caveat || "參考用：兩模型投票未通過交易驗證"}。「不看好」＝兩個模型都沒排進前 30%，不是賣出訊號。歷史對照：2 票 52.9%、0 票 47.9%。</div></>;
 }
-export function ModelTag({ code, note = false }: { code: string; note?: boolean }) {
+export function ModelTag({ code, note = false, quiet = false }: { code: string; note?: boolean; quiet?: boolean }) {
   const mv = useStore((s) => s.modelViews?.data);
   const v = modelViewOf(mv, code);
+  // 12/18 使用者：美股也要模型評分 → 研究對話在 model-views.json 用美股代號（AAPL…）提供時才顯示；沒有就什麼都不顯示（quiet，不標「模型未評」）
+  if (!v && quiet) return null;
   if (!v) return voteClass(mv, code) === "none" ? <><UnratedTag />{note && <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.5, fontWeight: 400 }} data-testid="model-view-note">模型未評：{UNRATED_WHY}</div>}</> : null;
   const vo = voteOf(mv, code); // 12/11：立場與顏色一律用「扣高波動 1 票後」的票數，和選股分頁同一個函式（只改顯示）
   const stance = vo?.stance ?? v.stance;

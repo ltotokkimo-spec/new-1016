@@ -17,7 +17,7 @@ import { indexLiveUrl, parseIndexLive, type IndexLive } from "./data/twIndexLive
 import { twTurnoverUrl, parseTurnover, twTurnoverLiveUrl, parseTurnoverLive } from "./data/twTurnover";
 import { ETF_NAV_URL, parseEtfNav, type EtfNav } from "./data/etfNav";
 import { TAIFEX_URL, parseTaifex, taifexBody, type FutQuote } from "./data/taifexLive";
-import { scoreStocks, reviewHolding, type Holding, type HoldingView, type Scored, type SectorStat } from "./engine/score";
+import { scoreStocks, reviewHolding, unscoredStub, type Holding, type HoldingView, type Scored, type SectorStat } from "./engine/score";
 import { AiError, aiEtfAdvice, explainError, type AiProgress, type EtfAdviceInput, type AiReport, type OnProgress } from "./ai/claude";
 import { addDays, orderDay, prettyW, taipeiHour, taipeiToday, twNeedsRefresh, usNeedsRefresh } from "./lib/dates";
 import { parseUsLive, usLiveUrl } from "./data/usLive";
@@ -146,7 +146,7 @@ export interface State {
   holdings: Holding[];
   settings: Settings;
   reports: Record<string, AiReport>; // key: "stock:2330:20261016" / "brief:20261016"
-  prices: Record<string, { name: string; close: number }>;
+  prices: Record<string, { name: string; close: number; market?: "TWSE" | "TPEX"; sector?: string }>;
   update: {
     status: "idle" | "checking" | "ready" | "error" | "downloading" | "installing" | "needPermission";
     info?: upd.UpdateInfo; error?: string; done?: number; total?: number;
@@ -378,9 +378,9 @@ export function autoRefresh() {
   if (!state.exdiv || Date.now() - state.exdiv.fetchedAt > 6 * 3600_000) refreshExdiv();
 }
 
-function pricesOf(stocks: { code: string; name: string; close: number }[]) {
+function pricesOf(stocks: { code: string; name: string; close: number; market?: string; sector?: string }[]) {
   const out: State["prices"] = { ...state.prices };
-  for (const x of stocks) out[x.code] = { name: x.name, close: x.close };
+  for (const x of stocks) out[x.code] = { name: x.name, close: x.close, ...(x.market === "TWSE" || x.market === "TPEX" ? { market: x.market } : {}), ...(x.sector ? { sector: x.sector } : {}) };
   return out;
 }
 
@@ -624,6 +624,15 @@ export async function refreshMacro() {
   } catch (e: any) {
     set({ macro: { ...state.macro, status: state.macro.quotes.length ? "ready" : "error", error: `國際指標更新失敗：${e?.message ?? e}` } });
   }
+}
+
+/**
+ * 12/18 使用者：貝爾威勒（當天由興櫃轉上市）持股卡片點不進去——沒有評分的上市櫃股票以前點了沒反應。
+ * 有行情就做一份「未評分」的個股資料，讓個股頁照樣能看報價、K 線、法人（分數欄寫未評分與原因）。
+ */
+export function unscoredStock(code: string, name: string, price: number): Scored | undefined {
+  if (state.esb[code]) return undefined;
+  return unscoredStub(code, name, price, state.prices[code]);
 }
 
 export function findScored(code: string, market?: Market): Scored | undefined {

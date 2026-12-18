@@ -50,6 +50,7 @@ export interface Scored extends StockInput {
   refOnly?: boolean; // ETF：分數只供參考，不顯示買入／觀望／離場
   reasons: string[];
   blocked?: string[]; // 評「觀望」時，買入條件裡沒過的項目（12/4 使用者要求：清單每列標出為什麼不是買入）
+  noScore?: boolean; // 12/18：沒有評分的上市櫃股票（剛上市、成交金額低於門檻），只為了能打開個股頁
   rebound?: boolean; // 離場但正在反彈（今天漲 ≥ 3% 且外資近 5 日買超）：只標示，評等不變
   foreignRatio5?: number; // 外資 5 日買超金額 ÷ 5 日成交金額估計
 }
@@ -286,4 +287,14 @@ export function reviewHolding(h: Holding, scored: Scored | undefined, lastPrice?
     }
   }
   return { ...h, price, pnl, pnlPct, rating, advice, scored };
+}
+
+/** 沒有評分的上市櫃股票（剛上市、成交金額低於門檻）→ 只為打開個股頁用的資料；價格不合理就不做 */
+export function unscoredStub(code: string, name: string, price: number, p?: { name?: string; market?: "TWSE" | "TPEX"; sector?: string }): Scored | undefined {
+  if (!Number.isFinite(price) || price <= 0) return undefined;
+  return {
+    code, name: p?.name || name, market: p?.market ?? "TWSE", sector: p?.sector || "—", close: price, value: NaN,
+    ret1w: NaN, ret1m: NaN, ret3m: NaN, score: NaN, momentum: NaN, flow: NaN, sectorScore: NaN, rating: "觀望",
+    noScore: true, reasons: ["這檔沒有評分：剛上市（交易天數還不夠算近 1 月、近 3 月報酬）或成交金額低於門檻，所以不給買入／觀望／離場。報價、K 線與法人資料照常顯示。"],
+  };
 }

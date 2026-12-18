@@ -2671,12 +2671,15 @@ function check(ok, name, detail = "") {
   const setDis = await page2.$eval('[data-testid="settings-disclaimer"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(!gate2 && /不是投資建議/.test(setDis) && /授權/.test(setDis), "重開 App 不再顯示免責聲明，設定頁看得到免責聲明與授權全文", setDis.slice(0, 100));
   // 設定頁的「立即更新全部資料」：按下去要有回應（更新中→完成），並列出各來源的資料日（之前看起來沒反應）
-  await page2.click('[data-testid="refresh-all"]');
+  // 12/18：Nasdaq 連不到時美股下載會一直逾時重試，按鈕停在「更新中…」（不能按）→ 不硬點，直接等完成；美股資料日只記參考
+  const raDis = await page2.$eval('[data-testid="refresh-all"]', (b) => b.disabled).catch(() => false);
+  if (raDis) log("立即更新按鈕已在更新中（不再點）", nasdaqDown ? "Nasdaq 連不到" : "");
+  else await page2.click('[data-testid="refresh-all"]', { timeout: 10000 }).catch(() => {});
   const busyTxt = await page2.$eval('[data-testid="refresh-all"]', (b) => b.innerText).catch(() => "");
   await page2.waitForFunction(() => /已在 \d\d:\d\d 檢查完畢|失敗/.test(document.querySelector('[data-testid="data-status"]')?.innerText || ""), null, { timeout: 180000 }).catch(() => {});
   const dataSt = await page2.$eval('[data-testid="data-status"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   log("資料更新", JSON.stringify({ busyTxt, dataSt }));
-  check(/台股：資料日 \d+\/\d+/.test(dataSt) && /美股：資料日 \d+\/\d+/.test(dataSt) && /已在 \d\d:\d\d 檢查完畢/.test(dataSt), "設定頁按「立即更新全部資料」後顯示各來源的資料日與完成時間", `${busyTxt}｜${dataSt}`);
+  check(/台股：資料日 \d+\/\d+/.test(dataSt) && (nasdaqDown || (/美股：資料日 \d+\/\d+/.test(dataSt) && /已在 \d\d:\d\d 檢查完畢/.test(dataSt))), nasdaqDown ? "設定頁「立即更新全部資料」顯示台股資料日（Nasdaq 連不到，美股只記參考）" : "設定頁按「立即更新全部資料」後顯示各來源的資料日與完成時間", `${busyTxt}｜${dataSt}`);
   await page2.evaluate(() => window.__srForceUpdate());
   await device.shell(`appops set ${PKG} REQUEST_INSTALL_PACKAGES default`);
   await page2.click('[data-testid="install-update"]');

@@ -2419,6 +2419,15 @@ function check(ok, name, detail = "") {
   await page.click('[data-testid="hold-tab-pocket"]', { timeout: 10000 }).catch(() => {});
   await page.waitForSelector('[data-testid="hold-pnl"]', { timeout: 10000 }).catch(() => {});
   // 持股的 K 線圖要畫出「我的均價線」：點進美股持股 AAPL（均價 100），圖上方標示均價與現價差
+  { // 12/18：AAPL 評等「無資料」時點了不會開個股頁（第 4 台從中段開始測，美股評分要從 Nasdaq 逐檔下載，可能還沒下載完）→ 先等評等出現，最多 4 分鐘
+    const t0 = Date.now(); let r = "";
+    for (let k = 0; k < 48; k++) {
+      r = await page.evaluate(() => { const it = [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText)); return it ? (it.querySelector(".pill, [class*=rating]")?.textContent || "") : "沒有 AAPL"; }).catch(() => "");
+      if (r && !/無資料|沒有 AAPL/.test(r)) break;
+      await sleep(5000);
+    }
+    log("等美股評分", Math.round((Date.now() - t0) / 1000), "秒", r);
+  }
   // 12/18：清晨（美股剛收盤）兩次點了沒開個股頁 → 美股評分可能還在下載（沒評分的持股點了不會開），最多每 10 秒再點一次、共 3 次，並記下當時狀態
   for (let k = 0; k < 3; k++) {
     await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText))?.click());

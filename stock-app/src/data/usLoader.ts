@@ -45,7 +45,7 @@ export class UsLoader {
     let bars: Bar[] = [];
     let err: unknown = null;
     if (this.now() >= nasdaqDownUntil) {
-      try { bars = parseNasdaqHistory(await this.fetch(nasdaqUrl(symbol, etf ? "etf" : "stocks", dash(addDays(today, -280)), dash(today)))); }
+      try { bars = parseNasdaqHistory(await this.fetch(nasdaqUrl(symbol, etf ? "etf" : "stocks", dash(addDays(today, -320)), dash(today)))); }
       catch (e) { err = e; nasdaqDownUntil = this.now() + 30 * 60_000; }
     }
     if (!bars.length) {
@@ -154,7 +154,7 @@ export class UsLoader {
     await this.patchLatest(bars);
     const spy = bars["SPY"] ?? [];
     if (!spy.length) throw new Error("美股資料下載失敗，請稍後再試");
-    const spy1m = retN(spy, 21);
+    const spy1m = retN(spy, 21), spy3m = retN(spy, 63);
     const stocks: StockInput[] = [];
     const extraSet = new Set(extras.map((x) => x.symbol));
     for (const u of universe) {
@@ -170,6 +170,8 @@ export class UsLoader {
         ret1w: retN(b, 5), ret1m: b.length >= 70 ? retN(b, 21) : NaN, ret3m: retN(b, 63),
         chg1d: b.length >= 2 && b[b.length - 2].close > 0 ? last.close / b[b.length - 2].close - 1 : undefined,
         aboveMa50: last.close > ma50, ma20AboveMa50: ma20 > ma50, rsVsIndex1m: retN(b, 21) - spy1m,
+        aboveMa200: b.length >= 200 ? last.close > sma(b, 200) : undefined,
+        rsVsIndex3m: b.length >= 64 && spy.length >= 64 ? retN(b, 63) - spy3m : undefined,
       });
     }
     const sectorEtfs = etfs.map(([sector, symbol]) => {

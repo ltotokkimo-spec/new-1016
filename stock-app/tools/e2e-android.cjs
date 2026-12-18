@@ -2600,6 +2600,9 @@ function check(ok, name, detail = "") {
   const us = await page2.$$eval(".item", (rs) => rs.slice(0, 6).map((r) => r.innerText.replace(/\s+/g, " ")));
   log("美股", JSON.stringify(us));
   check(us.length >= 6, "美股清單有資料", us[0]);
+  // 12/18：美股模型驗證沒通過，改標事實：站上／跌破 200 日線、3 月強／弱於大盤
+  const usf = await page2.$$eval('[data-testid="us-fact"]', (es) => es.slice(0, 6).map((e) => e.textContent));
+  check(usf.some((t) => /^(站上|跌破)200日線$/.test(t)) && usf.some((t) => /^3月(強於|弱於)大盤 \d+\.\d%$/.test(t)), "美股清單標出 200 日線與 3 月相對大盤（事實標示）", JSON.stringify(usf));
   // 美股分頁也有推薦績效（買入名單；雲端第一次記錄前顯示還沒有資料）
   const usPerf = await page2.waitForFunction(() => !/下載中/.test(document.querySelector('[data-testid="picks-perf-card"]')?.innerText || "下載中"), null, { timeout: 30000 }).then(() => page2.$eval('[data-testid="picks-perf-card"]', (e) => e.innerText.replace(/\s+/g, " "))).catch(() => "");
   log("美股推薦績效", usPerf);

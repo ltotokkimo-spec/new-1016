@@ -19,7 +19,7 @@ import {
   addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
-import { BROKERS, brokerOf, mergeHoldings, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
+import { BROKERS, brokerOf, mergeHoldings, usFacts, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
 import { type AiReport, askClaudePrompt, claudeAppPrompt, claudeAppUrl, client, explainError, holdingsAppPrompt, holdingsReviewPrompt, parseHoldingsReply, marketBrief, MODEL, type ImportedHolding } from "../ai/claude";
 import { twHistory } from "../data/history";
 import { esbHistory } from "../data/esb";
@@ -279,7 +279,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
   return (
     <button class="item" onClick={onClick} data-live={q ? "1" : undefined}>
       <div style={{ minWidth: 0 }}>
-        <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market === "US" && <ModelTag code={s.code} quiet />}</div>
+        <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market === "US" && <ModelTag code={s.code} quiet />}{s.market === "US" && <UsFactTags s={s} />}</div>
         <div class="sub" style={{ whiteSpace: "normal" }}>
           {s.sector}
           {isEtf(s.code) && s.volume ? <>・量 <b class="num">{Math.round(s.volume / 1000).toLocaleString("zh-TW")}</b> 張</> : null}
@@ -639,6 +639,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
               : <span class="muted">收盤價 {snapAsOf ? pretty(snapAsOf) : ""}（還沒抓到即時價）</span>}
           </div>
           <div class="muted" data-testid="detail-market" style={{ marginTop: "6px", fontSize: "13px" }}>{s.sector}・{s.market === "US" ? "美股" : `${s.market === "TPEX" ? "上櫃" : "上市"}${isEtf(s.code) ? " ETF" : ""}`}{s.market !== "US" && <DisposalTag code={s.code} />}</div>
+          {s.market === "US" && usFacts(s).length > 0 && <div data-testid="detail-usfacts" style={{ marginTop: "6px", fontSize: "12px" }}><UsFactTags s={s} /><div class="muted" style={{ marginTop: "3px" }}>事實標示，不是買賣判斷（美股模型驗證沒通過，所以只列事實）</div></div>}
         </div>
         <div style={{ textAlign: "right" }}>
           {s.noScore
@@ -1276,13 +1277,18 @@ function RecoveryCard({ views }: { views: any[] }) {
   );
 }
 
+/** 12/18 美股事實標示：站上／跌破 200 日線、近 3 月強／弱於大盤（不是買賣判斷） */
+function UsFactTags({ s }: { s: { aboveMa200?: boolean; rsVsIndex3m?: number } }) {
+  return <>{usFacts(s).map((f) => <span class={`usf ${f.up ? "usf-up" : "usf-dn"}`} data-testid="us-fact">{f.text}</span>)}</>;
+}
+
 /** 持股一列：左邊是名稱、損益金額（含報酬率）、建議；右邊是現價、今日漲跌、（美股盤前盤後）；賺紅賠綠 */
 function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s: Scored) => void; onEsb?: (v: any) => void; fx?: number; brokers?: Broker[]; w?: number; rec?: number }) {
   const isEsb = useStore((st) => !!st.esb[v.code]);
   return (
     <button class="item" data-testid="hold-row" onClick={() => { if (v.scored) return open(v.scored); if (isEsb) return onEsb?.(v); const u = v.market !== "US" ? unscoredStock(v.code, v.name, v.price) : undefined; if (u) open(u); }}>
       <div style={{ minWidth: 0 }}>
-        <div class="name">{v.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{v.code}</span>{v.market !== "US" ? <ModelTag code={v.code} /> : <ModelTag code={v.code} quiet />}{v.market !== "US" && <DisposalTag code={v.code} />}{brokers && <span class="muted" style={{ fontWeight: 400, fontSize: "11px", marginLeft: "6px" }} data-testid="hold-brokers">{brokers.map((b) => BROKERS.find((x) => x.key === b)!.label).join("＋")}</span>}</div>
+        <div class="name">{v.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{v.code}</span>{v.market !== "US" ? <ModelTag code={v.code} /> : <><ModelTag code={v.code} quiet />{v.scored && <UsFactTags s={v.scored} />}</>}{v.market !== "US" && <DisposalTag code={v.code} />}{brokers && <span class="muted" style={{ fontWeight: 400, fontSize: "11px", marginLeft: "6px" }} data-testid="hold-brokers">{brokers.map((b) => BROKERS.find((x) => x.key === b)!.label).join("＋")}</span>}</div>
         <div class={`num ${cls(v.pnl)}`} style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px" }} data-testid="hold-pnl"><span class="lbl" style={{ fontFamily: "var(--font)", fontSize: "11px", fontWeight: 400, color: "var(--muted)", marginRight: "4px" }}>累計損益</span>{v.market === "US" && fx ? fmtNtd(v.pnl, fx) : fmtSigned(v.pnl, v.market)}<span style={{ whiteSpace: "nowrap" }}>（{fmtPct(v.pnlPct)}）</span></div>
         <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
         {w !== undefined && (() => {

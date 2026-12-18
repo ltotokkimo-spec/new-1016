@@ -26,6 +26,19 @@ export interface StockInput {
   aboveMa50?: boolean;
   ma20AboveMa50?: boolean;
   rsVsIndex1m?: number; // 相對大盤 1 個月超額報酬
+  aboveMa200?: boolean; // 12/18：收盤是否在 200 日均線之上（日K不到 200 天為 undefined）；只做事實標示，不進評分
+  rsVsIndex3m?: number; // 12/18：近 3 月報酬 − S&P 500（SPY）近 3 月報酬；只做事實標示
+}
+
+/** 12/18 美股事實標示（美股模型驗證未通過，所以只給事實、不給買賣判斷） */
+export function usFacts(x: { aboveMa200?: boolean; rsVsIndex3m?: number }): { text: string; up: boolean }[] {
+  const out: { text: string; up: boolean }[] = [];
+  if (x.aboveMa200 !== undefined) out.push({ text: x.aboveMa200 ? "站上200日線" : "跌破200日線", up: x.aboveMa200 });
+  if (x.rsVsIndex3m !== undefined && Number.isFinite(x.rsVsIndex3m)) {
+    const v = x.rsVsIndex3m;
+    out.push({ text: `3月${v >= 0 ? "強於" : "弱於"}大盤 ${Math.abs(v * 100).toFixed(1)}%`, up: v >= 0 });
+  }
+  return out;
 }
 
 export interface SectorStat {

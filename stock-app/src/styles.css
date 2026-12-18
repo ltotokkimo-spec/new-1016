@@ -320,3 +320,7 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .section-title[data-sfold] > :first-child::after { content: " ▾"; color: var(--muted); font-weight: 400; }
 .section-title[data-sfolded] > :first-child::after { content: " ▸"; }
 [data-fold-hide] { display: none !important; }
+/* 12/18 美股事實標示（200 日線、3 月相對大盤） */
+.usf { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; border: 1px solid currentColor; }
+.usf-up { color: #d32f2f; }
+.usf-dn { color: #2e7d32; }

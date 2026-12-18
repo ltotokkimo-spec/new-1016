@@ -2419,8 +2419,13 @@ function check(ok, name, detail = "") {
   await page.click('[data-testid="hold-tab-pocket"]', { timeout: 10000 }).catch(() => {});
   await page.waitForSelector('[data-testid="hold-pnl"]', { timeout: 10000 }).catch(() => {});
   // 持股的 K 線圖要畫出「我的均價線」：點進美股持股 AAPL（均價 100），圖上方標示均價與現價差
-  await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText))?.click());
-  await page.waitForSelector(".sheet", { timeout: 10000 });
+  // 12/18：清晨（美股剛收盤）兩次點了沒開個股頁 → 美股評分可能還在下載（沒評分的持股點了不會開），最多每 10 秒再點一次、共 3 次，並記下當時狀態
+  for (let k = 0; k < 3; k++) {
+    await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText))?.click());
+    if (await page.waitForSelector(".sheet", { timeout: 10000 }).then(() => true).catch(() => false)) break;
+    log("AAPL 個股頁沒開", k + 1, JSON.stringify(await page.evaluate(() => ({ tab: document.querySelector('[data-testid="hold-tabs"] [aria-pressed="true"]')?.textContent, items: [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")?.querySelector(".name")?.textContent || ""), rating: [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText))?.querySelector(".pill, [class*=rating]")?.textContent || "", us: document.querySelector('[data-testid="us-asof"], .datastamp')?.textContent || "" })).catch((e) => String(e))));
+  }
+  await page.waitForSelector(".sheet", { timeout: 20000 });
   // 個股頁會記住上次看的分頁（興櫃測試最後停在「走勢」），先切到 K 線圖
   await page.waitForSelector('[data-testid="tab-k"]', { timeout: 10000 }).catch(() => {});
   await page.click('[data-testid="tab-k"]').catch(() => {});

@@ -2415,8 +2415,11 @@ function check(ok, name, detail = "") {
   await shot("07b-工具-股息計算");
   await page.click("nav.tabs button:nth-child(3)");
   await page.waitForSelector('[data-testid="hold-tabs"]', { timeout: 10000 }).catch(() => {});
+  // 12/18：前面測完停在「統計」分頁（分頁會記住），上方的分帳統計也有 AAPL 那一列但點了不會開個股頁 → 先切回口袋，只點持股清單的那一列
+  await page.click('[data-testid="hold-tab-pocket"]', { timeout: 10000 }).catch(() => {});
+  await page.waitForSelector('[data-testid="hold-pnl"]', { timeout: 10000 }).catch(() => {});
   // 持股的 K 線圖要畫出「我的均價線」：點進美股持股 AAPL（均價 100），圖上方標示均價與現價差
-  await page.evaluate(() => [...document.querySelectorAll(".list .item")].find((e) => /AAPL/.test(e.innerText))?.click());
+  await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText))?.click());
   await page.waitForSelector(".sheet", { timeout: 10000 });
   // 個股頁會記住上次看的分頁（興櫃測試最後停在「走勢」），先切到 K 線圖
   await page.waitForSelector('[data-testid="tab-k"]', { timeout: 10000 }).catch(() => {});

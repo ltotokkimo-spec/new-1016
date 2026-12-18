@@ -388,7 +388,7 @@ function check(ok, name, detail = "") {
     const ip = await page.waitForSelector('[data-testid="index-pos"]', { state: "attached", timeout: 15000 }).then(() => page.$eval('[data-testid="index-pos"]', (e) => ({ t: e.innerText.replace(/\s+/g, " "), near: e.dataset.near }))).catch(() => null);
     if (ipJ && /^\d{8}$/.test(ipJ.asOf || "") && wdAfter(ipJ.asOf) <= 3) check(!!ip && ip.t.includes(ipJ.text) && ip.near === ((ipJ.near || []).length ? "1" : "0"), "選股頁上方顯示大盤位置（在均線下方 1.5% 內時黃色提示）", JSON.stringify(ip));
     else log("大盤位置資料太舊或抓不到，App 不顯示", JSON.stringify(ip));
-    const codeNow = await page.evaluate(() => { const m = /\b(\d{4,6}[A-Z]?)\b/.exec(document.querySelector(".sheet")?.innerText || ""); return m ? m[1] : ""; });
+    const codeNow = await page.evaluate(() => { const m = /\b(\d{4,6}[A-Z]?)\b/.exec(document.querySelector(".sheet header")?.innerText || ""); return m ? m[1] : ""; });
     const want = !!(ftJ && /^\d{8}$/.test(ftJ.asOf || "") && wdAfter(ftJ.asOf) <= 3 && ftJ.stocks && ftJ.stocks[codeNow]);
     await page.click('[data-testid="tab-flow"]');
     await page.waitForSelector('[data-testid="flow-table"]', { timeout: 120000 }).catch(() => {});

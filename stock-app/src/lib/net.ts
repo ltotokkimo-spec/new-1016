@@ -21,6 +21,10 @@ const GAP_MS: Record<string, number> = {
   "www.okx.com": 150,
 };
 const lastAt = new Map<string, Promise<void>>();
+// 12/18：Nasdaq 被擋時連線會一直等到逾時；有備用來源（Yahoo）的網站不要等太久、少重試，快點換備用
+const FAST_FAIL: Record<string, { connect: number; read: number; attempts: number }> = {
+  "api.nasdaq.com": { connect: 8000, read: 15000, attempts: 2 },
+};
 
 function throttle(host: string): Promise<void> {
   const gap = GAP_MS[host] ?? 300;
@@ -54,7 +58,8 @@ export const fetchJson: Fetcher = async (url) => {
     await throttle(host);
     try {
       if (Capacitor.isNativePlatform()) {
-        const r = await withTimeout(CapacitorHttp.get({ url, headers, responseType: "json", connectTimeout: 20000, readTimeout: 60000 }), url);
+        const ff = FAST_FAIL[host];
+        const r = await withTimeout(CapacitorHttp.get({ url, headers, responseType: "json", connectTimeout: ff?.connect ?? 20000, readTimeout: ff?.read ?? 60000 }), url);
         if (r.status >= 400) throw new HttpError(r.status, url, `HTTP ${r.status}`);
         return typeof r.data === "string" ? JSON.parse(r.data) : r.data;
       }
@@ -63,7 +68,7 @@ export const fetchJson: Fetcher = async (url) => {
       return await r.json();
     } catch (e) {
       const retryable = !(e instanceof HttpError) || e.status === 429 || e.status >= 500;
-      if (attempt >= 2 || !retryable) throw e;
+      if (attempt >= (FAST_FAIL[host]?.attempts ?? 3) - 1 || !retryable) throw e;
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     }
   }

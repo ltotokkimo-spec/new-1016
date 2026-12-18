@@ -2455,12 +2455,16 @@ function check(ok, name, detail = "") {
         return out.join(" ｜ ");
       }).catch((e) => `probe 失敗 ${String(e).slice(0, 120)}`);
       log("Nasdaq 連線檢查", probe);
-      nasdaqDown = /timeout|逾時|錯誤/.test(String(probe)) && !/HTTP 200/.test(String(probe));
-      if (!nasdaqDown) for (let k = 0; k < 30; k++) { // Nasdaq 有回應：App 應該很快算出評分，再等最多 150 秒
+      const probeDown = /timeout|逾時|錯誤/.test(String(probe)) && !/HTTP 200/.test(String(probe));
+      // 12/18：App 在 Nasdaq 連不到時改用 Yahoo 日K（備用來源）→ 不論 Nasdaq 通不通，都再等最多 150 秒讓評分出來
+      for (let k = 0; k < 30; k++) {
         r = await page.evaluate(() => { const it = [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText)); return it ? (it.querySelector(".pill, [class*=rating]")?.textContent || "") : "沒有 AAPL"; });
         if (r && !/無資料|沒有 AAPL/.test(r)) break;
         await sleep(5000);
       }
+      log("等美股評分（備用來源）", r, probeDown ? "Nasdaq 連不到" : "Nasdaq 有回應");
+      check(!/無資料|沒有 AAPL/.test(r), probeDown ? "Nasdaq 連不到時美股改用備用來源（Yahoo）仍算出評等" : "美股持股算出評等", r);
+      nasdaqDown = probeDown && /無資料|沒有 AAPL/.test(r); // 備用來源也拿不到才略過後面的美股項目
     }
   }
   // 12/18：清晨（美股剛收盤）兩次點了沒開個股頁 → 美股評分可能還在下載（沒評分的持股點了不會開），最多每 10 秒再點一次、共 3 次，並記下當時狀態

@@ -1,11 +1,11 @@
 // 美股：大型股＋產業 ETF 的 6~9 個月日K（Nasdaq），每天快取一次。
-import type { Fetcher } from "../lib/net";
+import { HttpError, type Fetcher } from "../lib/net";
 import type { KV } from "../lib/kv";
 import { addDays, dash, isWeekday, taipeiToday, usLatestSession, usSessionDay } from "../lib/dates";
 import { parseUsLive, usLiveUrl } from "./usLive";
 import {
-  nasdaqInfoUrl, nasdaqSummaryUrl, nasdaqUrl, parseNasdaqHistory, parseNasdaqName, parseNasdaqSector, retN, sma,
-  US_SECTOR_ETF, US_UNIVERSE, type Bar, type UsExtra,
+  nasdaqInfoUrl, nasdaqSummaryUrl, nasdaqUrl, parseNasdaqHistory, parseNasdaqName, parseNasdaqSector, parseYahooDaily, parseYahooMeta, retN, sma, yahooDailyUrl,
+  US_SECTOR_ETF, US_UNIVERSE, type Bar, type UsExtra, type YahooMeta,
 } from "./us";
 import type { StockInput } from "../engine/score";
 import type { Progress } from "./twLoader";
@@ -19,8 +19,16 @@ export interface UsSnapshot {
   fetchedAt: number;
 }
 
+// 12/18 使用者回報美股評等「無資料」：Nasdaq 一直逾時（每檔重試要 1 分鐘以上，幾十檔就卡住）。
+// Nasdaq 連線失敗一次就 30 分鐘內直接改用 Yahoo 日K，不再每檔都等 Nasdaq 逾時。
+let nasdaqDownUntil = 0;
+export const resetNasdaqDown = () => { nasdaqDownUntil = 0; };
+
 export class UsLoader {
   requests = 0;
+  /** 這次用到備用來源（Yahoo）的代號 */
+  fallback = new Set<string>();
+  private yahooMeta = new Map<string, YahooMeta | null>();
   constructor(private fetch: Fetcher, private kv: KV, private now = () => Date.now()) {}
 
   async history(symbol: string, etf: boolean): Promise<Bar[]> {
@@ -34,7 +42,26 @@ export class UsLoader {
     const stale = await this.kv.get<{ at: number; bars: Bar[] }>(staleKey);
     if (stale && this.now() - stale.at < 30 * 60_000) return stale.bars;
     this.requests++;
-    const bars = parseNasdaqHistory(await this.fetch(nasdaqUrl(symbol, etf ? "etf" : "stocks", dash(addDays(today, -280)), dash(today))));
+    let bars: Bar[] = [];
+    let err: unknown = null;
+    if (this.now() >= nasdaqDownUntil) {
+      try { bars = parseNasdaqHistory(await this.fetch(nasdaqUrl(symbol, etf ? "etf" : "stocks", dash(addDays(today, -280)), dash(today)))); }
+      catch (e) { err = e; nasdaqDownUntil = this.now() + 30 * 60_000; }
+    }
+    if (!bars.length) {
+      // 備用：Yahoo 日K。盤中 Yahoo 會多一根「今天還沒收完」的，只留到最新收盤日（今天的由收盤後的 patchLatest 補）
+      try {
+        const j = await this.fetch(yahooDailyUrl(symbol));
+        this.yahooMeta.set(symbol, parseYahooMeta(j));
+        const want = usLatestSession(this.now());
+        bars = parseYahooDaily(j).filter((b) => b.date <= want);
+        if (bars.length) this.fallback.add(symbol);
+      } catch (e) {
+        if (err) throw err;
+        if (e instanceof HttpError && e.status === 404) return []; // Yahoo 也沒有這個代號＝查不到
+        throw e;
+      }
+    }
     if (!bars.length) return bars;
     if (bars[bars.length - 1].date >= usLatestSession(this.now())) { await this.kv.set(key, bars); await this.kv.del(staleKey); }
     else await this.kv.set(staleKey, { at: this.now(), bars });
@@ -49,6 +76,9 @@ export class UsLoader {
       try { bars = await this.history(symbol, etf); } catch (e) { netError = e; continue; }
       if (bars.length < 1) continue; // 剛上市的股票資料少也沒關係，至少有現價可以算損益
       const cls = etf ? "etf" : "stocks";
+      // 日K是從 Yahoo 來的（Nasdaq 連不到）：名稱、類別也用 Yahoo 的，產業先歸「自選」
+      const ym = this.yahooMeta.get(symbol);
+      if (this.fallback.has(symbol) || this.now() < nasdaqDownUntil) return { symbol, name: ym?.name || symbol, sector: ym?.etf ? "ETF" : "自選", etf: ym?.etf ?? etf };
       const [info, summary] = await Promise.all([
         this.fetch(nasdaqInfoUrl(symbol, cls)).catch(() => null),
         this.fetch(nasdaqSummaryUrl(symbol, cls)).catch(() => null),

@@ -81,6 +81,7 @@ describe("自己加的美股", () => {
   it("查詢：股票查不到時改用 ETF 查；都查不到回 null", async () => {
     const { UsLoader } = await import("../src/data/usLoader");
     const { memoryKV } = await import("../src/lib/kv");
+    const { HttpError } = await import("../src/lib/net");
     const hist = fx("nasdaq_AAPL.json");
     const fetcher = async (url: string) => {
       if (url.includes("/AAOI/historical") && url.includes("assetclass=stocks")) return hist;
@@ -88,6 +89,8 @@ describe("自己加的美股", () => {
       if (url.includes("/AAOI/info")) return { data: { companyName: "Applied Optoelectronics, Inc. Common Stock" } };
       if (url.includes("/AAOI/summary")) return { data: { summaryData: { Sector: { value: "Technology" } } } };
       if (url.includes("/historical")) return { data: null, status: { rCode: 400 } };
+      // 12/18：Nasdaq 沒有這檔時會再問 Yahoo（備用來源），Yahoo 查不到的代號回 404
+      if (url.includes("finance.yahoo.com")) throw new HttpError(404, url, "HTTP 404");
       throw new Error("404");
     };
     const l = new UsLoader(fetcher, memoryKV());

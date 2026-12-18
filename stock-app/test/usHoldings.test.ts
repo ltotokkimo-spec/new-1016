@@ -9,6 +9,7 @@ describe("持股裡清單外的美股（照片匯入）", () => {
   it("存檔後自動下載：一般股票評分、新 ETF 只算損益、查不到的標示出來", async () => {
     const store = await import("../src/store");
     const { memoryKV } = await import("../src/lib/kv");
+    const { HttpError } = await import("../src/lib/net");
     const fetcher = async (url: string) => {
       if (url.includes("/ZZZZ/")) return { data: null, status: { rCode: 400 } };
       if (url.includes("/DRAM/historical") && url.includes("assetclass=stocks")) return { data: null };
@@ -17,6 +18,7 @@ describe("持股裡清單外的美股（照片匯入）", () => {
       if (url.includes("/AXTI/info")) return { data: { companyName: "AXT Inc Common Stock" } };
       if (url.includes("/AXTI/summary")) return { data: { summaryData: { Sector: { value: "Technology" } } } };
       if (url.includes("/info") || url.includes("/summary")) return { data: null };
+      if (url.includes("finance.yahoo.com")) throw new HttpError(404, url, "HTTP 404"); // 12/18 備用來源：Yahoo 也查不到
       throw new Error("offline " + url);
     };
     store._inject(memoryKV(), fetcher);

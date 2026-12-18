@@ -36,6 +36,41 @@ export function nasdaqUrl(symbol: string, assetclass: "stocks" | "etf", from: st
   return `https://api.nasdaq.com/api/quote/${encodeURIComponent(symbol)}/historical?assetclass=${assetclass}&fromdate=${from}&limit=400&todate=${to}`;
 }
 
+// ---------- 備用：Yahoo 日K（12/18 使用者回報美股評等「無資料」：Nasdaq 一直逾時）----------
+/** Yahoo 的代號用「-」（BRK-B）；抓 1 年日K（未還原，和 Nasdaq 一樣） */
+export const yahooDailyUrl = (symbol: string) =>
+  `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol.replace(/\./g, "-"))}?range=1y&interval=1d&includePrePost=false&events=div%2Csplit`;
+
+export interface YahooMeta { name: string; etf: boolean }
+
+/** Yahoo chart → 由舊到新的日K（日期用紐約當地日期；缺值的那天略過） */
+export function parseYahooDaily(json: any): Bar[] {
+  const r = json?.chart?.result?.[0];
+  const ts: unknown = r?.timestamp, q = r?.indicators?.quote?.[0];
+  if (!Array.isArray(ts) || !q) return [];
+  const off = Number(r?.meta?.gmtoffset ?? -18000);
+  const out: Bar[] = [];
+  ts.forEach((t: any, i: number) => {
+    const close = Number(q.close?.[i]);
+    if (!Number.isFinite(Number(t)) || q.close?.[i] == null || !Number.isFinite(close) || close <= 0) return;
+    const d = new Date((Number(t) + off) * 1000);
+    const date = `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`;
+    const v = (k: string) => { const x = Number(q[k]?.[i]); return q[k]?.[i] != null && Number.isFinite(x) && x > 0 ? x : close; };
+    const bar = { date, open: v("open"), high: v("high"), low: v("low"), close, volume: Number(q.volume?.[i]) || 0 };
+    if (out.length && out[out.length - 1].date === date) out[out.length - 1] = bar; else out.push(bar);
+  });
+  return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+/** Yahoo chart 的名稱與類別（查清單外的美股時用） */
+export function parseYahooMeta(json: any): YahooMeta | null {
+  const m = json?.chart?.result?.[0]?.meta;
+  if (!m) return null;
+  const raw = String(m.longName ?? m.shortName ?? "").trim();
+  const name = raw.replace(/\s+(Common Stock|Common Shares|Ordinary Shares|American Depositary Shares).*$/i, "").replace(/,?\s+(Inc\.?|Corp\.?|Corporation|Ltd\.?|plc)$/i, "").trim();
+  return { name, etf: String(m.instrumentType ?? "").toUpperCase() === "ETF" };
+}
+
 // ---------- 使用者自己加的美股（不在預設清單裡的代號） ----------
 export interface UsExtra { symbol: string; name: string; sector: string; etf: boolean }
 

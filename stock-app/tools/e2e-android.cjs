@@ -17,7 +17,9 @@ const log = (...a) => { const line = `[${Math.round((Date.now() - t0) / 1000)}s]
 // 任何一步卡住都不能讓整個測試無限等待
 const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} 超過 ${ms / 1000} 秒沒有回應`)), ms))]);
 let dumpAndExit = null;
-setTimeout(() => { log("整體測試超過 23 分鐘，停止並輸出目前結果"); process.exitCode = 1; dumpAndExit?.(); }, 23 * 60_000).unref();
+// 12/18：第 4 台（我的實單以後＋持股、工具、美股、更新）項目越來越多，連續兩次在 23 分鐘被截斷（沒有項目失敗）→ 第 4 台放寬到 30 分鐘
+const LIMIT_MIN = process.env.E2E_PART === "4" ? 30 : 23;
+setTimeout(() => { log(`整體測試超過 ${LIMIT_MIN} 分鐘，停止並輸出目前結果`); process.exitCode = 1; dumpAndExit?.(); }, LIMIT_MIN * 60_000).unref();
 
 // 12/1 使用者選 B＋C：
 // C：測試拆成四台模擬手機（E2E_PART=1 前半：選股、個股、ETF、族群、數據…；2：自組ETF 前段（Claude 虛擬～雙引擎＋觀察組合）；3：雙引擎實單、週報、總評比；4：我的實單、持股、工具、美股、更新）。

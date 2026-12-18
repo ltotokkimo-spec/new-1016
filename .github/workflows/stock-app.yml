@@ -166,7 +166,7 @@ jobs:
           test -d "$ANDROID_HOME/system-images/android-34/google_apis/x86_64"
 
       - name: Android 模擬器實測（真實網路資料）
-        timeout-minutes: 70 # 每台實測約 8～12 分鐘；網路問題最多重跑 3 次、每次間隔 10 分鐘
+        timeout-minutes: 82 # 每台實測約 8～25 分鐘（第 4 台上限 30 分鐘）；網路問題最多重跑 3 次、每次間隔 10 分鐘
         uses: reactivecircus/android-emulator-runner@v2
         env:
           E2E_PART: ${{ matrix.part }}

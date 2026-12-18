@@ -2046,7 +2046,23 @@ function check(ok, name, detail = "") {
   check(/今日\s*[+-]?\d/.test(dayTxt), "持股顯示今日漲跌", dayTxt);
 
   // ETF 與興櫃持股（使用者回報 0050、00406A、7861 顯示無資料）
-  for (const [code, cost] of [["0050", "100"], ["00406A", "10"], ["7861", "900"]]) {
+  // 12/18：貝爾威勒 7861 當天轉上市（沒有漲跌幅限制、App 改當上市股）→ 興櫃股改成每次從櫃買中心「興櫃當日行情」挑成交量最大的 4 位數代號
+  const ESB = await page.evaluate(async () => {
+    try {
+      const r = await window.Capacitor.Plugins.CapacitorHttp.get({ url: "https://www.tpex.org.tw/www/zh-tw/emerging/latest?response=json", headers: { Accept: "application/json" }, connectTimeout: 20000, readTimeout: 30000 });
+      const j = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
+      const n = (x) => parseFloat(String(x ?? "").replace(/,/g, ""));
+      const rows = (j?.tables?.[0]?.data || []).filter((x) => /^\d{4}$/.test(String(x[0]).trim()) && n(x[10]) > 0 && n(x[9]) > 0);
+      rows.sort((a, b) => n(b[13]) - n(a[13]));
+      const x = rows[0];
+      return x ? { code: String(x[0]).trim(), name: String(x[1]).trim(), px: n(x[9]) } : null;
+    } catch (e) { return { err: String(e?.message ?? e).slice(0, 120) }; }
+  }).catch((e) => ({ err: String(e).slice(0, 120) }));
+  log("興櫃測試股", JSON.stringify(ESB));
+  if (!ESB?.code) throw new Error(`抓不到興櫃當日行情，挑不出興櫃測試股：${ESB?.err ?? ""}`);
+  const esbCost = String(Math.round(ESB.px * 1.5)); // 均價高於現價：持股分析要有一檔虧損的
+  const esbRe = new RegExp(ESB.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  for (const [code, cost] of [["0050", "100"], ["00406A", "10"], [ESB.code, esbCost]]) {
     await page.click("text=手動新增");
     await page.fill("#h-code", code);
     await page.fill("#h-shares", "1000");
@@ -2056,7 +2072,7 @@ function check(ok, name, detail = "") {
   }
   await page.waitForFunction(() => document.querySelectorAll(".list .item").length >= 4, null, { timeout: 10000 });
   // 興櫃報價是另外下載的，等它出現
-  await page.waitForFunction(() => /貝爾威勒/.test(document.querySelector(".list")?.innerText || ""), null, { timeout: 120000 }).catch(() => {});
+  await page.waitForFunction((nm) => document.querySelector(".list")?.innerText.includes(nm), ESB.name, { timeout: 120000 }).catch(() => {});
   const holds = await page.$$eval(".list .item", (xs) => xs.map((e) => e.innerText.replace(/\s+/g, " ")));
   log("持股（含 ETF／興櫃）", JSON.stringify(holds));
   const row = (c) => holds.find((h) => h.includes(c)) || "";
@@ -2067,9 +2083,9 @@ function check(ok, name, detail = "") {
   check(dayPnl.length > 0 && dayPnl.every((r) => /損益/.test(r.pnl) && /\d/.test(r.pnl) && (/-/.test(r.day) ? /-/.test(r.pnl) || /損益\s*[+-]?0?$/.test(r.pnl) : !/-/.test(r.pnl))), "持股卡片今日漲幅下面有今日損益金額，正負號與漲跌幅一致", JSON.stringify(dayPnl).slice(0, 300));
   check(/元大台灣50/.test(row("0050")) && /參考/.test(row("0050")) && !/(買入|觀望|離場)/.test(row("0050").replace(/模型：(買進|觀望|不看好)/g, "")) /* 12/15：「模型：觀望」是研究對話的模型標籤（只顯示、不是 App 評等），不算 */ && hasPrice(row("0050")), "0050 顯示現價、損益，只當參考不給買賣評等", row("0050"));
   check(hasPrice(row("00406A")) && !/無資料/.test(row("00406A")), "00406A 顯示現價與損益", row("00406A"));
-  check(/貝爾威勒/.test(row("7861")) && /無評等/.test(row("7861")) && /興櫃/.test(row("7861")) && hasPrice(row("7861")), "興櫃 7861 顯示現價與損益、不評等", row("7861"));
+  check(esbRe.test(row(ESB.code)) && /無評等/.test(row(ESB.code)) && /興櫃/.test(row(ESB.code)) && hasPrice(row(ESB.code)), `興櫃 ${ESB.code} 顯示現價與損益、不評等`, row(ESB.code));
   // 興櫃個股詳情：點進去有報價（櫃買中心每分鐘行情）、日 K 走勢、我的均價線與損益
-  await page.evaluate(() => [...document.querySelectorAll(".list .item")].find((e) => /7861/.test(e.innerText))?.click());
+  await page.evaluate((c) => [...document.querySelectorAll(".list .item")].find((e) => e.innerText.includes(c))?.click(), ESB.code);
   await page.waitForSelector('[data-testid="esb-price"]', { timeout: 15000 });
   // 12/2 凌晨：櫃買中心對 GitHub 主機偶爾很慢，走勢圖等 120 秒沒出來原本直接丟錯（擋發布、整台重跑）→ 改成記一項「參考」（名稱含「走勢」＝參考項目），其他檢查照常往下
   const esbChartOk = await page.waitForFunction(() => document.querySelector('.sheet canvas.chart') || /走勢圖下載失敗|還沒有足夠/.test(document.querySelector(".sheet")?.innerText || ""), null, { timeout: 120000 }).then(() => true).catch(() => false);
@@ -2084,10 +2100,10 @@ function check(ok, name, detail = "") {
     return { title: document.querySelector(".sheet h2")?.textContent || "", price: t('[data-testid="esb-price"]'), chg: t('[data-testid="esb-chg"]'), note: t('[data-testid="esb-note"]'), stats: t('[data-testid="esb-stats"]'), chart: !!document.querySelector(".sheet canvas.chart"), cost: t('[data-testid="candle-cost"]'), info: t('[data-testid="candle-info"]'), hold: t('[data-testid="esb-hold"]'), kline: t('[data-testid="esb-kline-note"]') };
   });
   log("興櫃詳情", JSON.stringify(esbD));
-  check(/貝爾威勒 7861/.test(esbD.title) && /^[\d,]+(\.\d+)?$/.test(esbD.price), "興櫃個股詳情顯示現價", `${esbD.title} ${esbD.price}`);
+  check(esbD.title.includes(`${ESB.name} ${ESB.code}`) && /^[\d,]+(\.\d+)?$/.test(esbD.price), "興櫃個股詳情顯示現價", `${esbD.title} ${esbD.price}`);
   check(/^興櫃股票・(盤中 \d\d:\d\d|收盤)/.test(esbD.note) && /今日高／低 [\d,.—]+ ／ [\d,.—]+ 今日成交量/.test(esbD.stats) && !/前日均價/.test(esbD.stats), "興櫃詳情標示盤中／收盤與高低、成交量", `${esbD.note} | ${esbD.stats}`);
   check(esbD.chart && /^(最新|盤中) 開 [\d.,]+ 高 [\d.,]+ 低 [\d.,]+ 收 [\d.,]+/.test(esbD.info), "興櫃個股有日 K 走勢圖（開高低收）", esbD.info);
-  check(/我的均價 900/.test(esbD.cost) && /損益 [+-]?[\d.,]+( 萬| 億)?（[+-]?\d+\.\d%）/.test(esbD.hold), "興櫃 K 線圖有我的均價線與持股損益", `${esbD.cost} | ${esbD.hold}`);
+  check(new RegExp(`我的均價 ${esbCost}`).test(esbD.cost) && /損益 [+-]?[\d.,]+( 萬| 億)?（[+-]?\d+\.\d%）/.test(esbD.hold), "興櫃 K 線圖有我的均價線與持股損益", `${esbD.cost} | ${esbD.hold}`);
   check(/沒有開盤價與收盤價/.test(esbD.kline), "興櫃 K 線說明開收的算法");
   await page.click('[data-testid="esb-tab-intra"]').catch(() => {});
   // 興櫃即時走勢（11/9 使用者要求）：Yahoo 1 分鐘線（.TWO）＋櫃買行情；橫軸到 15:00、沒有漲跌停

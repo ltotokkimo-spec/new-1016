@@ -27,7 +27,7 @@ export function DisposalTag({ code, compact = false }: { code: string; compact?:
     return <>
       <span class={`dt-flag ${tone === "bad" ? "bad" : tone === "d2" ? "attn" : "attn34"}`} role={compact ? undefined : "button"} tabIndex={compact ? undefined : 0} onClick={compact ? undefined : toggle}
         data-testid={bad ? "disposal-tag" : "notice-tag"} data-watch={w.status} data-tone={tone} title={watchWhy(w, dw)}>{compact ? (bad ? "處置" : `注意${w.days_min ? ` ${w.days_min}日` : ""}`) : watchText(w)}</span>
-      {open && !compact && <span class="dt-why" data-testid="disposal-why">{watchWhy(w, dw)}{hist && <span class="dt-hist" data-testid="disposal-history"><b>歷史參考</b>{hist.text}{hist.ff && <small>{hist.ff}</small>}</span>}</span>}
+      {open && !compact && <span class="dt-why" data-testid="disposal-why">{watchWhy(w, dw)}{hist && <span class="dt-hist" data-testid="disposal-history">{!/^歷史參考/.test(hist.text) && <b>歷史參考</b>}{hist.text}{hist.ff && <small>{hist.ff}</small>}</span>}</span>}
     </>;
   }
   if (!d) {

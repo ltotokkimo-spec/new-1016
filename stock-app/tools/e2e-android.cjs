@@ -2436,7 +2436,7 @@ function check(ok, name, detail = "") {
   let nasdaqDown = false; // 12/18：GitHub 機房連 Nasdaq 逾時（手機上不受影響）→ 美股個股頁與美股清單只記參考、不擋發布
   { // 12/18：AAPL 評等「無資料」時點了不會開個股頁（第 4 台從中段開始測，美股評分要從 Nasdaq 逐檔下載，可能還沒下載完）→ 先等評等出現，最多 4 分鐘
     const t0 = Date.now(); let r = "";
-    for (let k = 0; k < 48; k++) {
+    for (let k = 0; k < 18; k++) { // 12/18：整體只有 23 分鐘，先等 90 秒，還沒有就檢查 Nasdaq；連得到再多等
       r = await page.evaluate(() => { const it = [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText)); return it ? (it.querySelector(".pill, [class*=rating]")?.textContent || "") : "沒有 AAPL"; }).catch(() => "");
       if (r && !/無資料|沒有 AAPL/.test(r)) break;
       await sleep(5000);
@@ -2448,7 +2448,7 @@ function check(ok, name, detail = "") {
         const d = new Date(Date.now() + 8 * 3600e3), to = d.toISOString().slice(0, 10), from = new Date(d.getTime() - 280 * 86400e3).toISOString().slice(0, 10);
         const out = [];
         for (const url of [`https://api.nasdaq.com/api/quote/AAPL/historical?assetclass=stocks&fromdate=${from}&limit=400&todate=${to}`, `https://api.nasdaq.com/api/quote/AAPL/info?assetclass=stocks`]) {
-          try { const r = await H.get({ url, headers: { Accept: "application/json, text/plain, */*", "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36" }, responseType: "text", connectTimeout: 20000, readTimeout: 60000 });
+          try { const r = await H.get({ url, headers: { Accept: "application/json, text/plain, */*", "User-Agent": "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/129.0 Mobile Safari/537.36" }, responseType: "text", connectTimeout: 15000, readTimeout: 20000 });
             out.push(`${url.split("?")[0].split("/").pop()} HTTP ${r.status} ${String(typeof r.data === "string" ? r.data : JSON.stringify(r.data)).slice(0, 300)}`);
           } catch (e) { out.push(`${url.split("?")[0].split("/").pop()} 錯誤 ${String(e?.message ?? e).slice(0, 200)}`); }
         }
@@ -2456,15 +2456,20 @@ function check(ok, name, detail = "") {
       }).catch((e) => `probe 失敗 ${String(e).slice(0, 120)}`);
       log("Nasdaq 連線檢查", probe);
       nasdaqDown = /timeout|逾時|錯誤/.test(String(probe)) && !/HTTP 200/.test(String(probe));
+      if (!nasdaqDown) for (let k = 0; k < 30; k++) { // Nasdaq 有回應：App 應該很快算出評分，再等最多 150 秒
+        r = await page.evaluate(() => { const it = [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText)); return it ? (it.querySelector(".pill, [class*=rating]")?.textContent || "") : "沒有 AAPL"; });
+        if (r && !/無資料|沒有 AAPL/.test(r)) break;
+        await sleep(5000);
+      }
     }
   }
   // 12/18：清晨（美股剛收盤）兩次點了沒開個股頁 → 美股評分可能還在下載（沒評分的持股點了不會開），最多每 10 秒再點一次、共 3 次，並記下當時狀態
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < (nasdaqDown ? 1 : 3); k++) {
     await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText))?.click());
     if (await page.waitForSelector(".sheet", { timeout: 10000 }).then(() => true).catch(() => false)) break;
     log("AAPL 個股頁沒開", k + 1, JSON.stringify(await page.evaluate(() => ({ tab: document.querySelector('[data-testid="hold-tabs"] [aria-pressed="true"]')?.textContent, items: [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")?.querySelector(".name")?.textContent || ""), rating: [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).find((e) => e && /AAPL/.test(e.innerText))?.querySelector(".pill, [class*=rating]")?.textContent || "", us: document.querySelector('[data-testid="us-asof"], .datastamp')?.textContent || "" })).catch((e) => String(e))));
   }
-  const aaplOpened = await page.waitForSelector(".sheet", { timeout: 20000 }).then(() => true).catch(() => false);
+  const aaplOpened = await page.waitForSelector(".sheet", { timeout: nasdaqDown ? 3000 : 20000 }).then(() => true).catch(() => false);
   if (!aaplOpened && nasdaqDown) log("⚠ 略過 AAPL 個股頁：Nasdaq 連不到（GitHub 機房被擋或逾時），只記參考");
   if (!aaplOpened && !nasdaqDown) throw new Error("AAPL 個股頁打不開（Nasdaq 有回應）");
   if (aaplOpened) {
@@ -2678,7 +2683,7 @@ function check(ok, name, detail = "") {
   if (raDis) log("立即更新按鈕已在更新中（不再點）", nasdaqDown ? "Nasdaq 連不到" : "");
   else await page2.click('[data-testid="refresh-all"]', { timeout: 10000 }).catch(() => {});
   const busyTxt = await page2.$eval('[data-testid="refresh-all"]', (b) => b.innerText).catch(() => "");
-  await page2.waitForFunction(() => /已在 \d\d:\d\d 檢查完畢|失敗/.test(document.querySelector('[data-testid="data-status"]')?.innerText || ""), null, { timeout: 180000 }).catch(() => {});
+  await page2.waitForFunction(() => /已在 \d\d:\d\d 檢查完畢|失敗/.test(document.querySelector('[data-testid="data-status"]')?.innerText || ""), null, { timeout: nasdaqDown ? 30000 : 180000 }).catch(() => {});
   const dataSt = await page2.$eval('[data-testid="data-status"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   log("資料更新", JSON.stringify({ busyTxt, dataSt }));
   check(/台股：資料日 \d+\/\d+/.test(dataSt) && (nasdaqDown || (/美股：資料日 \d+\/\d+/.test(dataSt) && /已在 \d\d:\d\d 檢查完畢/.test(dataSt))), nasdaqDown ? "設定頁「立即更新全部資料」顯示台股資料日（Nasdaq 連不到，美股只記參考）" : "設定頁按「立即更新全部資料」後顯示各來源的資料日與完成時間", `${busyTxt}｜${dataSt}`);

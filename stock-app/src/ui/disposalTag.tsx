@@ -8,7 +8,7 @@ import { useEffect, useState } from "preact/hooks";
 import { useDtFlags } from "../data/dtRank";
 import { refreshDisposalWatch, useStore } from "../store";
 import { taipeiToday } from "../lib/dates";
-import { watchOf, watchText, watchTone, watchWhy } from "../engine/disposalWatch";
+import { watchHistory, watchOf, watchText, watchTone, watchWhy } from "../engine/disposalWatch";
 
 export function DisposalTag({ code, compact = false }: { code: string; compact?: boolean }) {
   const lists = useDtFlags()?.lists;
@@ -21,11 +21,13 @@ export function DisposalTag({ code, compact = false }: { code: string; compact?:
   if (w && dw && !(d && w.status === "注意")) {
     const bad = w.status !== "注意";
     const tone = watchTone(w);
+    // 12/18 研究對話（使用者同意）：處置中／即將處置點開後加「歷史參考」，只是提醒、不是買賣規則
+    const hist = watchHistory(w);
     const toggle = (e: Event) => { e.stopPropagation(); e.preventDefault(); setOpen(!open); };
     return <>
       <span class={`dt-flag ${tone === "bad" ? "bad" : tone === "d2" ? "attn" : "attn34"}`} role={compact ? undefined : "button"} tabIndex={compact ? undefined : 0} onClick={compact ? undefined : toggle}
         data-testid={bad ? "disposal-tag" : "notice-tag"} data-watch={w.status} data-tone={tone} title={watchWhy(w, dw)}>{compact ? (bad ? "處置" : `注意${w.days_min ? ` ${w.days_min}日` : ""}`) : watchText(w)}</span>
-      {open && !compact && <span class="dt-why" data-testid="disposal-why">{watchWhy(w, dw)}</span>}
+      {open && !compact && <span class="dt-why" data-testid="disposal-why">{watchWhy(w, dw)}{hist && <span class="dt-hist" data-testid="disposal-history"><b>歷史參考</b>{hist.text}{hist.ff && <small>{hist.ff}</small>}</span>}</span>}
     </>;
   }
   if (!d) {

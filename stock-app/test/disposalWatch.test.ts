@@ -26,3 +26,14 @@ describe("處置倒數（12/18）", () => {
     expect(watchWhy(watchOf(d, "2221", "20261218")!, d)).toBe("觸發：10 日內 6 次，再被注意 1 次（12/17 收盤資料，天數從這天起算）。估計值、未計豁免條件");
   });
 });
+
+describe("處置標籤歷史參考（12/18）", () => {
+  it("處置中有 history 才顯示，注意不顯示；ff_during 轉成百分比小字", async () => {
+    const { watchHistory } = await import("../src/engine/disposalWatch");
+    expect(watchHistory({ status: "處置中", label: "處置中，12/22 出關", history: "處置期間外資＋投信在賣：歷史上這類出關後反而較不弱。", ff_during: -0.0312 }))
+      .toEqual({ text: "處置期間外資＋投信在賣：歷史上這類出關後反而較不弱。", ff: "處置期間外資＋投信買超占成交 -3.1%" });
+    expect(watchHistory({ status: "即將處置", label: "x", history: "a" })).toEqual({ text: "a" });
+    expect(watchHistory({ status: "處置中", label: "x" })).toBeUndefined();
+    expect(watchHistory({ status: "注意", label: "x", history: "a" })).toBeUndefined();
+  });
+});

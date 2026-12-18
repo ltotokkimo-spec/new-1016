@@ -720,7 +720,9 @@ function check(ok, name, detail = "") {
     if (wt) {
       await page.click('[data-e2e-watch="1"]');
       await sleep(500);
-      const why = await page.evaluate(() => ({ why: document.querySelector('[data-testid="disposal-why"]')?.textContent || "", sheet: !!document.querySelector(".sheet[role=dialog]") }));
+      const why = await page.evaluate(() => ({ why: document.querySelector('[data-testid="disposal-why"]')?.textContent || "", hist: document.querySelector('[data-testid="disposal-history"]')?.textContent || "", sheet: !!document.querySelector(".sheet[role=dialog]") }));
+      // 12/18 歷史參考：處置中／即將處置的研究資料有 history 才顯示（注意股沒有）
+      check(!why.hist || (/^歷史參考/.test(why.hist) && wt.w !== "注意"), "處置標籤點開後的「歷史參考」（有研究資料才顯示，注意股沒有）", why.hist.slice(0, 200) || "這檔沒有歷史參考");
       log("處置倒數標籤", JSON.stringify({ ...wt, ...why }).slice(0, 400));
       check(/(觸發|處置原因)/.test(why.why) && !why.sheet && /^(bad|d2|d34)$/.test(wt.tone), "處置倒數：標籤寫倒數（處置中寫出關日、注意寫最快幾日進處置），點標籤展開規則說明、不會打開個股頁", JSON.stringify({ ...wt, ...why }).slice(0, 200));
       await shot("02c-處置倒數標籤");

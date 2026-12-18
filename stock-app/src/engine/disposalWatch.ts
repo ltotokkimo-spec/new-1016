@@ -2,7 +2,9 @@
 // 資料：研究對話每天收盤後算的 gold-radar-compute/app/disposal-watch.json（公開資料，無持股）。
 // status：注意（days_min 2～4＝最快幾個交易日後進處置）／即將處置／處置中；asOf 超過 3 個交易日就不用。
 
-export interface WatchEntry { name?: string; status: "注意" | "即將處置" | "處置中"; label: string; days_min?: number; need_more?: number; rule?: string; reason?: string; start?: string; end?: string; noticed_today?: boolean }
+export interface WatchEntry { name?: string; status: "注意" | "即將處置" | "處置中"; label: string; days_min?: number; need_more?: number; rule?: string; reason?: string; start?: string; end?: string; noticed_today?: boolean;
+  /** 12/18 歷史參考（研究對話：2018～2026 處置後表現的白話說明；只是提醒，不進評分）與處置期間外資＋投信買超占成交值 */
+  history?: string; ff_pre?: number; ff_during?: number }
 export interface DisposalWatchData { version: number; asOf: string; updated?: string; rule?: string; caveat?: string; errors?: string[]; stocks: Record<string, WatchEntry> }
 
 const ms = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
@@ -39,4 +41,12 @@ export function watchWhy(w: WatchEntry, d: DisposalWatchData): string {
   const asOf = `${+d.asOf.slice(4, 6)}/${+d.asOf.slice(6, 8)}`;
   const main = w.status === "注意" ? `${w.rule ? `觸發：${w.rule}` : "注意股"}${w.need_more ? `，再被注意 ${w.need_more} 次` : ""}` : `處置原因：${w.reason || "交易所公告"}`;
   return `${main}（${asOf} 收盤資料，天數從這天起算）。${d.caveat || "估計值，以交易所公告為準"}`;
+}
+
+/** 歷史參考（處置中／即將處置才有）：原文；外加「處置期間法人買超占成交 x%」小字 */
+export function watchHistory(w: WatchEntry): { text: string; ff?: string } | undefined {
+  const text = typeof w.history === "string" ? w.history.trim() : "";
+  if (!text || w.status === "注意") return undefined;
+  const ff = typeof w.ff_during === "number" && Number.isFinite(w.ff_during) ? `處置期間外資＋投信買超占成交 ${(w.ff_during * 100).toFixed(1)}%` : undefined;
+  return ff ? { text, ff } : { text };
 }

@@ -254,6 +254,9 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .dt-flag.attn34 { background: #facc15; color: #422006; }
 .dt-flag[role=button] { cursor: pointer; }
 .dt-why { display: block; font-size: 11.5px; line-height: 1.5; color: var(--muted); white-space: normal; margin-top: 2px; font-weight: 400; }
+.dt-why .dt-hist { display: block; margin-top: 4px; padding-top: 4px; border-top: 1px dashed var(--line, #ddd); color: var(--text, inherit); }
+.dt-why .dt-hist b { margin-right: 4px; }
+.dt-why .dt-hist small { display: block; color: var(--muted); }
 .dt-flag.warn { border: 1px solid var(--muted); color: var(--muted); }
 .rank-head { display: grid; gap: 10px; align-items: end; padding: 7px 12px; font-size: 11.5px; line-height: 1.3; border-bottom: 1px solid var(--line); background: var(--surface-2); }
 .rank-head span:first-child { text-align: center; }

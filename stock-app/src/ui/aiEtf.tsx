@@ -18,7 +18,7 @@ import type { VirtualEtf } from "../engine/virtualEtf";
 import { twHistory } from "../data/history";
 import { buyConds, cashFlow, FEE, sellConds, holdConds, dailyHoldingCheck, takeProfitSignal, TAKE_PROFIT, type HoldCheck, type EtfTrade, type EtfFlow, agreePlans, comparePlans, DEFAULT_STOP, planReadable, fitBudget, groupBySector, isOwnPrompt, looksLikePlanReply, proClipboardAction, replySig, parsePlan, positions, tradePnls, oversold, reconcilePhoto, stopOf, type PhotoRow, valuate, type EtfAlert, type PlanItem, type Position } from "../engine/aiEtf";
 import { onAppResume, readClipboard, sendToClaude } from "../lib/clip";
-import { DUAL_REAL, dualExitOrders, dualOrders, fullTargets, soldSinceDecision, waterLevel, type DualOrder, type WaterLevel } from "../engine/dualReal";
+import { DUAL_REAL, dualExitOrders, dualOrders, soldSinceDecision, trimTargets, waterLevel, type DualOrder, type WaterLevel } from "../engine/dualReal";
 import { limitFromChg } from "../lib/limit";
 import { isEtf } from "../data/tw";
 import { parseModelNotes, applySwapGate, SWAP_GATE, type SwapBlock, emptyEtf, pnlStatement, realizedSince, TRAIL, trailStopPx, type AiEtf, type PnlPeriod, type Valuation } from "../engine/aiEtf";
@@ -1204,7 +1204,8 @@ function DualRealScreen() {
   const judgeTrade = d?.targetsDate ? nextWeekday(d.targetsDate) : undefined;
   const mustBuy = !!judgeTrade && !!(etf.cashReserve && etf.cashReserve > 0) && (!etf.appliedDay || etf.appliedDay < judgeTrade);
   // 11/28 使用者：實單維持滿水位（淨值減保留現金），目標權重等比例放大
-  const tgt = d?.targets ? fullTargets(d.targets, valuate(etf, orderPx).nav, etf.cashReserve ?? 0) : undefined;
+  const trimmed = d?.targets ? trimTargets(d.targets, valuate(etf, orderPx).nav, etf.cashReserve ?? 0) : undefined; // 12/19 使用者：低於淨值 2% 的小部位不買
+  const tgt = trimmed?.targets;
   const tgtSum = d?.targets ? Object.values(d.targets).reduce((a, w) => a + w, 0) : 0;
   const noRebuy = [...soldAfter].filter((c) => !heldCodes.has(c) && (tgt?.[c] ?? 0) > 0);
   const orders = [...exits, ...(d?.targets && twReady ? dualOrders(etf, tgt!, orderPx, name, DUAL_REAL.band, new Set([...skipCodes, ...soldAfter]), mustBuy).filter((o) => !exitCodes.has(o.code)) : [])];
@@ -1249,6 +1250,7 @@ function DualRealScreen() {
         {checkpoint && <div class="notice" style={{ fontSize: "13px" }} data-testid="dualreal-checkpoint">🧪 實驗檢查點：<b>{prettyW(checkpoint.day)}</b>（從 {prettyW(checkpoint.from)} 第一筆成交起 {DUAL_REAL.checkpointDays} 個交易日，{checkpoint.left > 0 ? `還有 ${checkpoint.left} 個交易日` : "已到，請比較和 0050 的差距，決定要不要繼續"}）。到時比較雙引擎實單和同樣的錢買 0050，再決定是否繼續。</div>}
         {(etf.cashReserve ?? 0) > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="dualreal-buffer">保留現金 {Math.round(etf.cashReserve!).toLocaleString()} 元是緩衝：{mustBuy ? "這次判斷的必買可以動用它、買超過一般水位（目前清單已算進去）" : "判斷日的必買才會動用；現在的清單不動用它"}，之後有賣出，收回的錢先補回保留現金、降回一般水位。</div>}
         {tgt && tgtSum > 0 && tgtSum < 0.995 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="dualreal-full">滿水位：雙引擎目標股票比重 {(tgtSum * 100).toFixed(0)}%，實單等比例放大到可投入資金（淨值{etf.cashReserve ? `減保留現金 ${Math.round(etf.cashReserve).toLocaleString()} 元` : ""}），各檔目標約 ×{(1 / tgtSum).toFixed(2)}。買進取整可能略超過，賣出回收的錢會再補回滿水位。</div>}
+        {trimmed && trimmed.dropped.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="dualreal-trim">小部位不買（使用者 12/19）：放大到滿水位後目標低於淨值 {(DUAL_REAL.minWeight * 100).toFixed(0)}% 的 {trimmed.dropped.length} 檔（{trimmed.dropped.map(name).join("、")}）不買、持有的賣出，省下的錢等比例分給其他 {Object.keys(trimmed.targets).length} 檔。</div>}
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
           規則和「雙引擎」觀察組合一樣（成長組五成＋低波動組五成，每 5 個交易日收盤後判斷、成長組每 20 個交易日重選；12/19 前跟的是「雙引擎＋」），差距 ≥ 淨值 {(DUAL_REAL.band * 100).toFixed(1)}% 才調整。
           下單清單用這個帳戶自己的淨值與最近收盤價估算股數（零股），建議在判斷日的下一個交易日、收盤前下單，成交後按「記錄勾選的成交」改成實際成交價。

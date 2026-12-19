@@ -3,7 +3,7 @@
 // 目標配置由每天的回測算好（dual.json 的 targets：最後一個資料日收盤後的目標權重，下一個交易日調整）。
 import { cashFlow, positions, stopOf, valuate, FEE, type AiEtf } from "./aiEtf";
 
-export const DUAL_REAL = { budget: 500_000, band: 0.005, checkpointDays: 60 } as const; // checkpointDays：11/28 使用者選「繼續當實驗」，從第一筆成交起 60 個交易日檢查一次
+export const DUAL_REAL = { budget: 500_000, band: 0.005, checkpointDays: 60, minWeight: 0.02 } as const; // minWeight：12/19 使用者「縮一些掉」：放大到滿水位後目標低於淨值 2% 的不買（持有的賣出），省下的錢等比例分給其他檔 // checkpointDays：11/28 使用者選「繼續當實驗」，從第一筆成交起 60 個交易日檢查一次
 
 export interface DualOrder { code: string; name: string; side: "buy" | "sell"; shares: number; price: number; target: number; now: number; reason: string }
 
@@ -111,4 +111,21 @@ export function fullTargets(targets: Record<string, number>, nav: number, reserv
   const investable = Math.max(0, Math.min(1, (nav - Math.max(0, reserve)) / nav));
   const k = investable / sum;
   return Object.fromEntries(Object.entries(targets).map(([c, w]) => [c, w > 0 ? w * k : w]));
+}
+
+/**
+ * 砍掉小部位（12/19 使用者）：先照 fullTargets 放大到滿水位，目標低於 minWeight（占淨值）的拿掉，
+ * 剩下的再放大一次補回滿水位；一直重複到沒有低於門檻的（最多 10 次）。回傳新目標與被拿掉的代號。
+ */
+export function trimTargets(targets: Record<string, number>, nav: number, reserve = 0, minWeight: number = DUAL_REAL.minWeight): { targets: Record<string, number>; dropped: string[] } {
+  let cur = Object.fromEntries(Object.entries(targets).filter(([, w]) => w > 0));
+  const dropped: string[] = [];
+  for (let it = 0; it < 10; it++) {
+    const full = fullTargets(cur, nav, reserve);
+    const small = Object.entries(full).filter(([, w]) => w < minWeight).map(([c]) => c);
+    if (!small.length || small.length === Object.keys(full).length) return { targets: full, dropped };
+    for (const c of small) { delete cur[c]; dropped.push(c); }
+    cur = { ...cur };
+  }
+  return { targets: fullTargets(cur, nav, reserve), dropped };
 }

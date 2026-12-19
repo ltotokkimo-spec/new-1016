@@ -8,7 +8,7 @@ const name = (c: string) => `股${c}`;
 
 describe("雙引擎實單：依目標權重算出這個帳戶要下的單（11/15）", () => {
   it("本金 50 萬、差距 0.5% 才調整（和觀察組合一樣）", () => {
-    expect(DUAL_REAL).toEqual({ budget: 500_000, band: 0.005, checkpointDays: 60 });
+    expect(DUAL_REAL).toEqual({ budget: 500_000, band: 0.005, checkpointDays: 60, minWeight: 0.02 });
   });
   it("空帳戶：照權重買進，股數無條件捨去，現金夠用、權重大的先列", () => {
     const o = dualOrders(emptyEtf(500_000), { "2330": 0.1, "2412": 0.3, "2886": 0.0001 }, price, name);
@@ -164,5 +164,21 @@ describe("雙引擎實單：保留現金是緩衝（11/28，判斷日的必買�
     expect(normal.map((x) => x.shares)).toEqual([416]); // 只有 5 萬可用：50,000/1.001425/120 ≈ 416 股
     const must = dualOrders(etf, { "2412": 0.3 }, price, name, DUAL_REAL.band, undefined, true);
     expect(must.map((x) => x.shares)).toEqual([1250]); // 動用保留現金，買滿目標 15 萬
+  });
+});
+
+describe("trimTargets（12/19 小部位不買）", () => {
+  it("放大後低於 2% 的拿掉，其餘補回滿水位", async () => {
+    const { trimTargets } = await import("../src/engine/dualReal");
+    const t = { A: 0.3, B: 0.3, C: 0.3, D: 0.01, E: 0.015 };
+    const r = trimTargets(t, 100_000, 10_000);
+    expect(r.dropped.sort()).toEqual(["D", "E"]);
+    expect(Object.keys(r.targets).sort()).toEqual(["A", "B", "C"]);
+    expect(Object.values(r.targets).reduce((a, w) => a + w, 0)).toBeCloseTo(0.9, 6);
+  });
+  it("全部都很小時不砍光", async () => {
+    const { trimTargets } = await import("../src/engine/dualReal");
+    const r = trimTargets({ A: 0.001, B: 0.001 }, 100_000, 99_000);
+    expect(Object.keys(r.targets).length).toBe(2);
   });
 });

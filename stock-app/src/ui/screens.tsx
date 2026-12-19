@@ -57,7 +57,7 @@ import type { QuadPick, QuadResult } from "../engine/quad";
 import type { TurnPick } from "../engine/turning";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, lots, Markdown, Progress, RatingPill, Sheet } from "./common";
 import { limitFromChg } from "../lib/limit";
-import { ThemeTags } from "./themeTags";
+import { ThemeHeatTab, ThemeTags } from "./themeTags";
 
 // 盤前提示（11/24 使用者：早上參考美股走勢與夜盤台指期）：選股名單仍以台股收盤資料為準（美股影響開盤就反映了），
 // 這裡只提醒「今天開盤可能大跌／大漲，買進要不要等、要不要追」。平日 05:00～13:30 顯示。
@@ -520,15 +520,17 @@ export function SectorsScreen({ market, setMarket, pick, open }: { market: Marke
   const ms = useStore((s) => (market === "TW" ? s.tw : market === "ETF" ? s.etf : s.us));
   const rising = ms.sectors.filter((s) => s.rotation === "轉強");
   // 12/16：族群分頁多兩頁「盤中資金」「族群輪動」（並排切換，記住上次選的）
-  const [sub, setSub0] = useState<"strength" | "money" | "rotation">(() => { try { const v = localStorage.getItem("sectorSub"); return v === "money" || v === "rotation" ? v : "strength"; } catch { return "strength"; } });
-  const setSub = (v: "strength" | "money" | "rotation") => { setSub0(v); try { localStorage.setItem("sectorSub", v); } catch { /* 不重要 */ } };
+  const [sub, setSub0] = useState<"theme" | "strength" | "money" | "rotation">(() => { try { const v = localStorage.getItem("sectorSub"); return v === "money" || v === "rotation" || v === "theme" ? v : "strength"; } catch { return "strength"; } });
+  const setSub = (v: "theme" | "strength" | "money" | "rotation") => { setSub0(v); try { localStorage.setItem("sectorSub", v); } catch { /* 不重要 */ } };
   const subSeg = (
-    <div class="seg" role="group" aria-label="族群頁" data-testid="sector-sub" style={{ marginBottom: "10px" }}>
+    <div class="seg tight" role="group" aria-label="族群頁" data-testid="sector-sub" style={{ marginBottom: "10px", display: "grid", gridTemplateColumns: "repeat(4, 1fr)", width: "100%", boxSizing: "border-box" }}>
+      <button aria-pressed={sub === "theme"} onClick={() => setSub("theme")} data-testid="sector-sub-theme">題材熱度</button>
       <button aria-pressed={sub === "strength"} onClick={() => setSub("strength")} data-testid="sector-sub-strength">族群強弱</button>
       <button aria-pressed={sub === "money"} onClick={() => setSub("money")} data-testid="sector-sub-money">盤中資金</button>
       <button aria-pressed={sub === "rotation"} onClick={() => setSub("rotation")} data-testid="sector-sub-rotation">族群輪動</button>
     </div>
   );
+  if (sub === "theme") return <div>{subSeg}<ThemeHeatTab /></div>;
   if (sub === "money") return <div>{subSeg}<IntradayMoney open={open} /></div>;
   if (sub === "rotation") return <div>{subSeg}<SectorRotation open={open} /></div>;
   return (

@@ -59,3 +59,26 @@ export function themeGroups(d: ThemeTagsData | undefined, theme: string): { role
   const ms = Array.isArray(d?.members?.[theme]) ? d!.members![theme].filter((m) => m && typeof m.code === "string") : [];
   return ([["core", "主要"], ["related", "相關"], ["edge", "沾邊"]] as const).map(([role, label]) => ({ role, label, rows: ms.filter((m) => m.role === role) })).filter((g) => g.rows.length);
 }
+
+/** 12/19 使用者：題材清單裡的股票依熱度高到低排（主要／相關／沾邊混排，每列標角色）；熱度相同時主要在前 */
+export function themeMembersByHeat(d: ThemeTagsData | undefined, theme: string): ThemeMember[] {
+  const ms = Array.isArray(d?.members?.[theme]) ? d!.members![theme].filter((m) => m && typeof m.code === "string") : [];
+  const h = (m: ThemeMember) => (typeof m.heat === "number" && Number.isFinite(m.heat) ? m.heat : -1);
+  return [...ms].sort((a, b) => h(b) - h(a) || ROLE_RANK[b.role] - ROLE_RANK[a.role]);
+}
+
+/** 題材熱度＝主要股熱度平均（沒有主要股時用全部相關股）；沒有任何熱度回 null */
+export function themeHeat(d: ThemeTagsData | undefined, theme: string): number | null {
+  const ms = Array.isArray(d?.members?.[theme]) ? d!.members![theme] : [];
+  const ok = (m: ThemeMember) => typeof m?.heat === "number" && Number.isFinite(m.heat);
+  const core = ms.filter((m) => m?.role === "core" && ok(m));
+  const use = core.length ? core : ms.filter(ok);
+  return use.length ? use.reduce((s, m) => s + (m.heat as number), 0) / use.length : null;
+}
+
+/** 族群頁「題材熱度」：全部題材依題材熱度高到低（相同時依階段：過熱＞主升＞起步＞平淡＞退燒） */
+export function themeHeatList(d: ThemeTagsData | undefined): { theme: string; info: ThemeInfo; heat: number | null; kind: ReturnType<typeof stageKind>["kind"]; members: number }[] {
+  if (!d?.themes) return [];
+  return Object.entries(d.themes).filter(([, t]) => t && typeof t === "object").map(([theme, info]) => ({ theme, info, heat: themeHeat(d, theme), kind: stageKind(String(info.stage ?? "")).kind, rank: stageKind(String(info.stage ?? "")).rank, members: Array.isArray(d.members?.[theme]) ? d.members![theme].length : 0 }))
+    .sort((a, b) => (b.heat ?? -1) - (a.heat ?? -1) || b.rank - a.rank).map(({ rank: _r, ...x }) => x);
+}

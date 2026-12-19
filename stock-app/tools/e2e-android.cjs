@@ -840,6 +840,34 @@ function check(ok, name, detail = "") {
   await page.waitForFunction(() => !document.querySelector('[data-testid="sector-filter"]'), null, { timeout: 5000 });
   const allN = await page.$eval('.chips .chip[aria-pressed="true"]', (c) => Number(/(\d+) 檔/.exec(c.textContent)?.[1]));
   check(allN >= chipN, "取消族群篩選後恢復全部", `${allN} 檔`);
+  // 12/19 使用者：族群分頁最前面加「題材熱度」：題材依熱度高到低，點題材列出相關股（依熱度高到低），點股票開個股資訊
+  try {
+    await page.click("nav.tabs button:nth-child(2)");
+    const segBtns = await page.$$eval('[data-testid="sector-sub"] button', (bs) => bs.map((b) => b.textContent));
+    check(segBtns[0] === "題材熱度" && segBtns[1] === "族群強弱", "族群分頁最前面是「題材熱度」，再來才是族群強弱", JSON.stringify(segBtns));
+    const segFit = await page.$eval('[data-testid="sector-sub"]', (e) => e.getBoundingClientRect().right <= innerWidth && e.scrollWidth <= e.clientWidth + 1);
+    check(segFit, "族群分頁四個按鈕一排放得下（不被裁掉）", String(segFit));
+    await page.click('[data-testid="sector-sub-theme"]');
+    await page.waitForSelector('[data-testid="theme-heat-row"], [data-testid="theme-heat-empty"]', { timeout: 30000 });
+    await page.waitForSelector('[data-testid="theme-heat-row"]', { timeout: 30000 }).catch(() => {});
+    const th = await page.evaluate(() => ({ asof: document.querySelector('[data-testid="theme-heat-asof"]')?.innerText, rows: [...document.querySelectorAll('[data-testid="theme-heat-row"]')].map((r) => ({ t: r.querySelector(".name")?.innerText.replace(/\s+/g, " "), heat: +(r.querySelector(".heat b")?.textContent ?? -1), txt: r.innerText.replace(/\s+/g, " ") })) }));
+    log("題材熱度", JSON.stringify({ asof: th.asof, n: th.rows.length, top: th.rows.slice(0, 5) }));
+    check(th.rows.length >= 5 && th.rows.every((r, i) => i === 0 || th.rows[i - 1].heat >= r.heat || r.heat < 0) && /題材資料日 \d+\/\d+/.test(th.asof || "") && th.rows.every((r) => /20 日超額/.test(r.txt) && /\d+ 檔/.test(r.txt)), "題材熱度：題材依熱度高到低排，每列有階段、熱度、檔數、20 日超額，標題材資料日", JSON.stringify(th.rows.slice(0, 6)));
+    await shot("04c-題材熱度");
+    await page.click('[data-testid="theme-heat-row"]');
+    await page.waitForSelector('[data-testid="theme-sheet"]', { timeout: 15000 });
+    const mem = await page.$$eval('[data-testid="theme-member"]', (es) => es.map((e) => ({ t: e.querySelector(".name")?.innerText.replace(/\s+/g, " "), role: e.dataset.role, heat: +(e.querySelector(".heat b")?.textContent ?? -1) })));
+    log("題材相關股", JSON.stringify(mem.slice(0, 8)));
+    check(mem.length >= 1 && mem.every((m, i) => i === 0 || mem[i - 1].heat >= m.heat || m.heat < 0) && mem.every((m) => /主要|相關|沾邊/.test(m.t || "")), "點題材列出相關股，依熱度高到低排，每檔標主要／相關／沾邊", JSON.stringify(mem.slice(0, 8)));
+    await shot("04d-題材相關股");
+    await page.click('[data-testid="theme-member"]');
+    const opened = await page.waitForSelector('[data-testid="detail-market"], [data-testid="simple-detail"]', { timeout: 20000 }).then(() => page.evaluate(() => (document.querySelector('[data-testid="detail-market"]') ? "個股頁" : "簡易個股頁") + "：" + ([...document.querySelectorAll(".sheet header")].pop()?.innerText.replace(/\s+/g, " ") || ""))).catch(() => "");
+    check(!!opened && opened.includes(mem[0].t.split(" ")[0]), "題材相關股點股票打開個股資訊", opened);
+    await shot("04e-題材股個股頁");
+    for (let i = 0; i < 4 && (await page.$$(".sheet")).length; i++) { await page.evaluate(() => [...document.querySelectorAll('.sheet header button[aria-label="返回"]')].at(-1)?.click()); await sleep(600); }
+    if ((await page.$$(".sheet")).length) { for (let i = 0; i < 3; i++) { await page.keyboard.press("Escape"); await sleep(400); } }
+  } catch (e) { check(false, "題材熱度分頁", String(e).slice(0, 200)); }
+  await page.click('[data-testid="sector-sub-strength"]').catch(() => {});
   // 12/16 族群分頁新增「盤中資金」「族群輪動」（讀 intraday.json，只做顯示）
   try {
     await page.click("nav.tabs button:nth-child(2)");

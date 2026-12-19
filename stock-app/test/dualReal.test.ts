@@ -182,3 +182,15 @@ describe("trimTargets（12/19 小部位不買）", () => {
     expect(Object.keys(r.targets).length).toBe(2);
   });
 });
+
+describe("trimTargets 分組（12/19 兩組各占一半）", () => {
+  it("拿掉的錢只補給同一組，兩組仍各一半", async () => {
+    const { trimTargets } = await import("../src/engine/dualReal");
+    const t = { G1: 0.3, G2: 0.19, G3: 0.01, S1: 0.25, S2: 0.25 };
+    const groups = { G1: "growth", G2: "growth", G3: "growth", S1: "steady", S2: "steady" };
+    const r = trimTargets(t, 100_000, 0, 0.02, groups);
+    expect(r.dropped).toEqual(["G3"]);
+    expect(r.targets.G1 + r.targets.G2).toBeCloseTo(0.5, 6);
+    expect(r.targets.S1 + r.targets.S2).toBeCloseTo(0.5, 6);
+  });
+});

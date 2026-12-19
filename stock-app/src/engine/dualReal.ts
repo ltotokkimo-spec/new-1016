@@ -116,16 +116,27 @@ export function fullTargets(targets: Record<string, number>, nav: number, reserv
 /**
  * 砍掉小部位（12/19 使用者）：先照 fullTargets 放大到滿水位，目標低於 minWeight（占淨值）的拿掉，
  * 剩下的再放大一次補回滿水位；一直重複到沒有低於門檻的（最多 10 次）。回傳新目標與被拿掉的代號。
+ * groups（代號 → 組別）有給時，每組維持原本的資金比例（12/19 使用者：成長組、低波動組各占一半）：
+ * 拿掉的錢只補給同一組的其他檔；某一組全被拿掉時，那組的錢才分給其他組。
  */
-export function trimTargets(targets: Record<string, number>, nav: number, reserve = 0, minWeight: number = DUAL_REAL.minWeight): { targets: Record<string, number>; dropped: string[] } {
-  let cur = Object.fromEntries(Object.entries(targets).filter(([, w]) => w > 0));
+export function trimTargets(targets: Record<string, number>, nav: number, reserve = 0, minWeight: number = DUAL_REAL.minWeight, groups?: Record<string, string>): { targets: Record<string, number>; dropped: string[] } {
+  const orig = Object.fromEntries(Object.entries(targets).filter(([, w]) => w > 0));
+  const gOf = (c: string) => groups?.[c] ?? "all";
+  const share = new Map<string, number>();
+  for (const [c, w] of Object.entries(orig)) share.set(gOf(c), (share.get(gOf(c)) ?? 0) + w);
+  const regroup = (cur: Record<string, number>) => { // 每組補回原本的比例
+    const sum = new Map<string, number>();
+    for (const [c, w] of Object.entries(cur)) sum.set(gOf(c), (sum.get(gOf(c)) ?? 0) + w);
+    return Object.fromEntries(Object.entries(cur).map(([c, w]) => [c, (w * share.get(gOf(c))!) / sum.get(gOf(c))!]));
+  };
+  let cur = { ...orig };
   const dropped: string[] = [];
   for (let it = 0; it < 10; it++) {
-    const full = fullTargets(cur, nav, reserve);
+    const full = fullTargets(regroup(cur), nav, reserve);
     const small = Object.entries(full).filter(([, w]) => w < minWeight).map(([c]) => c);
     if (!small.length || small.length === Object.keys(full).length) return { targets: full, dropped };
     for (const c of small) { delete cur[c]; dropped.push(c); }
     cur = { ...cur };
   }
-  return { targets: fullTargets(cur, nav, reserve), dropped };
+  return { targets: fullTargets(regroup(cur), nav, reserve), dropped };
 }

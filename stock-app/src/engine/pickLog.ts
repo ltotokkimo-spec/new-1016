@@ -225,6 +225,28 @@ export function perfStats(rows: PickPerf[], h: PickH, from?: string, to?: string
 }
 
 /** 給 App 下載的結果 */
+/** 全部股票對照：n 檔、勝率（淨報酬 > 0 的比例）、平均淨報酬、平均毛報酬、期間跌破停損的比例 */
+export interface BaseStat { n: number; win: number; avg: number; ret: number; stop: number }
+
+/** 一個推薦日的全部股票對照（純函式，回測與測試共用）：每檔當成那天收盤「推薦」，用 evaluatePick 同一套算法 */
+export function baselineOf(date: string, universe: { code: string; close: number }[], pathOf: (code: string, from: string) => PathPoint[]): Partial<Record<PickH, BaseStat>> {
+  const acc: Record<number, { n: number; win: number; net: number; ret: number; stop: number }> = {};
+  const none = new Map<string, number>();
+  for (const u of universe) {
+    if (!(u.close > 0)) continue;
+    const r = evaluatePick({ id: `${date}-${u.code}`, date, code: u.code, name: "", market: "TWSE", price: u.close, stop: u.close * (1 - PICK_STOP), score: 0, reasons: [], dataDate: date, source: "買入" }, pathOf(u.code, date), none, none);
+    for (const h of PICK_HORIZONS) {
+      const x = r.h[h];
+      if (!x) continue;
+      const a = (acc[h] ??= { n: 0, win: 0, net: 0, ret: 0, stop: 0 });
+      a.n++; a.net += x.net; a.ret += x.ret; if (x.net > 0) a.win++; if (x.stopHit) a.stop++;
+    }
+  }
+  const out: Partial<Record<PickH, BaseStat>> = {};
+  for (const h of PICK_HORIZONS) { const a = acc[h]; if (a?.n) out[h] = { n: a.n, win: a.win / a.n, avg: a.net / a.n, ret: a.ret / a.n, stop: a.stop / a.n }; }
+  return out;
+}
+
 export interface PickPerfFile {
   version: 1;
   generatedAt: number;
@@ -237,6 +259,9 @@ export interface PickPerfFile {
   currency?: "TWD" | "USD";
   cost: { notional: number; feeRate: number; feeMinLot: number; feeMinOdd: number; taxStock: number; taxEtf: number; stop: number };
   rows: PickPerf[]; // 新到舊
+  /** 12/19 使用者要求（週報勝率表加「全部股票」對照）：每個推薦日，同一天所有成交金額 ≥ 5 千萬的一般股票（和評分同一群）
+   *  用同一套算法（推薦價＝當日收盤、−8% 停損以收盤判斷、扣手續費與證交稅）算 5／10／20 日的結果。只有台股與剛轉強有。 */
+  baseline?: Record<string, Partial<Record<PickH, BaseStat>>>;
 }
 
 /** 推薦列表與 CSV 的順序：新的日期在前；同一天依分數高到低（和選股頁「買入」名單同順序），同分維持原順序 */

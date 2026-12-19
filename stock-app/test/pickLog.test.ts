@@ -145,3 +145,19 @@ describe("剛轉強推薦紀錄（12/3 新增）", () => {
     expect(res.log.picks[0]).toMatchObject({ id: "20261204-2002", stop: 18.4, source: "剛轉強" });
   });
 });
+
+describe("全部股票對照 baselineOf（12/19 週報勝率表）", () => {
+  it("每檔當作收盤推薦，用同一套算法算勝率、平均與停損率", async () => {
+    const { baselineOf } = await import("../src/engine/pickLog");
+    const days = ["20260102", "20260105", "20260106", "20260107", "20260108"];
+    // A 每天 +2%（5 日 +10.4%）；B 第 1 天 −10%（跌破 −8% 停損）後持平
+    const path = (code: string) => days.map((date, i) => ({ date, f: code === "A" ? 1.02 ** (i + 1) : 0.9 }));
+    const b = baselineOf("20251231", [{ code: "A", close: 100 }, { code: "B", close: 50 }, { code: "C", close: 0 }], (c) => path(c));
+    expect(b[5]?.n).toBe(2);
+    expect(b[5]?.win).toBe(0.5);
+    expect(b[5]?.stop).toBe(0.5);
+    expect(b[5]!.ret).toBeCloseTo((1.02 ** 5 - 1 + -0.1) / 2, 6);
+    expect(b[5]!.avg).toBeLessThan(b[5]!.ret); // 淨報酬扣了成本
+    expect(b[10]).toBeUndefined(); // 還沒滿 10 天
+  });
+});

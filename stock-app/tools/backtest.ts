@@ -16,10 +16,10 @@ import { knownYm, parseRevHtml, prevYm, revTable, type RevEntry, type RevTable }
 import { adjustedSeries, indicators } from "../src/engine/turning";
 import { addDays, taipeiToday, usLatestSession, weekdaysBack } from "../src/lib/dates";
 import { buildTwInputs } from "../src/data/twLoader";
-import { isEtf } from "../src/data/tw";
-import { scoreStocks } from "../src/engine/score";
+import { isCommonStock, isEtf } from "../src/data/tw";
+import { MIN_VALUE, scoreStocks } from "../src/engine/score";
 import { adjustReturns, exEventsFromDays, exRefOn, mergeEx, parseTpexExright, parseTwt49u, type ExMap } from "../src/engine/exdiv";
-import { appendPicks, applyFinal, assertAppendOnly, assertFinalAppendOnly, BOOK_INFO, emptyFinal, emptyLog, freezeResults, type FinalLog, ETF_TOP_N, evaluatePick, PICK_NOTIONAL, PICK_STOP, FEE_RATE, FEE_MIN_LOT, FEE_MIN_ODD, sortPerfRows, TAX_STOCK, TAX_ETF, toCsv, US_FEE_RATE, US_NOTIONAL, type PathPoint, type PickBook, type PickLog, type PickPerfFile } from "../src/engine/pickLog";
+import { appendPicks, applyFinal, baselineOf, type BaseStat, type PickH, assertAppendOnly, assertFinalAppendOnly, BOOK_INFO, emptyFinal, emptyLog, freezeResults, type FinalLog, ETF_TOP_N, evaluatePick, PICK_NOTIONAL, PICK_STOP, FEE_RATE, FEE_MIN_LOT, FEE_MIN_ODD, sortPerfRows, TAX_STOCK, TAX_ETF, toCsv, US_FEE_RATE, US_NOTIONAL, type PathPoint, type PickBook, type PickLog, type PickPerfFile } from "../src/engine/pickLog";
 import { UsLoader } from "../src/data/usLoader";
 import type { KV } from "../src/lib/kv";
 
@@ -411,7 +411,7 @@ const pickLogFile = process.env.PICKLOG;
 if (pickLogFile) {
   const logDir = path.dirname(pickLogFile);
   /** 一本紀錄：讀舊檔 → 加今天的名單 → 確認只新增 → 寫回；再算每筆績效寫 perf／csv */
-  const runBook = (book: PickBook, today: { date: string; picks: Parameters<typeof appendPicks>[2] } | string, pathOf: (code: string, from: string) => PathPoint[], benchOf: (from: string) => { tai: Map<string, number>; b: Map<string, number> }, dataTo: string, source: string, cost: PickPerfFile["cost"]) => {
+  const runBook = (book: PickBook, today: { date: string; picks: Parameters<typeof appendPicks>[2] } | string, pathOf: (code: string, from: string) => PathPoint[], benchOf: (from: string) => { tai: Map<string, number>; b: Map<string, number> }, dataTo: string, source: string, cost: PickPerfFile["cost"], baseOf?: (date: string) => Partial<Record<PickH, BaseStat>>) => {
     const info = BOOK_INFO[book];
     const file = path.join(logDir, info.files.log);
     const before: PickLog = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : emptyLog(book);
@@ -433,7 +433,9 @@ if (pickLogFile) {
     assertFinalAppendOnly(finalBefore, fz.final);
     fs.writeFileSync(finalFile, JSON.stringify(fz.final, null, 1));
     if (fz.added) log(`推薦績效（${info.label}）：新定案 ${fz.added} 個持有期間結果（之後不再重算）`);
-    const perf: PickPerfFile = { version: 1, generatedAt: Date.now(), start: logNow.start, dataTo, rule: logNow.rule, source, book, bench: info.bench, currency: info.currency, cost, rows };
+    let baseline: PickPerfFile["baseline"];
+    if (baseOf) { try { baseline = {}; for (const d of [...new Set(rows.map((r) => r.date))]) baseline[d] = baseOf(d); } catch (e) { baseline = undefined; log(`推薦績效（${info.label}）全部股票對照失敗（不影響其他）：`, e); } }
+    const perf: PickPerfFile = { version: 1, generatedAt: Date.now(), start: logNow.start, dataTo, rule: logNow.rule, source, book, bench: info.bench, currency: info.currency, cost, rows, ...(baseline ? { baseline } : {}) };
     fs.writeFileSync(info.files.perf, JSON.stringify(perf));
     fs.writeFileSync(info.files.csv, toCsv(perf));
     log(`推薦績效（${info.label}）：${rows.length} 筆，已滿 5／10／20 日 ${[5, 10, 20].map((h) => rows.filter((r) => r.h[h as 5]).length).join("／")} 筆`);
@@ -470,9 +472,20 @@ if (pickLogFile) {
       for (const x of pathOf("0050", from)) { b.set(x.date, x.f - 1); const tc = taiexClose.get(x.date); if (t0 && tc) tai.set(x.date, tc / t0 - 1); }
       return { tai, b };
     };
-    try { runBook("TW", todayTw, pathOf, benchOf, d0.date, twSource, twCost); } catch (e) { log("推薦績效（台股）失敗（不影響回測）：", e); }
+    // 12/19 全部股票對照：推薦日當天成交金額 ≥ 5 千萬的一般股票（和評分同一群），同一套算法；台股與剛轉強共用快取
+    const baseCache = new Map<string, Partial<Record<PickH, BaseStat>>>();
+    const baseOf = (date: string) => {
+      let b = baseCache.get(date);
+      if (!b) {
+        const day = days[dateIdx.get(date) ?? -1];
+        const uni = day ? day.quotes.filter((q) => isCommonStock(q[0]) && q[4] >= MIN_VALUE.TW && q[2] > 0).map((q) => ({ code: q[0], close: q[2] })) : [];
+        baseCache.set(date, (b = uni.length ? baselineOf(date, uni, pathOf) : {}));
+      }
+      return b;
+    };
+    try { runBook("TW", todayTw, pathOf, benchOf, d0.date, twSource, twCost, baseOf); } catch (e) { log("推薦績效（台股）失敗（不影響回測）：", e); }
     try { runBook("ETF", todayEtf, pathOf, benchOf, d0.date, twSource, twCost); } catch (e) { log("推薦績效（ETF）失敗（不影響回測）：", e); }
-    try { runBook("TURN", todayTurn, pathOf, benchOf, d0.date, twSource, twCost); } catch (e) { log("推薦績效（剛轉強）失敗（不影響回測）：", e); }
+    try { runBook("TURN", todayTurn, pathOf, benchOf, d0.date, twSource, twCost, baseOf); } catch (e) { log("推薦績效（剛轉強）失敗（不影響回測）：", e); }
   } catch (e) { log("推薦績效（台股／ETF）失敗（不影響回測）：", e); }
 
   // 美股：Nasdaq 日 K（和 App 同一個來源與評分），只用已收盤的交易日

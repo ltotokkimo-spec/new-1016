@@ -2676,6 +2676,9 @@ function check(ok, name, detail = "") {
   // 12/18：美股模型驗證沒通過，改標事實：站上／跌破 200 日線、3 月強／弱於大盤
   const usf = await page2.$$eval('[data-testid="us-fact"]', (es) => es.slice(0, 6).map((e) => e.textContent));
   check(usf.some((t) => /^(站上|跌破)200日線$/.test(t)) && usf.some((t) => /^3月(強於|弱於)大盤 \d+\.\d%$/.test(t)), "美股清單標出 200 日線與 3 月相對大盤（事實標示）", JSON.stringify(usf));
+  // 12/19 1.0.698 截圖：事實標籤塞在名稱那行被裁成「…」→ 改成名稱下面自己一行；確認前幾列的標籤都整個看得到
+  const usfVis = await page2.$$eval('.list .item [data-testid="us-fact"]', (es) => es.slice(0, 6).map((e) => { const r = e.getBoundingClientRect(); const it = e.closest(".item").getBoundingClientRect(); return { t: e.textContent, ok: r.width > 10 && r.left >= it.left - 1 && r.right <= it.right + 1 && r.right <= innerWidth }; }));
+  check(usfVis.length >= 2 && usfVis.every((v) => v.ok), "美股清單的事實標籤整個看得到（不被名稱那行裁掉）", JSON.stringify(usfVis));
   // 美股分頁也有推薦績效（買入名單；雲端第一次記錄前顯示還沒有資料）
   const usPerf = await page2.waitForFunction(() => !/下載中/.test(document.querySelector('[data-testid="picks-perf-card"]')?.innerText || "下載中"), null, { timeout: 30000 }).then(() => page2.$eval('[data-testid="picks-perf-card"]', (e) => e.innerText.replace(/\s+/g, " "))).catch(() => "");
   log("美股推薦績效", usPerf);

@@ -1773,7 +1773,7 @@ export function AiEtfScreen({ open }: { open?: (s: Scored, list?: Scored[]) => v
         <button aria-pressed={mode === "turnv2"} onClick={() => pick("turnv2")} data-testid="mode-turnv2">剛轉強 v2</button>
         <button aria-pressed={mode === "turnrev"} onClick={() => pick("turnrev")} data-testid="mode-turnrev">剛轉強 營收版</button>
         <button aria-pressed={mode === "dual"} onClick={() => pick("dual")} data-testid="mode-dual">雙引擎</button>
-        <button aria-pressed={mode === "dualplus"} onClick={() => pick("dualplus")} data-testid="mode-dualplus">雙引擎＋</button>
+        <button aria-pressed={mode === "dualplus"} onClick={() => pick("dualplus")} data-testid="mode-dualplus">雙引擎＋（停用）</button>
         <button aria-pressed={mode === "mom"} onClick={() => pick("mom")} data-testid="mode-mom">強勢股</button>
         <button aria-pressed={mode === "fii"} onClick={() => pick("fii")} data-testid="mode-fii">外資買超</button>
         <button aria-pressed={mode === "big"} onClick={() => pick("big")} data-testid="mode-big">大型股</button>
@@ -2017,7 +2017,7 @@ function CompareView() {
     { key: "turnv2", label: "剛轉強 v2（40 日線濾網＋移動停損 12%＋每天最多 4 檔，11/30 新增）", short: "剛轉強 v2", v: turnV2G?.data, bt: "T4_turnV2" },
     { key: "turnrev", label: "剛轉強 營收版 TURN+（剛轉強 v2＋近 3 月營收年增 > 0＋每天最多 2 檔，12/6 新增）", short: "剛轉強 營收版", v: turnRevG?.data },
     { key: "dual", label: "雙引擎（成長組五成＋低波動組五成，11/13 起算）", short: "雙引擎", v: dualG?.data, bt: "D1_dual" },
-    { key: "dualplus", label: "雙引擎＋（外資條件＋Claude 新聞否決＋候選限定選股頁買入，12/4 起成長組營收年增 ≥ 20%，11/17 起算）", short: "雙引擎＋", v: dualPlusG?.data, bt: "D4_dualPlus" },
+    { key: "dualplus", label: "雙引擎＋（12/19 使用者停用，只留停用前的歷史；外資條件＋Claude 新聞否決＋候選限定選股頁買入，11/17 起算）", short: "雙引擎＋", v: dualPlusG?.data, bt: "D4_dualPlus" },
     { key: "mom", label: "強勢股（20 日漲 20%＋創新高＋量增，移動停損 8%，大盤濾網）", short: "強勢股", v: momG?.data, bt: "M7_momRegime40" },
     { key: "fii", label: "外資買超組（近 20 日外資買超最多前 10 檔，每 5 日換）", short: "外資買超", v: fiiG?.data, bt: "F1_fii20" },
     { key: "big", label: "大型股組（成交金額前 50 大等權，每 5 日換，0050 跌破 60 日線放現金）", short: "大型股", v: bigG?.data, bt: "B1_big50" },
@@ -2377,6 +2377,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
           <span class="muted" style={{ fontSize: "12px" }}>虛擬資金 {fmtMoney(v.budget)}・{pretty(v.start)} 開始</span>
         </div>
         <UpdateStamp asOf={v.asOf || undefined} updatedAt={v.updatedAt} fetchedAt={vt?.fetchedAt} />
+        {isPlus && <div class="notice" style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="dualplus-stopped">使用者 12/19 停用：「雙引擎＋」不再每天記帳、不再產生委託，下面是停用前（最後資料日 {v.asOf ? prettyW(v.asOf) : "—"}）的歷史紀錄，只供回顧。原版「雙引擎」觀察組合與「雙引擎實單」照常更新。</div>}
         <div class="grid2">
           <div class="metric"><div class="k">淨值（現金＋股票）</div><div class="v num">{fmtMoney(val.nav)}</div><div class={`d num ${cls(val.ret)}`}>報酬 {fmtPct(val.ret, 2)}<TotalPnl now={val.nav} budget={v.budget} /></div></div>
           <div class="metric"><div class="k">同樣的錢買 0050</div><div class="v num">{fmtMoney(val.bench)}</div><div class={`d num ${cls(val.benchRet)}`}>報酬 {fmtPct(val.benchRet, 2)}<TotalPnl now={val.bench} budget={v.budget} /></div></div>
@@ -2454,13 +2455,13 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
 
       {v.nav.length >= 2 && <><div class="section-title"><span>報酬走勢</span><span>{v.nav.length} 天</span></div><NavChart points={v.nav} budget={v.budget} mine={isTurnV2 ? "剛轉強 v2 組合" : isTurnPlus ? "剛轉強＋組合" : isKeep ? "實單＋續抱組合" : isFii ? "外資買超組合" : isBig ? "大型股組合" : isMom ? "強勢股組合" : isCons ? "共識股組合" : isPlus ? "雙引擎＋組合" : isDual ? "雙引擎組合" : isTurn ? "剛轉強組合" : isRule ? "實單規則組合" : isAi ? "AI 供應鏈組合" : isLead ? "權值強化組合" : isRegime ? "攻守輪動組合" : isWide ? "全個股組合" : isWatch ? "N5 觀察組合" : "Claude 虛擬組合"} /></>}
 
-      {isWatch && v.asOf && v.pending.length === 0 && (
+      {isWatch && !isPlus && v.asOf && v.pending.length === 0 && (
         <div class="card" style={{ marginTop: "12px" }} data-testid="virtual-pending">
           <b>📅 {nextDay ? `${prettyW(nextDay)} ` : "下一個交易日"}沒有要調整的股票</b>
           <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>{v.plan && v.plan.lastDecision === v.asOf ? `${prettyW(v.asOf)} 收盤後已判斷，目標和現有持股差距小於淨值 ${(v.plan.band * 100).toFixed(1)}%，所以不動。` : `${prettyW(v.asOf)} 不是這組的判斷日（每 ${v.plan?.every ?? "?"} 個交易日判斷一次），持股照上一次的目標，不調整。`}</div>
         </div>
       )}
-      {v.pending.length > 0 && (
+      {v.pending.length > 0 && !isPlus && (
         <div class="card stack" style={{ marginTop: "12px" }} data-testid="virtual-pending">
           <b>📅 {nextDay ? `${prettyW(nextDay)} ` : "下一個交易日"}{isWatch ? "要調整的股票" : "預計操作"}</b>
           {isWatch && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="pending-note">{prettyW(v.asOf)} 收盤後判斷、{nextDay ? `${prettyW(nextDay)} ` : "下一個交易日"}收盤價成交（遇國定假日順延）；股數依 {prettyW(v.asOf)} 收盤價估算，實際以成交日收盤價為準。</div>}

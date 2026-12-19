@@ -19,7 +19,7 @@ import { buildTwInputs } from "../src/data/twLoader";
 import { isCommonStock, isEtf } from "../src/data/tw";
 import { MIN_VALUE, scoreStocks } from "../src/engine/score";
 import { adjustReturns, exEventsFromDays, exRefOn, mergeEx, parseTpexExright, parseTwt49u, type ExMap } from "../src/engine/exdiv";
-import { appendPicks, applyFinal, baselineOf, type BaseStat, type PickH, assertAppendOnly, assertFinalAppendOnly, BOOK_INFO, emptyFinal, emptyLog, freezeResults, type FinalLog, ETF_TOP_N, evaluatePick, PICK_NOTIONAL, PICK_STOP, FEE_RATE, FEE_MIN_LOT, FEE_MIN_ODD, sortPerfRows, TAX_STOCK, TAX_ETF, toCsv, US_FEE_RATE, US_NOTIONAL, type PathPoint, type PickBook, type PickLog, type PickPerfFile } from "../src/engine/pickLog";
+import { appendPicks, applyFinal, baselineOf, type BaseStat, type PickH, assertAppendOnly, assertFinalAppendOnly, BOOK_INFO, emptyFinal, emptyLog, freezeResults, freshTagSource, pickTagsOf, type TagSources, type FinalLog, ETF_TOP_N, evaluatePick, PICK_NOTIONAL, PICK_STOP, FEE_RATE, FEE_MIN_LOT, FEE_MIN_ODD, sortPerfRows, TAX_STOCK, TAX_ETF, toCsv, US_FEE_RATE, US_NOTIONAL, type PathPoint, type PickBook, type PickLog, type PickPerfFile } from "../src/engine/pickLog";
 import { UsLoader } from "../src/data/usLoader";
 import type { KV } from "../src/lib/kv";
 
@@ -293,16 +293,9 @@ try {
   log(`剛轉強觀察組合：${w.start} 起，資料日 ${w.asOf || "（尚未開始）"}，成交 ${w.trades.length} 筆，淨值 ${w.nav.at(-1)?.nav ?? WATCH.budget}（0050 對照 ${w.nav.at(-1)?.bench ?? WATCH.budget}）`);
   log("剛轉強最後說明：", w.notes.at(-1)?.text);
 } catch (e) { log("剛轉強觀察組合失敗（不影響回測）：", e); }
-// 雙引擎＋（使用者 11/15：雙引擎加法人與新聞）：低波動組也要外資近 60 日沒有賣超；Claude 每天查新聞寫的否決清單在 virtual/dual-veto.json
-try {
-  let vetoes: any[] = [];
-  try { const j = JSON.parse(fs.readFileSync("virtual/dual-veto.json", "utf8")); vetoes = Array.isArray(j?.vetoes) ? j.vetoes.filter((x: any) => /^\d{4,6}[A-Z]?$/.test(String(x?.code ?? "")) && /^\d{8}$/.test(String(x?.from ?? "")) && x?.reason) : []; }
-  catch (e) { log("雙引擎＋否決清單讀取失敗（當作沒有否決）：", e); }
-  const w = runWatch(days, companies, { mode: "dualplus", rev, vetoes });
-  fs.writeFileSync(dualPlusFile, JSON.stringify(w));
-  log(`雙引擎＋觀察組合：${w.start} 起，資料日 ${w.asOf || "（尚未開始）"}，成交 ${w.trades.length} 筆，淨值 ${w.nav.at(-1)?.nav ?? WATCH.budget}，否決清單 ${vetoes.length} 筆（有效 ${w.vetoes?.length ?? 0}），明天委託 ${w.pending.length} 筆`);
-  log("雙引擎＋最後說明：", w.notes.at(-1)?.text);
-} catch (e) { log("雙引擎＋觀察組合失敗（不影響回測）：", e); }
+// 雙引擎＋（使用者 11/15 起）：12/19 使用者停用，不再每天記帳；不寫 dualplus.json，雲端上的檔案停在停用前的最後一天（App 當歷史紀錄顯示）。
+// 原版「雙引擎」與「雙引擎實單」不受影響。要恢復就把這段改回 runWatch(days, companies, { mode: "dualplus", rev, vetoes })（git 歷史 ae86170 之前）。
+log("雙引擎＋觀察組合：12/19 使用者停用，不再更新（dualplus.json 保留停用前的歷史）");
 // 剛轉強＋Claude 否決（使用者 11/30）：剛轉強同一套規則，Claude 每天 16:40 查明天要買的新股票，有明確重大利空就寫進 virtual/turn-veto.json，被否決的不買新的
 try {
   let vetoes: any[] = [], checks: any[] = [];
@@ -455,11 +448,29 @@ if (pickLogFile) {
       // 和 App 一樣：個股和 ETF 分開評分
       const all = adjustReturns(buildTwInputs({ latest: d0.quotes, week: days[5].quotes, month: days[m1!].quotes, quarter: days[m3!].quotes, flows: days.slice(0, 10).map((d) => d.flows), companies, tpexCodes: d0.tpexCodes }), exAll, { w1: days[5].date, m1: days[m1!].date, m3: days[m3!].date }, d0.date); // 和 App 一樣用還原除權息後的漲跌幅
       const rec = (x: { code: string; name: string; close: number; score: number; reasons: string[] }) => ({ code: x.code, name: x.name, market: d0.tpexCodes.has(x.code) ? "TPEX" as const : "TWSE" as const, price: x.close, score: x.score, reasons: x.reasons.slice(0, 2), dataDate: d0.date });
-      todayTw = { date: d0.date, picks: scoreStocks(all.filter((x) => !isEtf(x.code))).scored.filter((x) => x.rating === "買入").map(rec) };
+      // 12/19 使用者同意：買入與剛轉強的每筆新推薦記下當時的標籤（模型票數、處置／注意、外資賣投信買、0050 在 40 日線上下、近 1 週漲幅），只記錄、不改評等
+      const tagSrc: TagSources = {};
+      try {
+        const get = async (u: string) => { try { return await fetcher(u); } catch (e) { log(`推薦標籤資料下載失敗（這欄留空）：${u}`, e); return undefined; } };
+        const base = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/";
+        const [mv, dw, ft] = await Promise.all([get(`${base}model-views.json`), get(`${base}disposal-watch.json`), get(`${base}flow-tags.json`)]);
+        const m = freshTagSource(mv, d0.date), dd = freshTagSource(dw, d0.date), f = freshTagSource(ft, d0.date);
+        if (m && m.views && typeof m.views === "object") tagSrc.model = m;
+        if (dd && dd.stocks && typeof dd.stocks === "object") tagSrc.disposal = dd;
+        if (f && f.stocks && typeof f.stocks === "object") tagSrc.flow = f;
+        // 0050 還原除權息後的收盤和 40 日均線（最近 40 個交易日）
+        const adj: number[] = []; let lv = 1;
+        for (const d of [...days].reverse()) { const q = d.quotes.find((r) => r[0] === "0050"); if (!q || !(q[2] > 0)) continue; const prev = exRefOn(exAll, "0050", d.date) ?? q[2] - q[3]; if (adj.length && prev > 0) lv *= q[2] / prev; adj.push(lv); }
+        if (adj.length >= 40 && days[0].quotes.some((r) => r[0] === "0050")) { const ma = adj.slice(-40).reduce((a, b) => a + b, 0) / 40; tagSrc.above40 = adj[adj.length - 1] > ma; }
+        log(`推薦標籤資料：模型票數 ${tagSrc.model?.asOf ?? "無（缺或過期）"}、處置注意 ${tagSrc.disposal?.asOf ?? "無"}、外資賣投信買 ${tagSrc.flow?.asOf ?? "無"}、0050 ${tagSrc.above40 === undefined ? "資料不足" : tagSrc.above40 ? "在 40 日線上" : "在 40 日線下"}`);
+      } catch (e) { log("推薦標籤失敗（這次不記標籤，不影響推薦紀錄）：", e); }
+      const r1w = new Map(all.map((x) => [x.code, x.ret1w]));
+      const tagOf = (code: string) => pickTagsOf(code, r1w.get(code), tagSrc);
+      todayTw = { date: d0.date, picks: scoreStocks(all.filter((x) => !isEtf(x.code))).scored.filter((x) => x.rating === "買入").map((x) => ({ ...rec(x), tags: tagOf(x.code) })) };
       todayEtf = { date: d0.date, picks: scoreStocks(all.filter((x) => isEtf(x.code))).scored.slice(0, ETF_TOP_N).map(rec) };
       // 剛轉強名單（12/3 使用者要求追蹤）：和 App「剛轉強」分頁同一份（turningAt），推薦價＝當日收盤
       if (r.turning && r.turning.asOf === d0.date) {
-        todayTurn = { date: d0.date, picks: r.turning.picks.filter((x) => !isEtf(x.code)).map((x) => ({ code: x.code, name: x.name, market: d0.tpexCodes.has(x.code) ? "TPEX" as const : "TWSE" as const, price: x.close, score: 0, reasons: [`離 20 日線 ${(x.gap20 * 100).toFixed(1)}%、RSI ${x.rsi.toFixed(0)}、MACD 翻正 ${x.turnedAgo === 0 ? "今天" : `${x.turnedAgo} 天`}`, `外資＋投信近 5 日 ${x.flow5 >= 0 ? "買超" : "賣超"} ${Math.round(Math.abs(x.flow5) / 1000).toLocaleString()} 張`], dataDate: d0.date })) };
+        todayTurn = { date: d0.date, picks: r.turning.picks.filter((x) => !isEtf(x.code)).map((x) => ({ code: x.code, name: x.name, market: d0.tpexCodes.has(x.code) ? "TPEX" as const : "TWSE" as const, price: x.close, score: 0, reasons: [`離 20 日線 ${(x.gap20 * 100).toFixed(1)}%、RSI ${x.rsi.toFixed(0)}、MACD 翻正 ${x.turnedAgo === 0 ? "今天" : `${x.turnedAgo} 天`}`, `外資＋投信近 5 日 ${x.flow5 >= 0 ? "買超" : "賣超"} ${Math.round(Math.abs(x.flow5) / 1000).toLocaleString()} 張`], dataDate: d0.date, tags: tagOf(x.code) })) };
       } else todayTurn = `${d0.date} 剛轉強名單還沒算出來，今天先不記錄`;
     }
     // 每檔每天的漲跌倍數（對除權息後的參考價）、0050 同理；加權指數用收盤

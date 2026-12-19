@@ -46,6 +46,55 @@ export interface PickRec {
   reasons: string[];
   dataDate: string; // 評分用的資料日（行情與三大法人）
   source: "買入" | "分數前10" | "剛轉強";
+  /** 12/19 使用者同意（研究對話提議）：推薦當時的標籤，之後週報 7-2 依標籤分組看勝率；只記錄、不影響評等。12/19 之後下一個交易日起的新推薦才有 */
+  tags?: PickTags;
+}
+
+/** 推薦當時的標籤（缺資料的欄位留空，不猜） */
+export interface PickTags {
+  votes?: number; // 模型看多票數（高波動已扣 1 票後，和 App 顯示一樣）；模型池沒有收錄的不填
+  votesOrig?: number; // 扣票前的原始票數
+  of?: number; // 模型總數
+  disposal?: "處置中" | "即將處置" | "注意" | "無"; // 處置／注意股狀態
+  flowSellBuy?: boolean; // 外資賣、投信買（flow-tags 有標）
+  above40?: boolean; // 0050 收盤在 40 日均線之上
+  ret1w?: number; // 推薦當時近 1 週漲幅（已還原除權息，小數）
+  asOf?: { model?: string; disposal?: string; flow?: string }; // 各標籤資料的日期
+}
+
+/** 外部標籤資料（研究對話每天產生的 json），只取需要的欄位 */
+export interface TagSources {
+  model?: { asOf: string; views: Record<string, { votes?: number; of?: number; vol_pct?: number }> };
+  disposal?: { asOf: string; stocks: Record<string, { status?: string }> };
+  flow?: { asOf: string; stocks: Record<string, { tag?: string }> };
+  above40?: boolean;
+}
+
+/** 一檔推薦當時的標籤：票數扣法和 App（voteView）一樣，vol_pct ≥ 0.9 且有票才扣 1 票 */
+export function pickTagsOf(code: string, ret1w: number | undefined, src: TagSources): PickTags {
+  const t: PickTags = {};
+  const v = src.model?.views[code];
+  if (v && typeof v.votes === "number") {
+    const ded = v.votes >= 1 && typeof v.vol_pct === "number" && v.vol_pct >= 0.9;
+    t.votes = ded ? Math.max(0, v.votes - 1) : v.votes;
+    t.votesOrig = v.votes;
+    if (typeof v.of === "number") t.of = v.of;
+  }
+  if (src.disposal) { const st = src.disposal.stocks[code]?.status; t.disposal = st === "處置中" || st === "即將處置" || st === "注意" ? st : "無"; }
+  if (src.flow) t.flowSellBuy = src.flow.stocks[code]?.tag === "外資賣投信買";
+  if (typeof src.above40 === "boolean") t.above40 = src.above40;
+  if (typeof ret1w === "number" && Number.isFinite(ret1w)) t.ret1w = Math.round(ret1w * 10000) / 10000;
+  const asOf = { ...(src.model ? { model: src.model.asOf } : {}), ...(src.disposal ? { disposal: src.disposal.asOf } : {}), ...(src.flow ? { flow: src.flow.asOf } : {}) };
+  if (Object.keys(asOf).length) t.asOf = asOf;
+  return t;
+}
+
+/** 標籤資料要是推薦日當天或之前 5 天內的（太舊就不用，免得標錯） */
+export function freshTagSource<T extends { asOf?: unknown }>(j: T | undefined, date: string): (T & { asOf: string }) | undefined {
+  const a = j?.asOf;
+  if (typeof a !== "string" || !/^\d{8}$/.test(a) || a > date) return undefined;
+  const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
+  return (ms(date) - ms(a)) / 86_400_000 <= 5 ? (j as T & { asOf: string }) : undefined;
 }
 
 export interface PickLog {
@@ -277,6 +326,7 @@ export function toCsv(f: PickPerfFile): string {
   const [bA, bB] = (f.bench ?? ["加權", "0050"]).map((x) => q(x.replace(/指數$/, "")));
   const head = ["推薦日", "代號", "名稱", "市場", "推薦價", "停損價", "分數", "推薦理由", "資料日", "首次推薦", "已過交易日", "最新資料日", "至今報酬%", "至今淨報酬%"];
   for (const h of PICK_HORIZONS) head.push(`${h}日報酬%`, `${h}日淨報酬%`, `${h}日${bA}%`, `${h}日${bB}%`, `${h}日超額(${bA})%`, `${h}日超額(${bB})%`, `${h}日觸及停損`, `${h}日停損出場淨報酬%`);
+  head.push("模型票數(扣高波動後)", "處置注意", "外資賣投信買", "0050在40日線上", "推薦時近1週漲幅%");
   const lines = [head.join(",")];
   const first = firstPickIds(f.rows);
   for (const r of sortPerfRows(f.rows)) {
@@ -285,6 +335,8 @@ export function toCsv(f: PickPerfFile): string {
       const x = r.h[h];
       cells.push(pct(x?.ret), pct(x?.net), pct(x?.taiex), pct(x?.b0050), pct(x?.exTaiex), pct(x?.ex0050), x ? (x.stopHit ? "是" : "否") : "", pct(x?.stopNet));
     }
+    const t = r.tags, yn = (b?: boolean) => (b === undefined ? "" : b ? "是" : "否");
+    cells.push(t?.votes === undefined ? "" : String(t.votes), t?.disposal ?? "", yn(t?.flowSellBuy), yn(t?.above40), pct(t?.ret1w));
     lines.push(cells.join(","));
   }
   return "﻿" + lines.join("\n") + "\n";

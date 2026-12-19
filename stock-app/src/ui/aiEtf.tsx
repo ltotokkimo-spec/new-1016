@@ -1971,7 +1971,7 @@ function CompareChart({ series, waiting = [] }: { series: { label: string; pts: 
 }
 
 /** 虛擬 ETF 的更新時間：資料日、雲端什麼時候算好、手機什麼時候下載的、下次大約幾點更新 */
-function UpdateStamp({ asOf, updatedAt, fetchedAt, lagging }: { asOf?: string; updatedAt?: number; fetchedAt?: number; lagging?: string[] }) {
+function UpdateStamp({ asOf, updatedAt, fetchedAt, lagging, stopped }: { asOf?: string; updatedAt?: number; fetchedAt?: number; lagging?: string[]; stopped?: string }) {
   const today = taipeiToday();
   const stamp = (t: number) => `${taipeiToday(t) === today ? "今天" : prettyW(taipeiToday(t))} ${taipeiClock(t)}`;
   const weekday = (ymd: string) => { const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6))).getUTCDay(); return d > 0 && d < 6; };
@@ -1985,7 +1985,7 @@ function UpdateStamp({ asOf, updatedAt, fetchedAt, lagging }: { asOf?: string; u
       {updatedAt ? <>・更新於 <b class="num">{stamp(updatedAt)}</b></> : null}
       {fetchedAt ? <span class="muted">（手機下載 {stamp(fetchedAt)}）</span> : null}
       <br />
-      {late ? <span class="warn">今天的收盤更新比平常晚（通常 17:00～17:30），可以稍後按 ↻ 或「重新下載」</span>
+      {stopped ? <span data-testid="update-stopped">{stopped}</span> : late ? <span class="warn">今天的收盤更新比平常晚（通常 17:00～17:30），可以稍後按 ↻ 或「重新下載」</span>
         : <>下次更新：約 <b>{next} 17:00～17:30</b>（遇國定假日順延）</>}
       {lagging?.length ? <><br /><span class="muted">還沒更新到最新資料日：{lagging.join("、")}</span></> : null}
     </div>
@@ -2376,7 +2376,7 @@ function VirtualView({ kind = "virtual" }: { kind?: "virtual" | "watch" | "wide"
           <b>{isTurnRev ? "剛轉強 營收版（TURN+）觀察組合（剛轉強 v2＋營收年增 > 0＋每天最多 2 檔）" : isTurnV2 ? "剛轉強 v2 觀察組合（40 日線濾網＋移動停損）" : isTurnPlus ? "剛轉強＋觀察組合（剛轉強＋Claude 新聞否決）" : isKeep ? "實單規則＋續抱觀察組合（賺錢且在 60 日線上就續抱）" : isFii ? "外資買超觀察組合（外資近 20 日買超前 10 檔）" : isBig ? "大型股觀察組合（成交金額前 50 大＋60 日線濾網）" : isMom ? "強勢股觀察組合（個股＋ETF，移動停損）" : isCons ? "共識股觀察組合（綜合各規則組，不放 0050）" : isPlus ? "雙引擎＋觀察組合（雙引擎＋外資條件＋Claude 新聞否決）" : isDual ? "雙引擎觀察組合（成長組＋低波動組各半，不放 0050）" : isTurn ? "剛轉強觀察組合（規則自動，不放 0050）" : isRule ? "實單規則觀察組合（我的實單的選股規則）" : isAi ? "AI 供應鏈觀察組合（Claude 設計，不放 0050）" : isLead ? "權值強化觀察組合（Claude 設計，不放 0050）" : isRegime ? "攻守輪動觀察組合（Claude 自訂規則）" : isWide ? "全個股觀察組合（不放 0050、不限檔數）" : isWatch ? "N5 觀察組合（0050 五成＋方案 A 五成）" : "Claude 虛擬自組 ETF"}</b>
           <span class="muted" style={{ fontSize: "12px" }}>虛擬資金 {fmtMoney(v.budget)}・{pretty(v.start)} 開始</span>
         </div>
-        <UpdateStamp asOf={v.asOf || undefined} updatedAt={v.updatedAt} fetchedAt={vt?.fetchedAt} />
+        <UpdateStamp asOf={v.asOf || undefined} updatedAt={v.updatedAt} fetchedAt={vt?.fetchedAt} stopped={isPlus ? "已停用（使用者 12/19），之後不再更新" : undefined} />
         {isPlus && <div class="notice" style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="dualplus-stopped">使用者 12/19 停用：「雙引擎＋」不再每天記帳、不再產生委託，下面是停用前（最後資料日 {v.asOf ? prettyW(v.asOf) : "—"}）的歷史紀錄，只供回顧。原版「雙引擎」觀察組合與「雙引擎實單」照常更新。</div>}
         <div class="grid2">
           <div class="metric"><div class="k">淨值（現金＋股票）</div><div class="v num">{fmtMoney(val.nav)}</div><div class={`d num ${cls(val.ret)}`}>報酬 {fmtPct(val.ret, 2)}<TotalPnl now={val.nav} budget={v.budget} /></div></div>

@@ -1452,6 +1452,7 @@ function check(ok, name, detail = "") {
   check(/雙引擎＋觀察組合（/.test(plusTxt) && /虛擬資金 50\.0 萬/.test(plusTxt) && /新聞否決/.test(plusTxt) && /目前的新聞否決（\d+ 檔）/.test(plusTxt), "雙引擎＋觀察組合顯示（虛擬 50 萬、外資條件與新聞否決說明、目前否決清單）", plusTxt.slice(0, 200));
   // 12/19 使用者停用雙引擎＋：要看到停用說明，而且不再顯示委託
   check(/使用者 12\/19 停用/.test(plusTxt) && /雙引擎＋（停用）/.test(plusTxt), "雙引擎＋顯示 12/19 停用說明、模式按鈕標「停用」", plusTxt.slice(0, 300));
+  check(/已停用（使用者 12\/19），之後不再更新/.test(plusTxt) && !/雙引擎＋觀察組合（[^]*?下次更新：約/.test(plusTxt.split("使用者 12/19 停用")[0]), "雙引擎＋更新時間改標「已停用、之後不再更新」，不顯示下次更新", plusTxt.slice(0, 400));
   check(!(await page.$('[data-testid="virtual-view"] [data-testid="virtual-pending"]')), "雙引擎＋停用後不顯示委託");
   await shot("05d5b-雙引擎＋");
   // 分類標籤（11/15）：委託清單每一檔標成長型／低波動型（雲端資料有 groups 才有；還沒更新的舊資料沒有標籤）

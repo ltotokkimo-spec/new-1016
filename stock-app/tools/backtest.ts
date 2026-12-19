@@ -19,7 +19,7 @@ import { buildTwInputs } from "../src/data/twLoader";
 import { isCommonStock, isEtf } from "../src/data/tw";
 import { MIN_VALUE, scoreStocks } from "../src/engine/score";
 import { adjustReturns, exEventsFromDays, exRefOn, mergeEx, parseTpexExright, parseTwt49u, type ExMap } from "../src/engine/exdiv";
-import { appendPicks, applyFinal, baselineOf, type BaseStat, type PickH, assertAppendOnly, assertFinalAppendOnly, BOOK_INFO, emptyFinal, emptyLog, freezeResults, freshTagSource, pickTagsOf, type TagSources, type FinalLog, ETF_TOP_N, evaluatePick, PICK_NOTIONAL, PICK_STOP, FEE_RATE, FEE_MIN_LOT, FEE_MIN_ODD, sortPerfRows, TAX_STOCK, TAX_ETF, toCsv, US_FEE_RATE, US_NOTIONAL, type PathPoint, type PickBook, type PickLog, type PickPerfFile } from "../src/engine/pickLog";
+import { appendPicks, applyFinal, baselineOf, type BaseStat, type PickH, assertAppendOnly, assertFinalAppendOnly, BOOK_INFO, emptyFinal, emptyLog, freezeResults, freshTagSource, compare10, type PickPerf, pickTagsOf, type TagSources, type FinalLog, ETF_TOP_N, evaluatePick, PICK_NOTIONAL, PICK_STOP, FEE_RATE, FEE_MIN_LOT, FEE_MIN_ODD, sortPerfRows, TAX_STOCK, TAX_ETF, toCsv, US_FEE_RATE, US_NOTIONAL, type PathPoint, type PickBook, type PickLog, type PickPerfFile } from "../src/engine/pickLog";
 import { UsLoader } from "../src/data/usLoader";
 import type { KV } from "../src/lib/kv";
 
@@ -404,7 +404,7 @@ const pickLogFile = process.env.PICKLOG;
 if (pickLogFile) {
   const logDir = path.dirname(pickLogFile);
   /** 一本紀錄：讀舊檔 → 加今天的名單 → 確認只新增 → 寫回；再算每筆績效寫 perf／csv */
-  const runBook = (book: PickBook, today: { date: string; picks: Parameters<typeof appendPicks>[2] } | string, pathOf: (code: string, from: string) => PathPoint[], benchOf: (from: string) => { tai: Map<string, number>; b: Map<string, number> }, dataTo: string, source: string, cost: PickPerfFile["cost"], baseOf?: (date: string) => Partial<Record<PickH, BaseStat>>) => {
+  const runBook = (book: PickBook, today: { date: string; picks: Parameters<typeof appendPicks>[2] } | string, pathOf: (code: string, from: string) => PathPoint[], benchOf: (from: string) => { tai: Map<string, number>; b: Map<string, number> }, dataTo: string, source: string, cost: PickPerfFile["cost"], baseOf?: (date: string) => Partial<Record<PickH, BaseStat>>, extra?: (rows: PickPerf[], baseline: PickPerfFile["baseline"]) => Partial<PickPerfFile>) => {
     const info = BOOK_INFO[book];
     const file = path.join(logDir, info.files.log);
     const before: PickLog = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : emptyLog(book);
@@ -428,7 +428,9 @@ if (pickLogFile) {
     if (fz.added) log(`推薦績效（${info.label}）：新定案 ${fz.added} 個持有期間結果（之後不再重算）`);
     let baseline: PickPerfFile["baseline"];
     if (baseOf) { try { baseline = {}; for (const d of [...new Set(rows.map((r) => r.date))]) baseline[d] = baseOf(d); } catch (e) { baseline = undefined; log(`推薦績效（${info.label}）全部股票對照失敗（不影響其他）：`, e); } }
-    const perf: PickPerfFile = { version: 1, generatedAt: Date.now(), start: logNow.start, dataTo, rule: logNow.rule, source, book, bench: info.bench, currency: info.currency, cost, rows, ...(baseline ? { baseline } : {}) };
+    let more: Partial<PickPerfFile> = {};
+    if (extra) { try { more = extra(rows, baseline); } catch (e) { log(`推薦績效（${info.label}）附加比較失敗（不影響其他）：`, e); } }
+    const perf: PickPerfFile = { version: 1, generatedAt: Date.now(), start: logNow.start, dataTo, rule: logNow.rule, source, book, bench: info.bench, currency: info.currency, cost, rows, ...(baseline ? { baseline } : {}), ...more };
     fs.writeFileSync(info.files.perf, JSON.stringify(perf));
     fs.writeFileSync(info.files.csv, toCsv(perf));
     log(`推薦績效（${info.label}）：${rows.length} 筆，已滿 5／10／20 日 ${[5, 10, 20].map((h) => rows.filter((r) => r.h[h as 5]).length).join("／")} 筆`);
@@ -494,7 +496,22 @@ if (pickLogFile) {
       }
       return b;
     };
-    try { runBook("TW", todayTw, pathOf, benchOf, d0.date, twSource, twCost, baseOf); } catch (e) { log("推薦績效（台股）失敗（不影響回測）：", e); }
+    // 12/19 試驗 59：買入（10% 版）／被排除組比較；前週漲幅＝推薦日收盤 ÷ 5 個交易日前收盤 − 1（還原價，用同一份逐日倍數連乘）
+    const ascIdx = new Map(asc.map((d, i) => [d.date, i]));
+    const r1wOf = (r: PickPerf): number | undefined => {
+      const i = ascIdx.get(r.date), m = factor.get(r.code);
+      if (i === undefined || i < 5 || !m) return undefined;
+      let f = 1;
+      for (let k = i - 4; k <= i; k++) { const x = m.get(asc[k].date); if (x === undefined) return undefined; f *= x; }
+      return f - 1;
+    };
+    const cmp10Of = (rows: PickPerf[], baseline: PickPerfFile["baseline"]) => {
+      const c = compare10(rows, r1wOf, baseline);
+      const fmt = (p: typeof c.forward) => (["cur", "v10", "ex"] as const).map((g) => `${g} ${p.groups[g].picks} 筆（20 日已結算 ${p.groups[g][20]?.n ?? 0} 筆）`).join("、");
+      log(`買入（10% 版）比較：回補 ${c.backfill.from}～${c.backfill.to} ${c.backfill.days} 天：${fmt(c.backfill)}；前瞻 ${c.forward.days} 天：${fmt(c.forward)}；算不出前週漲幅 ${c.unknown} 筆；${c.verdict.text}`);
+      return { cmp10: c };
+    };
+    try { runBook("TW", todayTw, pathOf, benchOf, d0.date, twSource, twCost, baseOf, cmp10Of); } catch (e) { log("推薦績效（台股）失敗（不影響回測）：", e); }
     try { runBook("ETF", todayEtf, pathOf, benchOf, d0.date, twSource, twCost); } catch (e) { log("推薦績效（ETF）失敗（不影響回測）：", e); }
     try { runBook("TURN", todayTurn, pathOf, benchOf, d0.date, twSource, twCost, baseOf); } catch (e) { log("推薦績效（剛轉強）失敗（不影響回測）：", e); }
   } catch (e) { log("推薦績效（台股／ETF）失敗（不影響回測）：", e); }

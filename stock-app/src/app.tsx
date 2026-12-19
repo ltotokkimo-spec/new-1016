@@ -7,6 +7,7 @@ import { startDtRank } from "./data/dtRank";
 import { AiEtfScreen } from "./ui/aiEtf";
 import { EtfRankScreen } from "./ui/etfRank";
 import { setPushDetail } from "./ui/detailNav";
+import { ThemeSheetHost } from "./ui/themeTags";
 import { AiJobBanner, HoldingsScreen, MacroScreen, PicksScreen, SectorsScreen, SettingsScreen, StockDetail, UpdateBanner } from "./ui/screens";
 import { BlockedGate, DisclaimerGate } from "./ui/disclaimer";
 import { ToolsScreen } from "./ui/tools";
@@ -128,6 +129,7 @@ export function App() {
           </button>
         ))}
       </nav>
+      <ThemeSheetHost />
       {detail && <StockDetail key={`${detail.market}:${detail.code}`} s={detail} onClose={closeDetail} nav={nav} />}
       <DisclaimerGate />
       <BlockedGate />

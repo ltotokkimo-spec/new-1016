@@ -1,0 +1,61 @@
+// 12/19 使用者要求（研究對話提供 app/theme-tags.json，試驗 62 題材雷達）：選股小卡顯示「題材＋目前熱度」，點標籤看該題材的相關股。
+// 只做顯示，不進任何選股條件或分數（未驗證）。
+import { weekdaysAfter } from "./disposalWatch";
+
+export type ThemeRole = "core" | "related" | "edge";
+export interface ThemeInfo { stage: string; vr?: number | null; br?: number | null; ex20?: number | null; ex5?: number | null; n?: number }
+export interface ThemeMember { code: string; name: string; role: ThemeRole; heat?: number | null; ex20?: number | null; vr?: number | null; corr?: number }
+export interface ThemeTagsData { asOf: string; note?: string; themes: Record<string, ThemeInfo>; stocks: Record<string, { theme: string; role: ThemeRole }[]>; members?: Record<string, ThemeMember[]> }
+
+export const THEME_CAVEAT = "題材雷達只做顯示，不是買賣規則（試驗 62 驗證中）。歷史上🌱起步常是假突破，🔥主升較有延續性，⚠️過熱不宜追高。";
+export const EDGE_NOTE = "沾邊＝走勢跟這個題材很像，但不在題材名單，是程式依股價算出來的，不代表公司真的做這個題材。";
+
+/** 階段 → 顏色類別與熱度排序（過熱 > 主升 > 起步 > 平淡 > 退燒） */
+export function stageKind(stage: string): { kind: "hot" | "up" | "start" | "flat" | "cool"; rank: number } {
+  if (/過熱/.test(stage)) return { kind: "hot", rank: 5 };
+  if (/主升/.test(stage)) return { kind: "up", rank: 4 };
+  if (/起步/.test(stage)) return { kind: "start", rank: 3 };
+  if (/退燒/.test(stage)) return { kind: "cool", rank: 1 };
+  return { kind: "flat", rank: 2 };
+}
+const ROLE_RANK: Record<ThemeRole, number> = { core: 3, related: 2, edge: 1 };
+
+/** asOf 可能是 2026-12-17 或 20261217，統一成 YYYYMMDD；格式不對回 "" */
+export function themeAsOf(d: { asOf?: unknown } | undefined): string {
+  const a = typeof d?.asOf === "string" ? d.asOf.replace(/-/g, "") : "";
+  return /^\d{8}$/.test(a) ? a : "";
+}
+
+export function validThemeTags(d: any): d is ThemeTagsData {
+  return !!d && !!themeAsOf(d) && !!d.themes && typeof d.themes === "object" && !!d.stocks && typeof d.stocks === "object";
+}
+
+/** 一檔股票的題材標籤：依 role（主要＞相關＞沾邊）、再依題材熱度排序；最多 max 個，其餘算 more。
+ *  stale＝資料日比最近的台股資料日舊（顯示淡色並註明日期）；超過 5 個交易日就不顯示 */
+export function themeTagsOf(d: ThemeTagsData | undefined, code: string, latest: string, max = 2): { tags: { theme: string; role: ThemeRole; stage: string; kind: ReturnType<typeof stageKind>["kind"] }[]; more: number; stale: boolean; asOf: string } | undefined {
+  if (!d || !validThemeTags(d)) return undefined;
+  const asOf = themeAsOf(d);
+  const ref = /^\d{8}$/.test(latest) ? latest : asOf;
+  if (weekdaysAfter(asOf, ref) > 5) return undefined;
+  const list = (Array.isArray(d.stocks[code]) ? d.stocks[code] : []).filter((x) => x && typeof x.theme === "string" && d.themes[x.theme]);
+  if (!list.length) return undefined;
+  const all = list.map((x) => { const st = d.themes[x.theme].stage ?? ""; const k = stageKind(st); return { theme: x.theme, role: (ROLE_RANK[x.role] ? x.role : "related") as ThemeRole, stage: st, kind: k.kind, rank: k.rank }; })
+    .sort((a, b) => ROLE_RANK[b.role] - ROLE_RANK[a.role] || b.rank - a.rank);
+  return { tags: all.slice(0, max).map(({ rank: _r, ...t }) => t), more: Math.max(0, all.length - max), stale: asOf < ref, asOf };
+}
+
+/** 題材的數字說明：「量能 4.2 倍、89% 站上月線、20 日比 0050 多漲 57%」 */
+export function themeStatsText(t: ThemeInfo | undefined): string {
+  if (!t) return "";
+  const out: string[] = [];
+  if (typeof t.vr === "number" && Number.isFinite(t.vr)) out.push(`量能 ${t.vr.toFixed(1)} 倍`);
+  if (typeof t.br === "number" && Number.isFinite(t.br)) out.push(`${Math.round(t.br * 100)}% 站上月線`);
+  if (typeof t.ex20 === "number" && Number.isFinite(t.ex20)) out.push(`20 日比 0050 ${t.ex20 >= 0 ? "多漲" : "少漲"} ${Math.round(Math.abs(t.ex20) * 100)}%`);
+  return out.join("、");
+}
+
+/** 題材相關股分三段（照檔案順序，已排好） */
+export function themeGroups(d: ThemeTagsData | undefined, theme: string): { role: ThemeRole; label: string; rows: ThemeMember[] }[] {
+  const ms = Array.isArray(d?.members?.[theme]) ? d!.members![theme].filter((m) => m && typeof m.code === "string") : [];
+  return ([["core", "主要"], ["related", "相關"], ["edge", "沾邊"]] as const).map(([role, label]) => ({ role, label, rows: ms.filter((m) => m.role === role) })).filter((g) => g.rows.length);
+}

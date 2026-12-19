@@ -2,7 +2,7 @@
 // 和「回測參考」不同：回測是用現在的規則重算過去；這裡是當天就記下來、之後不再改的實際推薦。
 import { DataStamp, UsStamp } from "./dataStamp";
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { BOOK_INFO, firstPickIds, PICK_HORIZONS, sortPerfRows, perfStats, toCsv, type PickBook, type PickH, type PickPerf, type PickPerfFile } from "../engine/pickLog";
+import { BOOK_INFO, BUY10, CMP10_LABEL, type Cmp10Part, firstPickIds, PICK_HORIZONS, sortPerfRows, perfStats, toCsv, type PickBook, type PickH, type PickPerf, type PickPerfFile } from "../engine/pickLog";
 import { pretty, prettyW } from "../lib/dates";
 import { ensureMarketRegime, findScored, getState, picksCsvUrl, refreshPicksPerf, useStore } from "../store";
 import type { Scored } from "../engine/score";
@@ -29,6 +29,48 @@ function copy(text: string, done: (ok: boolean) => void) {
   else done(false);
 }
 
+const pct0 = (x?: number) => (x === undefined || !Number.isFinite(x) ? "—" : `${Math.round(x * 100)}%`);
+/** 12/19 試驗 59：現行買入／買入（10% 版）／被排除組 比較表；每個數字都帶名稱與單位（使用者 12/19：久久看一次也要看得懂） */
+function Cmp10Table({ part, title, note, id }: { part: Cmp10Part; title: string; note?: string; id: string }) {
+  return (
+    <div style={{ marginTop: "8px" }} data-testid={id}>
+      <div style={{ fontSize: "13px", fontWeight: 700 }}>{title}</div>
+      <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.5 }}>{part.days ? `推薦日 ${pretty(part.from)}～${pretty(part.to)}，共 ${part.days} 個交易日` : "尚無資料"}{note ? `・${note}` : ""}</div>
+      {part.days > 0 && (["cur", "v10", "ex"] as const).map((g) => (
+        <div class="card" style={{ marginTop: "6px", padding: "8px 10px" }} data-testid={`${id}-${g}`}>
+          <div style={{ fontSize: "13px", fontWeight: 700 }}>{CMP10_LABEL[g]}<span class="muted" style={{ fontWeight: 400 }}>・推薦共 {part.groups[g].picks} 筆</span></div>
+          {PICK_HORIZONS.map((h) => {
+            const c = part.groups[g][h];
+            return <div class="num" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="cmp10-cell">
+              <b>{h} 日後：</b>{!c || !c.n ? "尚無資料（還沒有推薦走滿 " + h + " 個交易日）" : <>已結算 {c.n} 筆・勝率 {pct0(c.win)}・平均報酬 <span class={cls(c.avg)}>{pc(c.avg)}</span>・超額（對 0050）<span class={cls(c.ex0050)}>{pc(c.ex0050)}</span>{c.baseWin !== undefined ? <span class="muted">｜同日全部股票 勝率 {pct0(c.baseWin)}・平均報酬 {pc(c.baseAvg)}</span> : <span class="muted">｜同日全部股票：尚無</span>}{c.n < MIN_N ? <span class="muted">（樣本不足 {MIN_N} 筆，只列不判斷）</span> : null}</>}
+            </div>;
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
+export function Buy10Card() {
+  const pp = useStore((s) => s.picksPerf.TW);
+  useEffect(() => { if (!pp || Date.now() - pp.fetchedAt > 3 * 3600_000) refreshPicksPerf("TW").catch(() => {}); }, []);
+  const c = pp?.data.cmp10;
+  return (
+    <div class="card" style={{ marginTop: "10px" }} data-testid="buy10-cmp">
+      <b style={{ fontSize: "14px" }}>三組比較：現行買入／買入（10% 版）／被排除組</b>
+      <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>同一推薦日、同一算法（推薦日收盤買進、收盤跌破推薦價 −8% 停損、扣手續費與證交稅）；勝率＝淨報酬大於 0 的比例，平均報酬＝平均淨報酬，超額＝淨報酬減同期 0050 報酬。</div>
+      {!pp ? <div style={{ fontSize: "13px", marginTop: "6px" }}>下載中…（每個交易日收盤後更新）</div>
+        : !c ? <div style={{ fontSize: "13px", marginTop: "6px" }} data-testid="buy10-nodata">雲端還沒算出比較表（新版回測跑過後就會出現）</div>
+        : <>
+          <div class="notice" style={{ fontSize: "12.5px", marginTop: "6px", lineHeight: 1.6 }} data-testid="buy10-verdict">判讀（標準固定）：<b>{c.verdict.status}</b>・{c.verdict.text}</div>
+          <Cmp10Table part={c.forward} title={`前瞻（${pretty(c.forwardFrom)} 起，App 有這個分頁之後）`} id="cmp10-fwd" />
+          <Cmp10Table part={c.backfill} title="回補（用既有推薦紀錄回算，只供參考）" note="不列入判讀" id="cmp10-back" />
+          {c.unknown > 0 && <div class="muted" style={{ fontSize: "11.5px", marginTop: "4px" }}>另有 {c.unknown} 筆推薦算不出前週漲幅（資料不足），沒有分組</div>}
+        </>}
+      <div class="muted" style={{ fontSize: "11.5px", marginTop: "6px", lineHeight: 1.5 }}>前週漲幅＝推薦日收盤 ÷ 5 個交易日前收盤 − 1（還原除權息），≥ {Math.round(BUY10.limit * 100)}% 歸被排除組。判讀條件：被排除組 20 日已結算 ≥ {BUY10.minExcluded20} 筆且前瞻累計 ≥ {BUY10.minDays} 個交易日後，「被排除組 20 日超額中位數 &lt; 0」和「10% 版 20 日平均超額高於現行買入」都成立才建議改；未達寫「資料不足」。</div>
+    </div>
+  );
+}
+
 /** 選股頁的入口卡片（台股） */
 type Open = (s: Scored, list?: Scored[]) => void;
 export function PicksPerfCard({ book = "TW", open: openStock }: { book?: PickBook; open?: Open }) {
@@ -45,6 +87,7 @@ export function PicksPerfCard({ book = "TW", open: openStock }: { book?: PickBoo
           <b style={{ fontSize: "14px" }}>推薦績效（實際追蹤{book === "TW" ? "" : `・${BOOK_INFO[book].label}`}）</b>
           <span class="muted" style={{ fontSize: "12px" }}>詳情 ›</span>
         </div>
+        {book === "US" && <div class="muted" style={{ fontSize: "12px", marginTop: "4px" }} data-testid="us-perf-watchonly">只看不推薦：美股模型回測未通過（試驗，2026-12），App 不給美股買入評等；這裡繼續追蹤原規則會評「買入」的美股，累積前瞻紀錄。</div>}
         <div class="num" style={{ marginTop: "6px", fontSize: "14px", lineHeight: 1.7 }}>
           {!pp ? (failed ? "還沒有資料（雲端第一次記錄後就會出現）" : "下載中…（每個交易日收盤後更新）")
             : !pp.data.rows.length ? `從 ${pretty(pp.data.start || pp.data.dataTo)} 開始記錄，還沒有推薦`
@@ -108,6 +151,7 @@ export function PicksPerfSheet({ book = "TW", onClose, open }: { book?: PickBook
         <div class="seg" role="group" aria-label="持有天數">
           {PICK_HORIZONS.map((x) => <button aria-pressed={h === x} onClick={() => setH(x)} data-testid={`perf-h-${x}`}>持有 {x} 日</button>)}
         </div>
+        {book === "TW" && <details data-testid="perf-buy10"><summary style={{ fontSize: "13px", cursor: "pointer" }}>試驗：買入（10% 版）三組比較（點開）</summary><Buy10Card /></details>}
         <div class="seg" role="group" aria-label="計算範圍">
           <button aria-pressed={!firstOnly} onClick={() => setFirstOnly(false)} data-testid="perf-all">每天都算</button>
           <button aria-pressed={firstOnly} onClick={() => setFirstOnly(true)} data-testid="perf-first">只看首次推薦</button>

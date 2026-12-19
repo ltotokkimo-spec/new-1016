@@ -296,6 +296,59 @@ export function baselineOf(date: string, universe: { code: string; close: number
   return out;
 }
 
+/** 12/19 試驗 59：「買入（10% 版）」＝現行買入，另外排除推薦日收盤相對 5 個交易日前收盤（還原價）漲 ≥ 10% 的股票；
+ *  被排除的另列「被排除組」繼續追蹤。只比較、不取代現行買入。判定標準固定（研究對話 README §59），不要改。 */
+export const BUY10 = {
+  limit: 0.1,
+  forwardFrom: "20261221", // 12/19（六）之後第一個交易日起是前瞻；之前的是用既有推薦紀錄回補，只供參考
+  minExcluded20: 100, // 被排除組 20 日已結算 ≥ 100 筆
+  minDays: 60, // 而且前瞻累計 ≥ 60 個交易日
+} as const;
+export type Cmp10Group = "cur" | "v10" | "ex";
+export const CMP10_LABEL: Record<Cmp10Group, string> = { cur: "現行買入", v10: "買入（10% 版）", ex: "被排除組（前週漲 ≥10%）" };
+export interface Cmp10Cell { n: number; win?: number; avg?: number; ex0050?: number; exTaiex?: number; medEx0050?: number; baseWin?: number; baseAvg?: number }
+export interface Cmp10Part { from: string; to: string; days: number; groups: Record<Cmp10Group, Partial<Record<PickH, Cmp10Cell>> & { picks: number }> }
+export interface Cmp10 { limit: number; forwardFrom: string; forward: Cmp10Part; backfill: Cmp10Part; unknown: number; verdict: { status: "資料不足" | "建議改用 10% 版" | "不建議改"; text: string } }
+
+const median = (xs: number[]) => { if (!xs.length) return undefined; const v = [...xs].sort((a, b) => a - b), m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+function cmpCell(rows: PickPerf[], h: PickH, baseline?: PickPerfFile["baseline"]): Cmp10Cell {
+  const rs = rows.filter((r) => r.h[h]);
+  if (!rs.length) return { n: 0 };
+  const H = rs.map((r) => r.h[h]!);
+  const def = (xs: (number | undefined)[]) => { const v = xs.filter((x): x is number => typeof x === "number" && Number.isFinite(x)); return v.length ? mean(v) : undefined; };
+  const bs = rs.map((r) => baseline?.[r.date]?.[h]).filter((b): b is BaseStat => !!b && b.n > 0);
+  return {
+    n: rs.length, win: H.filter((x) => x.net > 0).length / rs.length, avg: mean(H.map((x) => x.net)),
+    ex0050: def(H.map((x) => x.ex0050)), exTaiex: def(H.map((x) => x.exTaiex)),
+    medEx0050: median(H.map((x) => x.ex0050).filter((x): x is number => typeof x === "number" && Number.isFinite(x))),
+    ...(bs.length === rs.length ? { baseWin: mean(bs.map((b) => b.win)), baseAvg: mean(bs.map((b) => b.avg)) } : {}),
+  };
+}
+/** r1w：每筆推薦的「推薦日收盤 ÷ 5 個交易日前收盤 − 1」（還原價）；算不出來的不分組（計入 unknown） */
+export function compare10(rows: PickPerf[], r1w: (r: PickPerf) => number | undefined, baseline?: PickPerfFile["baseline"]): Cmp10 {
+  const known = rows.map((r) => ({ r, w: r1w(r) })).filter((x) => typeof x.w === "number" && Number.isFinite(x.w));
+  const part = (from: string, to: string): Cmp10Part => {
+    const xs = known.filter((x) => x.r.date >= from && x.r.date <= to);
+    const g = { cur: xs.map((x) => x.r), v10: xs.filter((x) => x.w! < BUY10.limit).map((x) => x.r), ex: xs.filter((x) => x.w! >= BUY10.limit).map((x) => x.r) };
+    const out = {} as Cmp10Part["groups"];
+    for (const k of ["cur", "v10", "ex"] as const) { const o: Cmp10Part["groups"][Cmp10Group] = { picks: g[k].length }; for (const h of PICK_HORIZONS) o[h] = cmpCell(g[k], h, baseline); out[k] = o; }
+    const ds = [...new Set(xs.map((x) => x.r.date))].sort();
+    return { from: ds[0] ?? "", to: ds.at(-1) ?? "", days: ds.length, groups: out };
+  };
+  const forward = part(BUY10.forwardFrom, "99999999"), backfill = part("00000000", addDaysYmd(BUY10.forwardFrom, -1));
+  const ex20 = forward.groups.ex[20], v20 = forward.groups.v10[20], c20 = forward.groups.cur[20];
+  let verdict: Cmp10["verdict"];
+  if (!ex20 || ex20.n < BUY10.minExcluded20 || forward.days < BUY10.minDays) verdict = { status: "資料不足", text: `資料不足：被排除組 20 日已結算 ${ex20?.n ?? 0} 筆（要 ≥ ${BUY10.minExcluded20} 筆）、前瞻累計 ${forward.days} 個交易日（要 ≥ ${BUY10.minDays} 個），達到後才判讀` };
+  else {
+    const a = (ex20.medEx0050 ?? 0) < 0, b = (v20?.ex0050 ?? -Infinity) > (c20?.ex0050 ?? Infinity);
+    verdict = a && b
+      ? { status: "建議改用 10% 版", text: "兩個條件都成立：被排除組 20 日超額（對 0050）中位數 < 0，而且 10% 版 20 日平均超額高於現行買入。是否改用由使用者決定" }
+      : { status: "不建議改", text: `條件未同時成立：被排除組 20 日超額中位數${a ? " < 0（成立）" : " ≥ 0（不成立）"}；10% 版 20 日平均超額${b ? "高於現行買入（成立）" : "沒有高於現行買入（不成立）"}` };
+  }
+  return { limit: BUY10.limit, forwardFrom: BUY10.forwardFrom, forward, backfill, unknown: rows.length - known.length, verdict };
+}
+const addDaysYmd = (ymd: string, n: number) => { const t = Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6, 8)) + n * 86_400_000; const d = new Date(t); return `${d.getUTCFullYear()}${String(d.getUTCMonth() + 1).padStart(2, "0")}${String(d.getUTCDate()).padStart(2, "0")}`; };
+
 export interface PickPerfFile {
   version: 1;
   generatedAt: number;
@@ -311,6 +364,8 @@ export interface PickPerfFile {
   /** 12/19 使用者要求（週報勝率表加「全部股票」對照）：每個推薦日，同一天所有成交金額 ≥ 5 千萬的一般股票（和評分同一群）
    *  用同一套算法（推薦價＝當日收盤、−8% 停損以收盤判斷、扣手續費與證交稅）算 5／10／20 日的結果。只有台股與剛轉強有。 */
   baseline?: Record<string, Partial<Record<PickH, BaseStat>>>;
+  /** 12/19 試驗 59（使用者決定並列比較，不改現行買入）：現行買入／買入（10% 版）／被排除組。只有台股 */
+  cmp10?: Cmp10;
 }
 
 /** 推薦列表與 CSV 的順序：新的日期在前；同一天依分數高到低（和選股頁「買入」名單同順序），同分維持原順序 */

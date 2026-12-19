@@ -330,3 +330,14 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .idxpos-note { margin-top: 4px; font-size: 12px; }
 .ftag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; background: rgba(120,130,150,.15); color: #556; border: 1px solid rgba(120,130,150,.4); }
 .ftag-why { margin: 6px 0; font-size: 12.5px; line-height: 1.6; padding: 6px 10px; border-radius: 8px; background: rgba(120,130,150,.1); }
+/* 12/19 題材標籤：起步綠、主升橘、過熱紅、平淡灰、退燒藍；主要＝實心、相關＝外框、沾邊＝最淡 */
+.ttag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; cursor: pointer; border: 1px solid transparent; }
+.tt-start { --tc: #2e7d32; } .tt-up { --tc: #ef6c00; } .tt-hot { --tc: #d32f2f; } .tt-flat { --tc: #78808c; } .tt-cool { --tc: #1e6fd0; }
+.ttag.tt-core { background: var(--tc); color: #fff; }
+.ttag.tt-related { background: transparent; color: var(--tc); border-color: var(--tc); }
+.ttag.tt-edge { background: transparent; color: var(--tc); border: 1px dashed var(--tc); opacity: .6; font-weight: 500; }
+.ttag.tt-more { background: rgba(120,130,150,.15); color: inherit; }
+.ttag.tt-stale { opacity: .45; }
+.heat { display: inline-flex; align-items: center; gap: 4px; vertical-align: -1px; }
+.heat-track { display: inline-block; width: 60px; height: 7px; border-radius: 4px; background: rgba(120,130,150,.18); overflow: hidden; }
+.heat-track i { display: block; height: 100%; border-radius: 4px; min-width: 2px; }

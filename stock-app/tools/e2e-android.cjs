@@ -201,6 +201,47 @@ function check(ok, name, detail = "") {
   const srch = await page.evaluate(() => ({ rows: [...document.querySelectorAll(".list .item")].map((e) => e.innerText.replace(/\s+/g, " ").slice(0, 60)), title: [...document.querySelectorAll(".section-title")].map((e) => e.innerText).find((t) => /搜尋/.test(t)) || "" }));
   log("搜尋 2330", JSON.stringify(srch));
   check(srch.rows.some((r) => /台積電 2330/.test(r)) && /搜尋「2330」・全部評等/.test(srch.title), "選股搜尋不限評等：在「買入」頁也查得到不在名單的股票", JSON.stringify(srch).slice(0, 200));
+  // 12/19 題材標籤（theme-tags.json，只做顯示）：台積電在題材名單裡就要有標籤，點標籤打開題材相關股清單（主要／相關／沾邊）
+  try {
+    const getJ = (u) => new Promise((res) => require("https").get(u, (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));
+    const tj = await getJ("https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/theme-tags.json");
+    const ent = tj && tj.stocks && tj.themes ? (tj.stocks["2330"] || []).filter((x) => tj.themes[x.theme]) : [];
+    const tags = await page.waitForSelector('.list .item [data-testid="theme-tag"]', { timeout: ent.length ? 20000 : 3000 }).then(() => page.$$eval('.list .item [data-testid="theme-tag"]', (es) => es.map((e) => ({ t: e.textContent, role: e.dataset.role, cls: e.className })))).catch(() => []);
+    log("題材標籤 2330", JSON.stringify({ want: ent, tags }));
+    if (!ent.length) log("台積電不在題材名單（或題材資料抓不到），略過題材標籤檢查");
+    else {
+      const more = await page.$('.list .item [data-testid="theme-more"]');
+      check(tags.length >= 1 && tags.length <= 2 && tags.every((t) => ent.some((e) => t.t.startsWith(e.theme + " "))) && (ent.length > 2 ? !!more : !more) && tags.every((t) => /tt-(start|up|hot|flat|cool)/.test(t.cls)), "選股小卡顯示題材標籤（最多 2 個＋「+N」，題材名＋階段、依階段上色）", JSON.stringify(tags));
+      const before = await page.$$eval(".sheet", (x) => x.length);
+      await page.click('.list .item [data-testid="theme-tag"]');
+      await page.waitForSelector('[data-testid="theme-sheet"]', { timeout: 15000 });
+      const ts = await page.evaluate(() => ({ head: document.querySelector(".sheet:last-of-type header")?.innerText || [...document.querySelectorAll(".sheet header")].map((h) => h.innerText).pop(), stats: document.querySelector('[data-testid="theme-stats"]')?.innerText, asof: document.querySelector('[data-testid="theme-asof"]')?.innerText, groups: [...document.querySelectorAll('[data-testid^="theme-group-"]')].map((g) => g.dataset.testid + ":" + g.children.length), rows: [...document.querySelectorAll('[data-testid="theme-member"]')].slice(0, 3).map((r) => r.innerText.replace(/\s+/g, " ")), cav: document.querySelector('[data-testid="theme-caveat"]')?.innerText, detail: !!document.querySelector('[data-testid="detail-market"]') }));
+      log("題材清單", JSON.stringify(ts));
+      const theme = tags[0].t.split(" ")[0];
+      check(ts.head.includes(theme) && /量能 [\d.]+ 倍|站上月線|0050/.test(ts.stats || "") && /題材資料日 \d+\/\d+/.test(ts.asof || "") && ts.groups.length >= 1 && ts.rows.length >= 1 && ts.rows.every((r) => /\d{4}/.test(r) && /20 日超額/.test(r) && /量能/.test(r)) && /試驗 62/.test(ts.cav || "") && !ts.detail && before === 0, "點題材標籤打開題材相關股清單（題材數字、資料日、主要／相關／沾邊分組、熱度與 20 日超額、量能），不會誤開個股頁", JSON.stringify(ts).slice(0, 300));
+      await shot("02b-題材清單");
+      await page.keyboard.press("Escape");
+      await page.waitForSelector('[data-testid="theme-sheet"]', { state: "detached", timeout: 5000 }).catch(() => {});
+    }
+  } catch (e) { check(false, "題材標籤", String(e).slice(0, 200)); }
+  await page.fill(".search", "");
+  await sleep(500);
+  // 12/19 試驗 59：選股頁「買入（10% 版）」分頁＋被排除組＋三組比較表（只比較不取代現行買入）
+  try {
+    const chipTxt = async (sel) => (await page.$eval(sel, (e) => e.textContent).catch(() => "")) || "";
+    const buyN = +(/買入 (\d+) 檔/.exec(await page.evaluate(() => [...document.querySelectorAll(".chips .chip")].map((c) => c.textContent).find((t) => /^買入 \d+ 檔$/.test(t)) || ""))?.[1] ?? -1);
+    await page.click('[data-testid="buy10-chip"]');
+    await page.waitForSelector('[data-testid="buy10-note"]', { timeout: 10000 });
+    const c10 = await chipTxt('[data-testid="buy10-chip"]');
+    const n10 = +(/買入（10% 版） (\d+) 檔/.exec(c10)?.[1] ?? -1);
+    const b10 = await page.evaluate(() => ({ note: document.querySelector('[data-testid="buy10-note"]')?.innerText || "", rows: document.querySelectorAll(".list:not([data-testid]) > .item").length, exN: document.querySelectorAll('[data-testid="buy10-excluded"] .item').length, exEmpty: !!document.querySelector('[data-testid="buy10-excluded-empty"]'), exWeek: [...document.querySelectorAll('[data-testid="buy10-excluded"] .item')].map((e) => e.innerText.replace(/\s+/g, " ").slice(0, 60)), cmp: document.querySelector('[data-testid="buy10-cmp"]')?.innerText.replace(/\s+/g, " ") || "" }));
+    log("買入（10% 版）", JSON.stringify({ buyN, c10, ...b10, cmp: b10.cmp.slice(0, 400) }));
+    check(n10 >= 0 && buyN >= 0 && n10 + b10.exN === buyN && (b10.exN > 0 || b10.exEmpty) && /試驗中、只比較不取代/.test(b10.note) && /5 個交易日前收盤/.test(b10.note), "選股頁「買入（10% 版）」：10% 版檔數＋被排除組檔數＝現行買入檔數，上方寫清楚條件與「試驗中、只比較不取代」", JSON.stringify({ buyN, n10, exN: b10.exN }));
+    const cmpOk = /雲端還沒算出比較表/.test(b10.cmp) || (/判讀（標準固定）：(資料不足|建議改用 10% 版|不建議改)/.test(b10.cmp) && /回補（用既有推薦紀錄回算，只供參考）/.test(b10.cmp) && /現行買入/.test(b10.cmp) && /被排除組/.test(b10.cmp) && /\d+ 日後：(已結算 \d+ 筆・勝率 \d+%・平均報酬 [+-−]?\d+\.\d+%・超額（對 0050）[+-−]?\d+\.\d+%|尚無資料)/.test(b10.cmp));
+    check(cmpOk, "三組比較表（現行買入／10% 版／被排除組），每格寫明「已結算 N 筆・勝率・平均報酬・超額」，回補標「只供參考」", b10.cmp.slice(0, 300));
+    await shot("02f-買入10%版");
+    await page.click(".chips .chip");
+  } catch (e) { check(false, "買入（10% 版）", String(e).slice(0, 200)); }
   await page.fill(".search", "");
   await sleep(500);
   // 推薦績效（實際追蹤）：選股頁有入口卡片，點開有統計（雲端還沒產生資料時顯示「還沒有資料」）、資料來源、CSV 按鈕
@@ -2617,12 +2658,17 @@ function check(ok, name, detail = "") {
   if (!nasdaqDown) {
   await page2.click("nav.tabs button:nth-child(1)");
   await page2.click(".seg button:nth-child(3)");
-  await page2.waitForFunction(() => /全部 [1-9]\d/.test(document.body.innerText), null, { timeout: 6 * 60_000 });
-  await page2.click(".chips button:nth-child(4)");
+  // 12/19：美股不給評等，改成「觀察清單」（只有一個 chip）
+  await page2.waitForFunction(() => /觀察清單 [1-9]\d/.test(document.body.innerText), null, { timeout: 6 * 60_000 });
   await page2.waitForSelector(".item", { timeout: 10000 });
   const us = await page2.$$eval(".item", (rs) => rs.slice(0, 6).map((r) => r.innerText.replace(/\s+/g, " ")));
   log("美股", JSON.stringify(us));
   check(us.length >= 6, "美股清單有資料", us[0]);
+  const usNote = await page2.$eval('[data-testid="us-no-rating"]', (e) => e.innerText).catch(() => "");
+  const usChips = await page2.$$eval('.chips[aria-label="評等篩選"] .chip', (cs) => cs.map((c) => c.textContent));
+  check(/美股模型回測未通過（試驗，2026-12），不給買入評等/.test(usNote) && usChips.length === 1 && /^觀察清單 \d+ 檔$/.test(usChips[0]) && us.every((r) => !/買入|離場|分數 \d+/.test(r)) && us.every((r) => /觀察/.test(r)), "美股頁改成觀察清單：沒有買入／觀望／離場與分數，註明模型回測未通過", JSON.stringify({ usNote: usNote.slice(0, 80), usChips, r0: us[0] }));
+  const rsOrder = await page2.$$eval('[data-testid="us-fact"]', (es) => es.map((e) => e.textContent).filter((t) => /^3月/.test(t)).slice(0, 8).map((t) => (/弱於/.test(t) ? -1 : 1) * parseFloat(t.replace(/[^\d.]/g, ""))));
+  check(rsOrder.length >= 3 && rsOrder.every((v, i) => i === 0 || rsOrder[i - 1] >= v - 1e-9), "美股觀察清單依近 3 月相對大盤強弱排序", JSON.stringify(rsOrder));
   // 12/18：美股模型驗證沒通過，改標事實：站上／跌破 200 日線、3 月強／弱於大盤
   const usf = await page2.$$eval('[data-testid="us-fact"]', (es) => es.slice(0, 6).map((e) => e.textContent));
   check(usf.some((t) => /^(站上|跌破)200日線$/.test(t)) && usf.some((t) => /^3月(強於|弱於)大盤 \d+\.\d%$/.test(t)), "美股清單標出 200 日線與 3 月相對大盤（事實標示）", JSON.stringify(usf));
@@ -2630,6 +2676,7 @@ function check(ok, name, detail = "") {
   const usPerf = await page2.waitForFunction(() => !/下載中/.test(document.querySelector('[data-testid="picks-perf-card"]')?.innerText || "下載中"), null, { timeout: 30000 }).then(() => page2.$eval('[data-testid="picks-perf-card"]', (e) => e.innerText.replace(/\s+/g, " "))).catch(() => "");
   log("美股推薦績效", usPerf);
   check(/美股/.test(usPerf) && /(「買入」名單|還沒有資料|還沒有推薦)/.test(usPerf), "美股分頁有推薦績效（買入名單，或尚未有資料）", usPerf);
+  check(/只看不推薦/.test(usPerf), "美股推薦績效註明只看不推薦", usPerf.slice(0, 160));
   const prices = new Set(us.map((r) => /(\d[\d,]*\.\d\d)/.exec(r)?.[1]));
   check(prices.size >= 4, "美股各檔價格不同（是真實資料）", [...prices].join(" "));
   // 美股即時價（CNBC）：盤中/盤前盤後要用即時價，紐約半夜（盤後已收、盤前未開）則顯示收盤——兩種都要正確顯示「收盤/現價 今日%」
@@ -2664,7 +2711,7 @@ function check(ok, name, detail = "") {
   await page2.waitForFunction(() => [...document.querySelectorAll(".item")].some((e) => /AAOI/.test(e.innerText)) || /查不到|下載失敗/.test(document.body.innerText), null, { timeout: 180000 });
   const aaoi = await page2.evaluate(() => ([...document.querySelectorAll(".item")].find((e) => /AAOI/.test(e.innerText))?.innerText || document.querySelector(".error")?.innerText || "").replace(/\s+/g, " "));
   log("AAOI", aaoi);
-  check(/AAOI/.test(aaoi) && /(買入|觀望|離場)/.test(aaoi) && /分數 \d+/.test(aaoi), "搜尋清單外的美股 AAOI，下載後顯示評等", aaoi);
+  check(/AAOI/.test(aaoi) && /觀察/.test(aaoi) && !/(買入|離場|分數 \d+)/.test(aaoi), "搜尋清單外的美股 AAOI，下載後列入觀察清單（不給評等）", aaoi);
   await shot("07b-美股-搜尋AAOI");
   await page2.fill(".search", "");
   }

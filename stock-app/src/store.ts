@@ -1,5 +1,6 @@
 import type { DisposalWatchData } from "./engine/disposalWatch";
 import type { FlowTagsData, IndexPosData } from "./engine/refTags";
+import { validThemeTags, type ThemeTagsData } from "./engine/themeTags";
 import { BOOK_INFO, type PickBook, type PickPerfFile } from "./engine/pickLog";
 import { INTRADAY_FLOW_URL, parseIntradayFlow, type IntradayFlow } from "./data/intradayFlow";
 import { adjustReturns, type ExMap } from "./engine/exdiv";
@@ -46,6 +47,7 @@ export interface SizingData { version: number; asOf: string; poolMedianVol: numb
 export const MODELVIEWS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/model-views.json";
 /** 12/18：研究對話每天收盤後算的「處置倒數」（注意股最快幾日進處置、處置中出關日）；併入處置／注意標籤 */
 export const INDEX_POS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/index-position.json";
+export const THEME_TAGS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/theme-tags.json"; // 12/19 題材標籤（試驗 62，只做顯示）
 export const FLOW_TAGS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/flow-tags.json";
 export const DISPOSAL_WATCH_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/disposal-watch.json";
 /** 12/8：研究對話每晚算好的「大盤提醒」與逐檔 SHAP 原因（整個模型池，不含實單資料）；只當參考顯示，不接任何下單或換股規則 */
@@ -161,6 +163,8 @@ export interface State {
   modelViews?: { data: ModelViewsData; fetchedAt: number };
   disposalWatch?: { data: DisposalWatchData; fetchedAt: number };
   indexPos?: { data: IndexPosData; fetchedAt: number }; // 12/18 大盤位置（只是參考）
+  themeTags?: { data: ThemeTagsData; fetchedAt: number }; // 12/19 題材標籤與相關股（只做顯示）
+  themeOpen?: string; // 正在看哪個題材的相關股清單（點小卡上的題材標籤打開）
   flowTags?: { data: FlowTagsData; fetchedAt: number }; // 12/18 外資賣、投信買（只是參考）
   insights?: { data: InsightsData; fetchedAt: number };
   intraFlow?: { data: IntradayFlow; fetchedAt: number }; // 盤中資金／族群輪動（只做顯示）
@@ -939,6 +943,17 @@ export function refreshRefTags(): Promise<void> {
     ]);
   })().finally(() => { rtRun = null; }));
 }
+
+/** 12/19 題材標籤（theme-tags.json，研究對話每個交易日約 21:30 更新）；30 分鐘內不重抓，失敗沿用上次的（或不顯示） */
+let ttRun: Promise<void> | null = null;
+export function refreshThemeTags(force = false): Promise<void> {
+  if (!force && state.themeTags && Date.now() - state.themeTags.fetchedAt < 30 * 60_000) return Promise.resolve();
+  return (ttRun ??= (async () => {
+    try { const data = await fetchData(THEME_TAGS_URL); if (!validThemeTags(data)) throw new Error("格式不對"); set({ themeTags: { data, fetchedAt: Date.now() } }); } catch { /* 不顯示 */ }
+  })().finally(() => { ttRun = null; }));
+}
+
+export function openTheme(theme: string | undefined) { set({ themeOpen: theme }); if (theme) void refreshThemeTags(); }
 
 /** 下載盤中資金／族群輪動（intraday.json）；1 分鐘內抓過就不抓；失敗沿用上次的 */
 export async function refreshIntradayFlow(force = false) {

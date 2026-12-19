@@ -212,8 +212,12 @@ function check(ok, name, detail = "") {
     else {
       const more = await page.$('.list .item [data-testid="theme-more"]');
       check(tags.length >= 1 && tags.length <= 2 && tags.every((t) => ent.some((e) => t.t.startsWith(e.theme + " "))) && (ent.length > 2 ? !!more : !more) && tags.every((t) => /tt-(start|up|hot|flat|cool)/.test(t.cls)), "選股小卡顯示題材標籤（最多 2 個＋「+N」，題材名＋階段、依階段上色）", JSON.stringify(tags));
+      // 12/19 1.0.698 實測：標籤原本塞在名稱那行（不換行、超出裁掉），被推到畫面外點不到 → 改成名稱下面自己一行；這裡確認每個標籤整個看得到、點得到
+      const vis = await page.$$eval('.list .item [data-testid="theme-tag"]', (es) => es.map((e) => { e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); const it = e.closest(".item").getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { t: e.textContent, w: Math.round(r.width), inRow: r.left >= it.left - 1 && r.right <= it.right + 1, inView: r.left >= 0 && r.right <= innerWidth, hit: !!hit && (hit === e || e.contains(hit)) }; }));
+      log("題材標籤位置", JSON.stringify(vis));
+      check(vis.length >= 1 && vis.every((v) => v.w > 10 && v.inRow && v.inView && v.hit), "題材標籤整個顯示在畫面內、點得到（不被名稱那行裁掉）", JSON.stringify(vis));
       const before = await page.$$eval(".sheet", (x) => x.length);
-      await page.click('.list .item [data-testid="theme-tag"]');
+      await page.click('.list .item [data-testid="theme-tag"]', { timeout: 10000 });
       await page.waitForSelector('[data-testid="theme-sheet"]', { timeout: 15000 });
       const ts = await page.evaluate(() => ({ head: document.querySelector(".sheet:last-of-type header")?.innerText || [...document.querySelectorAll(".sheet header")].map((h) => h.innerText).pop(), stats: document.querySelector('[data-testid="theme-stats"]')?.innerText, asof: document.querySelector('[data-testid="theme-asof"]')?.innerText, groups: [...document.querySelectorAll('[data-testid^="theme-group-"]')].map((g) => g.dataset.testid + ":" + g.children.length), rows: [...document.querySelectorAll('[data-testid="theme-member"]')].slice(0, 3).map((r) => r.innerText.replace(/\s+/g, " ")), cav: document.querySelector('[data-testid="theme-caveat"]')?.innerText, detail: !!document.querySelector('[data-testid="detail-market"]') }));
       log("題材清單", JSON.stringify(ts));

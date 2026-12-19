@@ -338,6 +338,10 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .ttag.tt-edge { background: transparent; color: var(--tc); border: 1px dashed var(--tc); opacity: .6; font-weight: 500; }
 .ttag.tt-more { background: rgba(120,130,150,.15); color: inherit; }
 .ttag.tt-stale { opacity: .45; }
+/* 12/19：題材標籤放在名稱下面自己一行（名稱那行不換行、超出會被裁掉，標籤會看不到也點不到） */
+.item .ttline { white-space: normal; line-height: 1.9; margin-top: 1px; }
+.item .ttline:empty { display: none; }
+.item .ttline .ttag:first-child { margin-left: 0; }
 .heat { display: inline-flex; align-items: center; gap: 4px; vertical-align: -1px; }
 .heat-track { display: inline-block; width: 60px; height: 7px; border-radius: 4px; background: rgba(120,130,150,.18); overflow: hidden; }
 .heat-track i { display: block; height: 100%; border-radius: 4px; min-width: 2px; }

@@ -1157,11 +1157,11 @@ function DualRealScreen() {
   useEffect(() => { void refreshModelViews(); }, []);
   const cashPlanMkt = useStore((s) => s.virtual?.data.cashPlan); // 大盤水位目標（和我的實單同一份，12/3 使用者要實單都有水位表）
   useEffect(() => { if (!getState().virtual) void refreshVirtual().catch(() => {}); }, []);
-  const dr = useStore((s) => s.dualReal), dualG = useStore((s) => s.dualPlus); // 11/15：雙引擎實單改照「雙引擎＋」下單（加外資條件與新聞否決）
+  const dr = useStore((s) => s.dualReal), dualG = useStore((s) => s.dual); // 12/19 使用者：雙引擎＋候選限定選股頁「買入」，弱勢行情選到 0 檔、實單多日全現金 → 實單改跟原版「雙引擎」目標（雙引擎＋觀察組與回測不動）
   useStore((s) => s.prices);
   const twReady = useStore((s) => s.tw.status === "ready");
   const etf = dr ?? emptyEtf(DUAL_REAL.budget);
-  useEffect(() => { if (!dualG || Date.now() - dualG.fetchedAt > 10 * 60_000) void refreshDualPlus(); }, []);
+  useEffect(() => { if (!dualG || Date.now() - dualG.fetchedAt > 10 * 60_000) void refreshDual(); }, []);
   useEffect(() => { if (twReady) void snapshotDualNav(); }, [twReady]);
   const d = dualG?.data;
   const name = (code: string) => getState().prices[code]?.name ?? d?.last?.[code]?.name ?? code;
@@ -1203,7 +1203,7 @@ function DualRealScreen() {
   // 11/28 使用者：判斷日這次的必買（判斷後還沒照清單記過）可以動用保留現金當緩衝、買超過一般水位；之後賣出的錢先補回保留現金
   const judgeTrade = d?.targetsDate ? nextWeekday(d.targetsDate) : undefined;
   const mustBuy = !!judgeTrade && !!(etf.cashReserve && etf.cashReserve > 0) && (!etf.appliedDay || etf.appliedDay < judgeTrade);
-  // 11/28 使用者：實單維持滿水位（淨值減保留現金），雙引擎＋目標權重等比例放大
+  // 11/28 使用者：實單維持滿水位（淨值減保留現金），目標權重等比例放大
   const tgt = d?.targets ? fullTargets(d.targets, valuate(etf, orderPx).nav, etf.cashReserve ?? 0) : undefined;
   const tgtSum = d?.targets ? Object.values(d.targets).reduce((a, w) => a + w, 0) : 0;
   const noRebuy = [...soldAfter].filter((c) => !heldCodes.has(c) && (tgt?.[c] ?? 0) > 0);
@@ -1229,7 +1229,7 @@ function DualRealScreen() {
     if (refreshing) return;
     setRefreshing(true);
     try {
-      await Promise.all([refreshDualPlus(), refreshLive(liveCodes, [], true)]);
+      await Promise.all([refreshDual(), refreshLive(liveCodes, [], true)]);
       setLiveOn(true);
       const got = liveCodes.filter((c) => { const q = getState().live[c]; return q && q.date && q.date >= asOfDay; }).length;
       setStamp(got > 0 ? `已重新整理（${taipeiClock(Date.now())}）：目標與新聞否決用最新的，股數用即時價重算（${got} 檔有即時價）` : `已重新整理（${taipeiClock(Date.now())}）：沒抓到即時價，仍用最近收盤價算`);
@@ -1244,17 +1244,18 @@ function DualRealScreen() {
   return (
     <div data-testid="dualreal">
       <div class="card stack" data-testid="dualreal-summary">
-        <b>雙引擎實單（照「雙引擎＋」用真的錢下單）</b>
+        <b>雙引擎實單（照「雙引擎」用真的錢下單）</b>
+        <div class="notice" style={{ fontSize: "12.5px" }} data-testid="dualreal-switch">使用者 12/19 指示：雙引擎＋（候選限定選股頁「買入」）12/15 起兩組都選不到股票、實單多日全現金，實單改跟原版「雙引擎」的目標配置（不限「買入」名單、沒有新聞否決）。雙引擎＋觀察組合與回測照舊。</div>
         {checkpoint && <div class="notice" style={{ fontSize: "13px" }} data-testid="dualreal-checkpoint">🧪 實驗檢查點：<b>{prettyW(checkpoint.day)}</b>（從 {prettyW(checkpoint.from)} 第一筆成交起 {DUAL_REAL.checkpointDays} 個交易日，{checkpoint.left > 0 ? `還有 ${checkpoint.left} 個交易日` : "已到，請比較和 0050 的差距，決定要不要繼續"}）。到時比較雙引擎實單和同樣的錢買 0050，再決定是否繼續。</div>}
         {(etf.cashReserve ?? 0) > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="dualreal-buffer">保留現金 {Math.round(etf.cashReserve!).toLocaleString()} 元是緩衝：{mustBuy ? "這次判斷的必買可以動用它、買超過一般水位（目前清單已算進去）" : "判斷日的必買才會動用；現在的清單不動用它"}，之後有賣出，收回的錢先補回保留現金、降回一般水位。</div>}
-        {tgt && tgtSum > 0 && tgtSum < 0.995 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="dualreal-full">滿水位：雙引擎＋目標股票比重 {(tgtSum * 100).toFixed(0)}%，實單等比例放大到可投入資金（淨值{etf.cashReserve ? `減保留現金 ${Math.round(etf.cashReserve).toLocaleString()} 元` : ""}），各檔目標約 ×{(1 / tgtSum).toFixed(2)}。買進取整可能略超過，賣出回收的錢會再補回滿水位。</div>}
+        {tgt && tgtSum > 0 && tgtSum < 0.995 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="dualreal-full">滿水位：雙引擎目標股票比重 {(tgtSum * 100).toFixed(0)}%，實單等比例放大到可投入資金（淨值{etf.cashReserve ? `減保留現金 ${Math.round(etf.cashReserve).toLocaleString()} 元` : ""}），各檔目標約 ×{(1 / tgtSum).toFixed(2)}。買進取整可能略超過，賣出回收的錢會再補回滿水位。</div>}
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
-          規則和「雙引擎＋」觀察組合一樣（成長組五成＋低波動組五成、低波動組也看外資，每 5 個交易日收盤後判斷、成長組每 20 個交易日重選；Claude 每天查新聞，被否決的不買、持有的賣出；11/17 起兩組候選都限定當天選股頁評為「買入」的個股，持股會變少、現金變多），差距 ≥ 淨值 {(DUAL_REAL.band * 100).toFixed(1)}% 才調整。
+          規則和「雙引擎」觀察組合一樣（成長組五成＋低波動組五成，每 5 個交易日收盤後判斷、成長組每 20 個交易日重選；12/19 前跟的是「雙引擎＋」），差距 ≥ 淨值 {(DUAL_REAL.band * 100).toFixed(1)}% 才調整。
           下單清單用這個帳戶自己的淨值與最近收盤價估算股數（零股），建議在判斷日的下一個交易日、收盤前下單，成交後按「記錄勾選的成交」改成實際成交價。
           觀察組合是以收盤價成交、沒有零股折讓，實際成交價不同，報酬會和觀察組合有落差。
         </div>
       </div>
-      <DualWater etf={etf} v={v} price={nowPx} lite><CashGauge embedded plan={cashPlanMkt} nav={v.nav} marketValue={v.marketValue} note="目標和 Claude 虛擬組合用同一套規則（12/3 起使用者指定 9 成），只是參考：雙引擎實單照「雙引擎＋」的目標下單，要不要加碼由你決定。" /></DualWater>
+      <DualWater etf={etf} v={v} price={nowPx} lite><CashGauge embedded plan={cashPlanMkt} nav={v.nav} marketValue={v.marketValue} note="目標和 Claude 虛擬組合用同一套規則（12/3 起使用者指定 9 成），只是參考：雙引擎實單照「雙引擎」的目標下單，要不要加碼由你決定。" /></DualWater>
       <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="dualreal-pnl" />
 
       {etf.nav.length >= 2 && <details open={navOpen} onToggle={(e) => setNavOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="dualreal-nav-box">
@@ -1271,8 +1272,8 @@ function DualRealScreen() {
       {noRebuy.length > 0 && <div class="notice" style={{ fontSize: "12.5px", marginBottom: "8px" }} data-testid="dualreal-norebuy">判斷日（{d?.targetsDate ? prettyW(d.targetsDate) : ""}）之後已賣出的 {noRebuy.map(name).join("、")}，這次不買回；下次判斷日（約 {d?.plan?.lastDecision ? prettyW(addWeekdays(d.plan.lastDecision, d.plan.every)) : "幾天後"}）目標還有它才會重新列入。空出的現金不轉去買別檔。</div>}
       {skipCodes.length > 0 && <div class="notice" style={{ fontSize: "12.5px", marginBottom: "8px" }} data-testid="dualreal-skipped">你設定這次先不買：{skipCodes.map((c) => <span key={c} style={{ marginRight: "8px", whiteSpace: "nowrap" }}>{name(c)} <button class="linkbtn" onClick={() => void setDualSkip(c, false, d?.targetsDate ?? "")}>✕ 取消</button></span>)}。空出來的現金不會轉去買別檔，下次判斷（新的目標配置）自動失效。</div>}
       {orders.length > 0 ? <>{d?.vetoes && d.vetoes.length > 0 && <div class="notice" style={{ fontSize: "12.5px", marginBottom: "8px" }} data-testid="dualreal-vetoes">新聞否決中：{d.vetoes.map((x) => `${x.name ?? x.code}（${x.reason}）`).join("、")}。這些不在下單清單裡，持有的會列在賣出。</div>}<DualFill key={orders.map((o) => `${o.side}${o.code}${o.shares}`).join(",")} orders={orders} groups={d?.groups} flags={flags} targetsDate={d?.targetsDate} onSkip={d?.targetsDate ? (c) => void setDualSkip(c, true, d.targetsDate!) : undefined} /></>
-        : !d ? <div class="card muted" style={{ fontSize: "13px" }}>還沒有下載到雙引擎＋的資料，請確認網路後到「雙引擎＋」分頁按重新下載。</div>
-        : !d.targets ? <div class="card muted" style={{ fontSize: "13px" }}>雙引擎＋還沒有目標配置（雲端每天傍晚更新），晚一點再來看。</div>
+        : !d ? <div class="card muted" style={{ fontSize: "13px" }}>還沒有下載到雙引擎的資料，請確認網路後到「雙引擎」分頁按重新下載。</div>
+        : !d.targets ? <div class="card muted" style={{ fontSize: "13px" }}>雙引擎還沒有目標配置（雲端每天傍晚更新），晚一點再來看。</div>
         : !twReady ? <div class="card muted" style={{ fontSize: "13px" }}>等台股收盤價下載完才能估算股數…</div>
         : <div class="card" style={{ fontSize: "13.5px" }} data-testid="dualreal-noorder">今天不用下單：持股和雙引擎的目標配置差距都小於淨值 {(DUAL_REAL.band * 100).toFixed(1)}%，也沒有持股跌破停損價。下次判斷約在 {d.plan?.lastDecision ? prettyW(addWeekdays(d.plan.lastDecision, d.plan.every)) : "幾天後"} 收盤後。</div>}
 

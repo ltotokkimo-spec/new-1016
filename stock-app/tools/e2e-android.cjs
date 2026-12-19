@@ -1494,7 +1494,7 @@ function check(ok, name, detail = "") {
     check(/\d+\/\d+（.）\s*要下的單/.test(ld), "雙引擎實單要下的單標明是幾號的單", ld);
   }
   log("雙引擎實單", drTxt.slice(0, 600), "下單筆數", drOrders);
-  check(/雙引擎實單（照「雙引擎＋」/.test(drTxt) && /資金水位/.test(drTxt) && /投入 50\.0 萬/.test(drTxt) && (drOrders > 0 || /今天不用下單|還沒有目標配置/.test(drTxt)), "自組ETF 有「雙引擎實單」：本金 50 萬，依雙引擎目標配置列出要下的單", drTxt.slice(drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0, (drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0) + 120) + " … " + drTxt.slice(-260));
+  check(/雙引擎實單（照「雙引擎」/.test(drTxt) && /使用者 12\/19 指示/.test(drTxt) && /資金水位/.test(drTxt) && /投入 50\.0 萬/.test(drTxt) && (drOrders > 0 || /今天不用下單|還沒有目標配置/.test(drTxt)), "自組ETF 有「雙引擎實單」：本金 50 萬，12/19 起照原版雙引擎目標列出要下的單（有使用者指示註明）", drTxt.slice(drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0, (drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0) + 120) + " … " + drTxt.slice(-260));
   await shot("05d6-雙引擎實單");
   { const rt = await page.$eval('[data-testid="dualreal-realized-today"]', (e) => e.innerText.replace(/\s+/g, "")).catch(() => ""); check(/^[+-]?[\d,]+/.test(rt), "雙引擎實單資金水位有「今日已實現」", rt); }
   { // 12/1 晚新版：輕量——沒有流光／光暈動畫，不自動輪詢；記下畫面上跑著幾個動畫，方便之後比較

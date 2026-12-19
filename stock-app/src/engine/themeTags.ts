@@ -31,7 +31,7 @@ export function validThemeTags(d: any): d is ThemeTagsData {
 }
 
 /** 一檔股票的題材標籤：依 role（主要＞相關＞沾邊）、再依題材熱度排序；最多 max 個，其餘算 more。
- *  stale＝資料日比最近的台股資料日舊（顯示淡色並註明日期）；超過 5 個交易日就不顯示 */
+ *  stale＝資料日比最近的台股資料日舊（標籤旁註明題材資料日；12/19 使用者要求不用淡色）；超過 5 個交易日就不顯示 */
 export function themeTagsOf(d: ThemeTagsData | undefined, code: string, latest: string, max = 2): { tags: { theme: string; role: ThemeRole; stage: string; kind: ReturnType<typeof stageKind>["kind"] }[]; more: number; stale: boolean; asOf: string } | undefined {
   if (!d || !validThemeTags(d)) return undefined;
   const asOf = themeAsOf(d);

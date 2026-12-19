@@ -74,6 +74,10 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 16px 24px; -
 .chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0; scrollbar-width: none; }
 .chip { border: 1px solid var(--line); background: var(--surface); border-radius: 999px; padding: 5px 12px; white-space: nowrap; cursor: pointer; font-size: 13px; }
 .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
+/* 12/19 使用者：評等按鈕太長要左右滑 → 換行排兩排、每排撐滿寬度（小螢幕字與內距縮一點） */
+.chips.rate-chips { flex-wrap: wrap; overflow: visible; gap: 6px 5px; }
+.chips.rate-chips .chip { flex: 1 0 auto; padding: 5px 8px; font-size: 12.5px; text-align: center; }
+@media (max-width: 380px) { .chips.rate-chips { gap: 5px 4px; } .chips.rate-chips .chip { padding: 5px 6px; font-size: 12px; } }
 .search { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 12px; }
 
 .section-title { font-size: 13px; color: var(--muted); letter-spacing: 0.08em; margin: 18px 0 8px; display: flex; justify-content: space-between; align-items: baseline; }
@@ -330,14 +334,13 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .idxpos-note { margin-top: 4px; font-size: 12px; }
 .ftag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; background: rgba(120,130,150,.15); color: #556; border: 1px solid rgba(120,130,150,.4); }
 .ftag-why { margin: 6px 0; font-size: 12.5px; line-height: 1.6; padding: 6px 10px; border-radius: 8px; background: rgba(120,130,150,.1); }
-/* 12/19 題材標籤：起步綠、主升橘、過熱紅、平淡灰、退燒藍；主要＝實心、相關＝外框、沾邊＝最淡 */
+/* 12/19 題材標籤：起步綠、主升橘、過熱紅、平淡灰、退燒藍；主要＝實心、相關＝外框、沾邊＝虛線外框；使用者 12/19：不要半透明，字與顏色一律實體色 */
 .ttag { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 6px; margin-left: 4px; vertical-align: 1px; white-space: nowrap; cursor: pointer; border: 1px solid transparent; }
 .tt-start { --tc: #2e7d32; } .tt-up { --tc: #ef6c00; } .tt-hot { --tc: #d32f2f; } .tt-flat { --tc: #78808c; } .tt-cool { --tc: #1e6fd0; }
 .ttag.tt-core { background: var(--tc); color: #fff; }
-.ttag.tt-related { background: transparent; color: var(--tc); border-color: var(--tc); }
-.ttag.tt-edge { background: transparent; color: var(--tc); border: 1px dashed var(--tc); opacity: .6; font-weight: 500; }
-.ttag.tt-more { background: rgba(120,130,150,.15); color: inherit; }
-.ttag.tt-stale { opacity: .45; }
+.ttag.tt-related { background: var(--surface); color: var(--tc); border-color: var(--tc); }
+.ttag.tt-edge { background: var(--surface); color: var(--tc); border: 1px dashed var(--tc); font-weight: 500; }
+.ttag.tt-more { background: var(--surface-2); color: var(--fg); border-color: var(--line); }
 /* 12/19：題材標籤放在名稱下面自己一行（名稱那行不換行、超出會被裁掉，標籤會看不到也點不到） */
 .item .ttline { white-space: normal; line-height: 1.9; margin-top: 1px; }
 .item .ttline:empty { display: none; }

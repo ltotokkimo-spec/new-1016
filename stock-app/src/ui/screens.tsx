@@ -194,7 +194,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
       </div>
       {market !== "US" && !dt && <IndexPosLine />}
       {dt ? <div style={{ marginTop: "10px" }}><DayTradeRank open={open} /></div> : <>
-      <div class="chips" style={{ marginTop: "10px" }} role="group" aria-label="評等篩選">
+      <div class="chips rate-chips" style={{ marginTop: "10px" }} role="group" aria-label="評等篩選">
         {refOnly || usObs
           ? <button class="chip" aria-pressed="true" data-testid={usObs ? "us-watch-chip" : undefined}>{usObs ? "觀察清單" : "全部"} {counts["全部"]} 檔</button>
           : (["買入", ...(market === "TW" ? ["買入10"] as const : []), ...(quad ? ["四因子"] as const : []), ...(turn ? ["剛轉強"] as const : []), "觀望", "離場", "全部"] as const).map((f) => (

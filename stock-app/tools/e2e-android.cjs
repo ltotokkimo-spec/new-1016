@@ -132,6 +132,9 @@ function check(ok, name, detail = "") {
   check(/台股資料 \d+\/\d+/.test(tw.asof || ""), "顯示台股資料日期", tw.asof);
   const total = Number(/全部 (\d+)/.exec(tw.chips.join(" "))?.[1] || 0);
   check(total > 300, "全市場評分股票數量合理", `全部 ${total} 檔`);
+  // 12/19 使用者：評等按鈕太長要左右滑 → 排成兩排、不用滑
+  const chipRows = await page.evaluate(() => { const g = document.querySelector('[aria-label="評等篩選"]'); const cs = [...g.querySelectorAll(".chip")]; return { n: cs.length, rows: new Set(cs.map((c) => Math.round(c.getBoundingClientRect().top))).size, over: g.scrollWidth > g.clientWidth + 1, out: cs.some((c) => c.getBoundingClientRect().right > innerWidth + 1) }; });
+  check(chipRows.n >= 5 && chipRows.rows <= 2 && !chipRows.over && !chipRows.out, "選股頁評等按鈕排成兩排以內、全部看得到（不用左右滑）", JSON.stringify(chipRows));
   check(tw.rows.length > 0 && tw.rows.every((r) => /(買入|觀望|離場)/.test(r) && /分數 \d+/.test(r)), "每列都有評等與分數", tw.rows[0]);
   // 今日漲跌：前 60 檔用證交所即時價（盤中標示「現價 HH:MM」），其餘用最近收盤
   const pickDay = await page.waitForFunction(() => {
@@ -213,6 +216,9 @@ function check(ok, name, detail = "") {
       const more = await page.$('.list .item [data-testid="theme-more"]');
       check(tags.length >= 1 && tags.length <= 2 && tags.every((t) => ent.some((e) => t.t.startsWith(e.theme + " "))) && (ent.length > 2 ? !!more : !more) && tags.every((t) => /tt-(start|up|hot|flat|cool)/.test(t.cls)), "選股小卡顯示題材標籤（最多 2 個＋「+N」，題材名＋階段、依階段上色）", JSON.stringify(tags));
       // 12/19 1.0.698 實測：標籤原本塞在名稱那行（不換行、超出裁掉），被推到畫面外點不到 → 改成名稱下面自己一行；這裡確認每個標籤整個看得到、點得到
+      // 12/19 使用者：題材標籤不要半透明（顏色與字都實體色）
+      const opa = await page.$$eval('.list .item [data-testid="theme-tag"], .list .item [data-testid="theme-more"]', (es) => es.map((e) => { let o = 1; for (let n = e; n && n !== document.body; n = n.parentElement) o *= +getComputedStyle(n).opacity; const st = getComputedStyle(e); return { t: e.textContent, o, c: st.color, bg: st.backgroundColor }; }));
+      check(opa.length >= 1 && opa.every((x) => x.o === 1 && !/rgba\([^)]*,\s*0?\.\d+\)/.test(x.c) && !/rgba\([^)]*,\s*0?\.\d+\)/.test(x.bg)), "題材標籤是實體色（不透明、文字與底色都不是半透明）", JSON.stringify(opa));
       const vis = await page.$$eval('.list .item [data-testid="theme-tag"]', (es) => es.map((e) => { e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); const it = e.closest(".item").getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { t: e.textContent, w: Math.round(r.width), inRow: r.left >= it.left - 1 && r.right <= it.right + 1, inView: r.left >= 0 && r.right <= innerWidth, hit: !!hit && (hit === e || e.contains(hit)) }; }));
       log("題材標籤位置", JSON.stringify(vis));
       check(vis.length >= 1 && vis.every((v) => v.w > 10 && v.inRow && v.inView && v.hit), "題材標籤整個顯示在畫面內、點得到（不被名稱那行裁掉）", JSON.stringify(vis));

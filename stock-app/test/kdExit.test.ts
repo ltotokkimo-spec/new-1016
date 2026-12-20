@@ -20,7 +20,7 @@ describe("KD 出場變體", () => {
   });
   it("新增的出場變體都有登記", () => {
     const keys = STOP_VARIANTS.map((v) => v.key);
-    for (const k of ["S4_kd", "S5_kd5", "S6_ma10", "S7_trail12_kd", "S8_trail12_kd5", "S9_trail12_ma10"]) expect(keys).toContain(k);
+    for (const k of ["S4_kd", "S5_kd5", "S6_ma10", "S7_trail12_kd", "S8_trail12_kd5", "S9_trail12_ma10", "S10_half20", "S13_halfKd"]) expect(keys).toContain(k);
     expect(new Set(keys).size).toBe(keys.length);
   });
 });

@@ -218,6 +218,8 @@ function check(ok, name, detail = "") {
       log("產業標籤 2330", JSON.stringify({ wantInd, ind }));
       if (!wantInd) log("題材資料還沒有產業欄位，略過產業標籤檢查");
       else check(ind.length >= 1 && ind[0].t === `產業：${wantInd.trim()}` && ind.every((x) => x.inRow && x.bg === "rgb(107, 114, 128)"), "選股小卡每檔有灰色「產業：xx」小標（和資料一致、整個看得到）", JSON.stringify(ind));
+      const dupInd = await page.$$eval('.list .item', (es) => es.filter((e) => e.querySelector('[data-testid="industry-tag"]')).map((e) => { const tag = e.querySelector('[data-testid="industry-tag"]').textContent.replace(/^產業：/, ""); const sub = e.querySelector(".ttline + .sub")?.textContent || ""; return { tag, sub: sub.slice(0, 30), dup: sub.startsWith(tag + "・") || sub.startsWith(tag + " ") }; })).catch(() => []);
+      if (wantInd) check(dupInd.length >= 1 && dupInd.every((x) => !x.dup && /^外資5日|・外資5日/.test(x.sub)), "選股小卡產業名不重複（灰色產業小標和第二行不同時寫同一個產業）", JSON.stringify(dupInd.slice(0, 4)));
     }
     if (!ent.length) log("台積電不在題材名單（或題材資料抓不到），略過題材標籤檢查");
     else {

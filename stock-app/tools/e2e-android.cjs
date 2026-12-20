@@ -2898,6 +2898,7 @@ function check(ok, name, detail = "") {
   const gate2 = !!(await page2.$('[data-testid="disclaimer"]'));
   const alertCard = await page2.$eval('[data-testid="alerts-card"]', (e) => ({ t: e.innerText.replace(/\s+/g, " "), on: e.querySelector('[data-testid="alerts-toggle"]')?.checked })).catch(() => null);
   check(!!alertCard && /達標離場／跌破停損時推播通知/.test(alertCard.t) && alertCard.on === true, "設定有「持股警示推播」開關（預設開啟）", JSON.stringify(alertCard));
+  check(!!alertCard && /新加入的個股/.test(alertCard.t) && /15 分鐘/.test(alertCard.t) && /不是秒級/.test(alertCard.t), "設定寫明新持股移動停損通知與 15 分鐘的限制", (alertCard?.t || "").slice(0, 200));
   const lineToggle = await page2.$eval('[data-testid="line-alerts-toggle"]', (e) => e.checked).catch(() => null);
   check(lineToggle === false && /同時推播到 LINE/.test(alertCard?.t || ""), "設定有「同時推播到 LINE」開關（預設關閉）", JSON.stringify({ lineToggle }));
   // 打開 LINE 開關：出現權杖／User ID 欄位；沒填之前「傳測試訊息」不能按；格式不對會提示（不會真的送出）

@@ -227,7 +227,7 @@ export function subscribe(l: () => void): () => void { listeners.add(l); return 
 function set(patch: Partial<State>) {
   state = { ...state, ...patch };
   listeners.forEach((l) => l());
-  if (("aiEtf" in patch || "dualReal" in patch || "turnAcct" in patch || "tw" in patch || "settings" in patch) && state.loaded) scheduleAlertSync();
+  if (("aiEtf" in patch || "dualReal" in patch || "turnAcct" in patch || "tw" in patch || "settings" in patch || "holdings" in patch) && state.loaded) scheduleAlertSync();
 }
 
 export function useStore<T>(pick: (s: State) => T): T {
@@ -1550,10 +1550,18 @@ export async function syncAlertWatch() {
       items.push({ code: p.code, name: p.name, acct, ex: mkt === "TPEX" ? "otc" : "tse", avg: p.avgCost, stop: acct === "turn" ? turnAcctStopNow(p.avgCost, etf.stops, p.code) : stopOf(p, etf.stops).stop, ...(acct === "turn" ? {} : { ma4 }) });
     }
   }
+  // 12/21 起：持股頁新加入的個股（since ≥ 20261221）接上移動停損通知；停損＝max(成本×0.92, 加入後最高×0.88)，背景檢查自己也會用即時價把最高價往上更新
+  if (on) {
+    for (const h of state.holdings) {
+      if (h.market === "US" || h.shares <= 0 || !/^[1-9]\d{3}$/.test(h.code) || !h.since || h.since < HOLD_ALERT_SINCE) continue;
+      items.push({ code: h.code, name: h.name, acct: "hold", ex: h.market === "TPEX" ? "otc" : "tse", avg: h.cost, stop: Math.max(h.cost * 0.92, (h.peak ?? 0) * 0.88), since: h.since, peak: h.peak });
+    }
+  }
   await setAlertWatch(items);
 }
+const HOLD_ALERT_SINCE = "20261221";
 function scheduleAlertSync() {
-  const key = [state.settings.holdingAlerts !== false, state.aiEtf.trades.length, JSON.stringify(state.aiEtf.stops ?? {}), state.dualReal?.trades.length ?? 0, JSON.stringify(state.dualReal?.stops ?? {}), state.turnAcct?.trades.length ?? 0, JSON.stringify(state.turnAcct?.stops ?? {}), state.tw.asOf ?? "", state.tw.scored.length > 0].join("|");
+  const key = [state.settings.holdingAlerts !== false, state.aiEtf.trades.length, JSON.stringify(state.aiEtf.stops ?? {}), state.dualReal?.trades.length ?? 0, JSON.stringify(state.dualReal?.stops ?? {}), state.turnAcct?.trades.length ?? 0, JSON.stringify(state.turnAcct?.stops ?? {}), state.tw.asOf ?? "", state.tw.scored.length > 0, state.holdings.filter((h) => h.since && h.since >= HOLD_ALERT_SINCE).map((h) => `${h.code}:${h.since}:${h.shares}:${h.cost}`).join(",")].join("|");
   if (key === alertSyncKey) return;
   alertSyncKey = key;
   clearTimeout(alertTimer);

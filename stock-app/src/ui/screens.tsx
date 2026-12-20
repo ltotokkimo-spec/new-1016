@@ -1339,7 +1339,7 @@ function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s:
           const md = (d?: string) => (d && d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}` : "");
           const how = r.trail ? `移動停損：${md(v.since)} 加入後最高 ${fmtPrice(r.peak!)} −12%` : `成本 −8%${v.since ? `；${md(v.since)} 加入後最高價 −12% 超過它就往上移` : ""}`;
           return r.broken
-            ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)", fontWeight: 600 }} data-testid="hold-refstop" data-broken="1" data-trail={r.trail ? "1" : undefined}>已跌破參考停損 {fmtPrice(r.stop)}（{how}・{note}）</div>
+            ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)", fontWeight: 600 }} data-testid="hold-refstop" data-broken="1" data-trail={r.trail ? "1" : undefined} data-notify={v.since && v.since >= "20261221" ? "1" : undefined}>🔴 已跌破參考停損 {fmtPrice(r.stop)}（{how}・{note}）{v.since && v.since >= "20261221" ? "（背景檢查會推播通知）" : ""}</div>
             : <div class="sub muted" style={{ whiteSpace: "normal" }} data-testid="hold-refstop" data-trail={r.trail ? "1" : undefined}>參考停損 {fmtPrice(r.stop)}{Number.isFinite(r.dist) ? `（現價離停損 ${r.dist >= 0 ? "+" : ""}${(r.dist * 100).toFixed(1)}%）` : ""}・{how}，{note}</div>;
         })()}
         <div class="sub" style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip" }} data-testid="hold-advice">{v.advice.join("；")}</div>
@@ -2485,6 +2485,7 @@ function AlertsCard() {
           {lineMsg && <div class="notice" data-testid="line-msg">{lineMsg}</div>}
         </div>
       )}
+      <div class="muted" style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="hold-alerts-note">12/21 起在「持股」頁新加入的個股，跌破參考停損（成本 −8%，或加入後最高價 −12%）時會通知，每檔只通知一次，只是提醒、不會自動賣出。App 關著也會檢查，但系統最短每 15 分鐘一次，手機省電模式可能再延遲，所以不是秒級；LINE 是另一條獨立管道，需在下方填權杖。</div>
       <div class="muted" style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="line-alerts-note">
         {lineOn
           ? (li?.configured ? `LINE 已設定（User ID …${li.userIdTail}）：達標離場／跌破停損時，手機通知和 LINE 會同時收到。` : "請填入 LINE 官方帳號的長期權杖和你的 User ID，按儲存後再按「傳測試訊息」確認。")

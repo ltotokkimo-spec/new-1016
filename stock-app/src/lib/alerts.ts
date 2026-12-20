@@ -6,11 +6,12 @@ import { Capacitor, registerPlugin, type Plugin } from "@capacitor/core";
 
 export interface AlertWatchItem {
   code: string; name: string;
-  acct: "real" | "dual" | "turn"; // 我的實單／雙引擎實單／剛轉強實單
+  acct: "real" | "dual" | "turn" | "hold"; // hold＝持股頁新加入（since ≥ 12/21）； 我的實單／雙引擎實單／剛轉強實單
   ex: "tse" | "otc"; // 上市／上櫃（證交所即時價 API 要分）
   avg: number; // 平均成本（含買進手續費）
   stop: number; // 停損價（現價 ≤ 停損價且停損價不高於均價 → 跌破停損；停損價高於均價時是「停利價」，跌破算達標離場）
   ma20?: number; age?: number; // 剛轉強實單用：20 日線與已持有的交易日數（滿 20 天後跌破 20 日線要通知）
+  since?: string; peak?: number; // hold 用：加入日 YYYYMMDD 與 App 算到的加入後最高價（背景檢查再用即時價往上更新）
   ma4?: number; // 前 4 個交易日收盤平均：現價 < 這個 ⇔ 現價跌破 5 日線（5 日線＝前 4 天收盤＋現價）
 }
 interface AlertsNative extends Plugin {

@@ -71,8 +71,21 @@ public class AlertWorker extends Worker {
                 if (p == null || !(p > 0)) continue;
                 double avg = it.optDouble("avg", 0), stop = it.optDouble("stop", 0), ma4 = it.optDouble("ma4", Double.NaN);
                 String acctKey = it.optString("acct");
-                String acct = "dual".equals(acctKey) ? "雙引擎實單" : "turn".equals(acctKey) ? "剛轉強實單" : "我的實單";
+                String acct = "dual".equals(acctKey) ? "雙引擎實單" : "turn".equals(acctKey) ? "剛轉強實單" : "hold".equals(acctKey) ? "持股" : "我的實單";
                 String name = it.optString("name", code);
+                // 持股頁新加入（12/21）：停損＝max(成本×0.92, 加入後最高×0.88)；最高價用 App 傳來的與背景看過的較大者，每輪往上更新；每檔每次加入只通知一次；通知文字不放股數與成本
+                if ("hold".equals(acctKey)) {
+                    String since = it.optString("since", "");
+                    String pk = "hpk_" + code + "_" + since;
+                    double peak = Math.max(Math.max(it.optDouble("peak", 0), (double) sp.getFloat(pk, 0f)), p);
+                    ed.putFloat(pk, (float) peak);
+                    if (!intraday || avg <= 0) continue;
+                    boolean trail = peak * 0.88 > avg * 0.92;
+                    double hs = Math.max(avg * 0.92, peak * 0.88);
+                    if (p <= hs) send(ctx, sp, ed, "once", "hold" + code + since + "stop", "⚠ 移動停損・" + name,
+                            String.format(Locale.US, "%s %s 現價 %s ≤ 停損 %s（%s）。只是提醒，不會自動賣出", name, code, fmt(p), fmt(hs), trail ? "加入後最高 −12%" : "成本 −8%"));
+                    continue;
+                }
                 // 剛轉強實單（12/3）：停損＝買進價 −8%（App 算好傳來，永遠低於均價）；另一個賣出條件是持有滿 20 個交易日後跌破 20 日線（age、ma20 由 App 每天傳來），沒有「獲利 10% 跌破 5 日線」那條
                 if ("turn".equals(acctKey)) {
                     double ma20 = it.optDouble("ma20", Double.NaN), age = it.optDouble("age", Double.NaN);

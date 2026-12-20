@@ -1,7 +1,7 @@
 // 12/19 題材標籤（選股小卡、個股頁）與題材相關股清單；只做顯示，不進任何選股條件或分數（見 engine/themeTags.ts）
 import { useEffect, useState } from "preact/hooks";
 import { getState, openTheme, refreshThemeTags, useStore } from "../store";
-import { EDGE_NOTE, THEME_CAVEAT, stageKind, themeAsOf, themeHeatList, themeMembersByHeat, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
+import { EDGE_NOTE, THEME_CAVEAT, stageKind, stockHeatOf, themeAsOf, themeHeatList, themeMembersByHeat, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
 import { pretty } from "../lib/dates";
 import { Sheet } from "./common";
 import { pushDetail } from "./detailNav";
@@ -122,4 +122,16 @@ export function ThemeHeatTab() {
     </div>
     <p class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>{THEME_CAVEAT}</p>
   </div>;
+}
+
+/** 12/20 個股熱度小字（stockHeat，0～100，灰→紅）；只做顯示 */
+export function StockHeat({ code }: { code: string }) {
+  const d = useStore((s) => s.themeTags?.data);
+  const latest = useStore((s) => s.tw.asOf ?? "");
+  useEffect(() => { void refreshThemeTags(); }, []);
+  const h = stockHeatOf(d, code, latest);
+  if (!h) return null;
+  const k = h.heat / 100;
+  const color = `rgb(${Math.round(120 + 91 * k)}, ${Math.round(128 - 81 * k)}, ${Math.round(140 - 93 * k)})`;
+  return <span class="sheat num" style={{ color, borderColor: color }} data-testid="stock-heat" title={`個股熱度 ${Math.round(h.heat)}（0～100，20 日超額報酬與量能比在全市場的百分位；只做顯示）`}>熱度 {Math.round(h.heat)}</span>;
 }

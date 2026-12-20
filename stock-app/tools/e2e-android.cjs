@@ -2067,6 +2067,13 @@ function check(ok, name, detail = "") {
   check(!!cand && cand.rows >= 3 && cand.rows <= 12 && cand.cols === 5 && !cand.over, "候選股一覽：依產業分組、5 欄、手機寬度不用左右滑", JSON.stringify(cand));
   const candNote = await page.$eval('[data-testid="candidates"]', (el) => el.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(/只留當日成交金額 ≥ [\d.]+ 億的大型股/.test(candNote), "候選股一覽註明成交金額門檻（只留大型股）", candNote.slice(0, 160));
+  // 12/20 使用者：候選股一覽每檔股名下面加題材標籤與個股熱度（只做顯示）
+  await page.waitForSelector('[data-testid="candidates"] [data-testid="stock-heat"]', { timeout: 20000 }).catch(() => {});
+  const candTheme = await page.$$eval('[data-testid="candidates"] tbody tr:not(.grp)', (rs) => rs.map((r) => ({ t: r.querySelector("td")?.innerText.replace(/\s+/g, " "), heat: r.querySelector('[data-testid="stock-heat"]')?.textContent || "", tags: r.querySelectorAll('[data-testid="theme-tag"]').length }))).catch(() => []);
+  log("候選股題材熱度", JSON.stringify(candTheme));
+  check(candTheme.length >= 3 && candTheme.filter((r) => /^熱度 \d{1,3}$/.test(r.heat)).length >= Math.ceil(candTheme.length * 0.8) && candTheme.every((r) => r.tags <= 2) && /題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）/.test(candNote), "候選股一覽：股名下面顯示個股熱度與題材標籤（最多 2 個），註明只做顯示、不影響篩選與分數", JSON.stringify(candTheme.slice(0, 6)));
+  const candOver = await page.$eval('[data-testid="candidates"] table', (t) => t.scrollWidth > t.parentElement.clientWidth + 1).catch(() => true);
+  check(!candOver, "候選股一覽加了題材與熱度後仍不用左右滑", String(candOver));
   await shot("05b-自組ETF");
   // 自組 ETF 截圖匯入成交改用手機內建辨識（免費，11/12）：畫一張庫存截圖 → 對帳出要補記的買進 → 取消
   const etfOcrBtn = await page.$eval('[data-testid="etf-photo-btn"]', (e) => e.innerText).catch(() => "");

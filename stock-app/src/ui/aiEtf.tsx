@@ -29,6 +29,7 @@ import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdow
 import { navStats } from "../engine/navStats";
 import { compareGroups, realAsGroup, type GroupRow } from "../engine/compare";
 import { AiProgressView, AiReportView, BalanceHint, copyText } from "./screens";
+import { StockHeat, ThemeTags } from "./themeTags";
 
 /** 帶正負號的台幣金額：+1,234／-567／0 */
 const signedMoney = (x: number) => `${x < 0 ? "-" : x > 0 ? "+" : ""}${Math.round(Math.abs(x)).toLocaleString("zh-TW")}`;
@@ -585,7 +586,7 @@ export function CandidateTable({ candidates }: { candidates: Scored[] }) {
             <tr class="grp"><td colSpan={5}>{g.sector}</td></tr>
             {g.items.map((s) => (
               <tr>
-                <td><span class="muted num">{s.code}</span> {s.name}</td>
+                <td><span class="muted num">{s.code}</span> {s.name}<div class="cand-theme" data-testid="cand-theme"><StockHeat code={s.code} /><ThemeTags code={s.code} /></div></td>
                 <td class="num">{fmtPrice(s.close)}</td>
                 <td class="num">{s.score}</td>
                 <td class={`num ${cls(s.ret1m)}`}>{fmtPct(s.ret1m, 1)}</td>
@@ -612,7 +613,7 @@ function CandidateCard() {
       </div>
       {open && (
         <>
-          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>App 篩出的「買入」高分股，依產業分組、每產業最多 3 檔，已持有的不列；{input.minValue ? `只留當日成交金額 ≥ ${(input.minValue / 1e8).toFixed(1)} 億的大型股（全市場前一半）；` : ""}請 Claude 建議時就是用這份清單。</div>
+          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>App 篩出的「買入」高分股，依產業分組、每產業最多 3 檔，已持有的不列；{input.minValue ? `只留當日成交金額 ≥ ${(input.minValue / 1e8).toFixed(1)} 億的大型股（全市場前一半）；` : ""}股名下面的題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）；請 Claude 建議時就是用這份清單。</div>
           <CandidateTable candidates={input.candidates} />
         </>
       )}

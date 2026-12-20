@@ -5,7 +5,8 @@ import { weekdaysAfter } from "./disposalWatch";
 export type ThemeRole = "core" | "related" | "edge";
 export interface ThemeInfo { stage: string; vr?: number | null; br?: number | null; ex20?: number | null; ex5?: number | null; n?: number }
 export interface ThemeMember { code: string; name: string; role: ThemeRole; heat?: number | null; ex20?: number | null; vr?: number | null; corr?: number }
-export interface ThemeTagsData { asOf: string; note?: string; themes: Record<string, ThemeInfo>; stocks: Record<string, { theme: string; role: ThemeRole }[]>; members?: Record<string, ThemeMember[]> }
+export interface StockHeat { heat?: number | null; ex20?: number | null; vr?: number | null }
+export interface ThemeTagsData { asOf: string; note?: string; themes: Record<string, ThemeInfo>; stocks: Record<string, { theme: string; role: ThemeRole }[]>; members?: Record<string, ThemeMember[]>; stockHeat?: Record<string, StockHeat> }
 
 export const THEME_CAVEAT = "題材雷達只做顯示，不是買賣規則（試驗 62 驗證中）。歷史上🌱起步常是假突破，🔥主升較有延續性，⚠️過熱不宜追高。";
 export const EDGE_NOTE = "沾邊＝走勢跟這個題材很像，但不在題材名單，是程式依股價算出來的，不代表公司真的做這個題材。";
@@ -81,4 +82,14 @@ export function themeHeatList(d: ThemeTagsData | undefined): { theme: string; in
   if (!d?.themes) return [];
   return Object.entries(d.themes).filter(([, t]) => t && typeof t === "object").map(([theme, info]) => ({ theme, info, heat: themeHeat(d, theme), kind: stageKind(String(info.stage ?? "")).kind, rank: stageKind(String(info.stage ?? "")).rank, members: Array.isArray(d.members?.[theme]) ? d.members![theme].length : 0 }))
     .sort((a, b) => (b.heat ?? -1) - (a.heat ?? -1) || b.rank - a.rank).map(({ rank: _r, ...x }) => x);
+}
+
+/** 12/20 全市場個股熱度（stockHeat，0～100；不屬於任何題材的股票也有）；只做顯示。資料超過 5 個交易日舊就不顯示（和題材標籤同一規則） */
+export function stockHeatOf(d: ThemeTagsData | undefined, code: string, latest: string): { heat: number; ex20?: number | null; vr?: number | null; stale: boolean } | undefined {
+  const h = d?.stockHeat?.[code];
+  if (!h || typeof h.heat !== "number" || !Number.isFinite(h.heat)) return undefined;
+  const asOf = themeAsOf(d);
+  const ref = /^\d{8}$/.test(latest) ? latest : asOf;
+  if (!asOf || weekdaysAfter(asOf, ref) > 5) return undefined;
+  return { heat: Math.max(0, Math.min(100, h.heat)), ex20: h.ex20, vr: h.vr, stale: asOf < ref };
 }

@@ -7,7 +7,7 @@
 # 其他失敗（必過項目沒過、程式錯誤）照常失敗。
 apk="$1"
 PKG=tw.ltotokkimo.stockradar
-EMU_OPTS="-no-window -gpu ${E2E_GPU:-swiftshader_indirect} -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei"
+EMU_OPTS="-no-window -gpu ${E2E_GPU:-swangle_indirect} -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei"
 REBOOTED=0
 reboot_emulator() {
   REBOOTED=1

@@ -215,10 +215,14 @@ table.cand th { text-align: right; font-weight: 600; color: var(--muted); paddin
 table.cand th:first-child, table.cand td:first-child { text-align: left; }
 table.cand td { padding: 5px 4px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
 table.cand td:first-child { white-space: normal; }
-/* 12/20 候選股一覽：股名下面一行題材標籤與個股熱度（只做顯示）；窄欄時標籤可換行，不撐寬表格 */
-.cand-theme { margin-top: 2px; line-height: 1.8; }
-.cand-theme:empty { display: none; }
-.cand-theme .ttag { white-space: normal; }
+/* 12/20 候選股一覽：股名下面自己一列（橫跨整張表）放個股熱度與題材標籤，只排一行；太長時這一列可左右滑，不撐寬表格、右邊數字和股名同一行（使用者 12/20） */
+table.cand tr.cand-sub td { border-top: 0; padding: 0 4px 6px; text-align: left; }
+table.cand tr.cand-sub:has(.cand-theme:empty) { display: none; }
+.cand-theme { width: 0; min-width: 100%; overflow-x: auto; white-space: nowrap; scrollbar-width: none; line-height: 1.6; }
+.cand-theme::-webkit-scrollbar { display: none; }
+.cand-theme .ttag:first-child { margin-left: 4px; }
+.cand-theme .ttag, .cand-theme .sheat { font-size: 10.5px; padding: 0 4px; margin-left: 3px; }
+.cand-theme .sheat { margin-left: 0; }
 .sheat { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 6px; border: 1px solid; background: var(--surface); vertical-align: 1px; margin-right: 2px; white-space: nowrap; }
 table.cand tr.grp td { background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 700; text-align: left; padding: 3px 6px; border-top: 0; }
 

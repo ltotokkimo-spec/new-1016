@@ -2063,15 +2063,15 @@ function check(ok, name, detail = "") {
   log("非選股清單", JSON.stringify({ offRows, ...offDiag }));
   check(offRows.length >= 1 && offRows.some((r) => /7861|貝爾威勒/.test(r)), "買進不在選股清單的股票：成交紀錄標「非選股清單」，但沒有阻擋", JSON.stringify({ offRows, ...offDiag }));
   await shot("05d-非選股清單提醒");
-  const cand = await page.$eval('[data-testid="candidates"]', (e) => ({ rows: e.querySelectorAll("tbody tr:not(.grp)").length, grp: e.querySelectorAll("tbody tr.grp").length, cols: e.querySelectorAll("thead th").length, over: e.querySelector("table").scrollWidth > e.querySelector("table").parentElement.clientWidth + 1 })).catch(() => null);
+  const cand = await page.$eval('[data-testid="candidates"]', (e) => ({ rows: e.querySelectorAll("tbody tr:not(.grp):not(.cand-sub)").length, grp: e.querySelectorAll("tbody tr.grp").length, cols: e.querySelectorAll("thead th").length, over: e.querySelector("table").scrollWidth > e.querySelector("table").parentElement.clientWidth + 1 })).catch(() => null);
   check(!!cand && cand.rows >= 3 && cand.rows <= 12 && cand.cols === 5 && !cand.over, "候選股一覽：依產業分組、5 欄、手機寬度不用左右滑", JSON.stringify(cand));
   const candNote = await page.$eval('[data-testid="candidates"]', (el) => el.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(/只留當日成交金額 ≥ [\d.]+ 億的大型股/.test(candNote), "候選股一覽註明成交金額門檻（只留大型股）", candNote.slice(0, 160));
   // 12/20 使用者：候選股一覽每檔股名下面加題材標籤與個股熱度（只做顯示）
   await page.waitForSelector('[data-testid="candidates"] [data-testid="stock-heat"]', { timeout: 20000 }).catch(() => {});
-  const candTheme = await page.$$eval('[data-testid="candidates"] tbody tr:not(.grp)', (rs) => rs.map((r) => ({ t: r.querySelector("td")?.innerText.replace(/\s+/g, " "), heat: r.querySelector('[data-testid="stock-heat"]')?.textContent || "", tags: r.querySelectorAll('[data-testid="theme-tag"]').length }))).catch(() => []);
+  const candTheme = await page.$$eval('[data-testid="candidates"] tbody tr:not(.grp):not(.cand-sub)', (rs) => rs.map((r) => { const sub = r.nextElementSibling?.classList.contains("cand-sub") ? r.nextElementSibling : null; const th = sub?.querySelector('[data-testid="cand-theme"]'); const nm = r.querySelector("td").getBoundingClientRect(); const px = r.querySelector("td:nth-child(2)").getBoundingClientRect(); const tags = th ? [...th.children].flatMap((c) => c.matches('[data-testid="theme-tags"]') ? [...c.children] : [c]) : []; return { t: r.querySelector("td")?.innerText.replace(/\s+/g, " "), heat: sub?.querySelector('[data-testid="stock-heat"]')?.textContent || "", tags: sub ? sub.querySelectorAll('[data-testid="theme-tag"]').length : 0, oneLine: tags.length < 2 || new Set(tags.map((x) => Math.round(x.getBoundingClientRect().top))).size === 1, pxSameRow: Math.abs((px.top + px.bottom) / 2 - (nm.top + nm.bottom) / 2) < 4 }; }));
   log("候選股題材熱度", JSON.stringify(candTheme));
-  check(candTheme.length >= 3 && candTheme.filter((r) => /^熱度 \d{1,3}$/.test(r.heat)).length >= Math.ceil(candTheme.length * 0.8) && candTheme.every((r) => r.tags <= 2) && /題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）/.test(candNote), "候選股一覽：股名下面顯示個股熱度與題材標籤（最多 2 個），註明只做顯示、不影響篩選與分數", JSON.stringify(candTheme.slice(0, 6)));
+  check(candTheme.length >= 3 && candTheme.filter((r) => /^熱度 \d{1,3}$/.test(r.heat)).length >= Math.ceil(candTheme.length * 0.8) && candTheme.every((r) => r.tags <= 2 && r.oneLine && r.pxSameRow) && /題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）/.test(candNote), "候選股一覽：股名下面一行顯示個股熱度與題材標籤（最多 2 個、排成一行，右邊數字和股名同一行），註明只做顯示、不影響篩選與分數", JSON.stringify(candTheme.slice(0, 6)));
   const candOver = await page.$eval('[data-testid="candidates"] table', (t) => t.scrollWidth > t.parentElement.clientWidth + 1).catch(() => true);
   check(!candOver, "候選股一覽加了題材與熱度後仍不用左右滑", String(candOver));
   await shot("05b-自組ETF");

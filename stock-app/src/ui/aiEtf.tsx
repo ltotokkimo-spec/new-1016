@@ -584,15 +584,16 @@ export function CandidateTable({ candidates }: { candidates: Scored[] }) {
         {groups.map((g) => (
           <>
             <tr class="grp"><td colSpan={5}>{g.sector}</td></tr>
-            {g.items.map((s) => (
+            {g.items.map((s) => (<>
               <tr>
-                <td><span class="muted num">{s.code}</span> {s.name}<div class="cand-theme" data-testid="cand-theme"><StockHeat code={s.code} /><ThemeTags code={s.code} /></div></td>
+                <td><span class="muted num">{s.code}</span> {s.name}</td>
                 <td class="num">{fmtPrice(s.close)}</td>
                 <td class="num">{s.score}</td>
                 <td class={`num ${cls(s.ret1m)}`}>{fmtPct(s.ret1m, 1)}</td>
                 <td class={`num ${cls(s.foreign5)}`}>{lots(s.foreign5)}</td>
               </tr>
-            ))}
+              <tr class="cand-sub"><td colSpan={5}><div class="cand-theme" data-testid="cand-theme"><StockHeat code={s.code} /><ThemeTags code={s.code} /></div></td></tr>
+            </>))}
           </>
         ))}
       </tbody>

@@ -484,6 +484,25 @@ function check(ok, name, detail = "") {
     check(/董事長 \S+/.test(prof.table) && /實收資本額 [\d,.]+ (億|兆)元/.test(prof.table) && /市值（估） [\d,.]+ (億|兆)元/.test(prof.table) && /成立日期 \d{4}\/\d\d\/\d\d/.test(prof.table), "個股「公司」分頁顯示董事長、資本額、市值、成立日期", prof.table.slice(0, 200));
     check(prof.biz.trim().length >= 2, "個股「公司」分頁顯示主要經營業務（做什麼產品）", prof.biz || prof.all.slice(0, 300));
   } else check(false, "個股頁有「公司」分頁");
+  // 12/20 模型對話（使用者）：「公司」旁邊加「新聞」分頁，查詢目前這檔股票（App 內列最近新聞＋外部查詢按鈕）
+  try {
+    check(!!(await page.$('[data-testid="tab-news"]')), "個股頁有「新聞」分頁", "");
+    const tabs = await page.$$eval('[data-testid="chart-tabs"] button', (bs) => bs.map((b) => b.textContent));
+    check(tabs.indexOf("新聞") === tabs.indexOf("公司") + 1, "「新聞」分頁在「公司」旁邊", JSON.stringify(tabs));
+    await page.click('[data-testid="tab-news"]');
+    await page.waitForSelector('[data-testid="stock-news-list"], [data-testid="stock-news-empty"]', { timeout: 60000 }).catch(() => {});
+    const nw = await page.evaluate(() => {
+      const nm = (document.querySelector('[data-testid="stock-news"] b')?.textContent || "").trim();
+      const links = [...document.querySelectorAll('[data-testid="stock-news-links"] a')].map((a) => ({ id: a.dataset.testid, href: a.getAttribute("href"), w: Math.round(a.getBoundingClientRect().width) }));
+      return { nm, themes: document.querySelectorAll('[data-testid="stock-news-themes"] [data-testid="theme-tag"]').length, items: [...document.querySelectorAll('[data-testid="stock-news-item"]')].map((a) => ({ t: a.querySelector(".news-title")?.textContent, ago: /前|剛剛/.test(a.querySelector(".news-meta")?.textContent || "") })), empty: !!document.querySelector('[data-testid="stock-news-empty"]'), links };
+    });
+    log("個股新聞分頁", JSON.stringify(nw).slice(0, 900));
+    const code = (detail.title.match(/\b(\d{4,6})\b/) || [])[1] || "";
+    check(nw.links.length === 5 && nw.links.every((l) => l.w > 100 && /^https:\/\//.test(l.href)) && nw.links[0].href.includes("news.google.com/search?q=") && decodeURIComponent(nw.links[0].href).includes(nw.nm) && (!code || nw.links[1].href.includes(code) && nw.links[2].href.endsWith(code)), "新聞分頁有 5 顆查詢按鈕，網址帶入這檔的名稱與代號", JSON.stringify(nw.links.slice(0, 3)));
+    check(nw.items.length >= 1 || nw.empty, "新聞分頁列出這檔最近新聞（最多 10 則），沒有時說明並仍有按鈕", `${nw.items.length} 則 empty=${nw.empty}`);
+    check(nw.items.length <= 10 && nw.items.every((i) => i.t && i.ago), "新聞每則有標題與發布時間（幾分鐘／小時／天前）", JSON.stringify(nw.items.slice(0, 3)));
+    await shot("03-個股新聞");
+  } catch (e) { check(false, "個股新聞分頁", String(e).slice(0, 200)); }
   await page.click('[data-testid="tab-k"]');
   check(!!(await page.$("canvas.candle")), "切回 K 線圖");
   check(/外資近 5 日/.test(detail.text) && /評等理由/.test(detail.text), "個股顯示外資籌碼與評等理由");

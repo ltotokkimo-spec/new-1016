@@ -58,6 +58,7 @@ import type { TurnPick } from "../engine/turning";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, lots, Markdown, Progress, RatingPill, Sheet } from "./common";
 import { limitFromChg } from "../lib/limit";
 import { IndustryTag, ThemeHeatTab, ThemeTags } from "./themeTags";
+import { StockNewsPanel } from "./stockNews";
 import { industryOf } from "../engine/themeTags";
 
 // 盤前提示（11/24 使用者：早上參考美股走勢與夜盤台指期）：選股名單仍以台股收盤資料為準（美股影響開盤就反映了），
@@ -590,8 +591,8 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
   const [barsMore, setBarsMore] = useState(true); // 更早的月份還在下載
   // 圖表分頁：台股預設「走勢」（當日分時），記住上次選的（美股只有 K 線）
   const hasProfile = s.market !== "US" && !isEtf(s.code);
-  const [chartTab, setChartTab0] = useState<"intra" | "k" | "flow" | "profile">(() => { try { const v = localStorage.getItem("detailChart"); return v === "k" || (v === "flow" && s.market !== "US") || (v === "profile" && hasProfile) ? v : "intra"; } catch { return "intra"; } });
-  const setChartTab = (t: "intra" | "k" | "flow" | "profile") => { setChartTab0(t); try { localStorage.setItem("detailChart", t); } catch { /* 不重要 */ } };
+  const [chartTab, setChartTab0] = useState<"intra" | "k" | "flow" | "profile" | "news">(() => { try { const v = localStorage.getItem("detailChart"); return v === "k" || (v === "flow" && s.market !== "US") || (v === "profile" && hasProfile) || (v === "news" && hasProfile) ? v : "intra"; } catch { return "intra"; } });
+  const setChartTab = (t: "intra" | "k" | "flow" | "profile" | "news") => { setChartTab0(t); try { localStorage.setItem("detailChart", t); } catch { /* 不重要 */ } };
   // 點方塊看詳細：近 1 週／1 月／3 月、相對 S&P 500、折溢價開說明頁；法人的方塊直接切到下面的「法人」逐日表
   const [mx, setMx] = useState<null | "1w" | "1m" | "3m" | "rs" | "nav">(null);
   const goFlows = () => { setChartTab("flow"); setTimeout(() => document.querySelector('[data-testid="chart-tabs"]')?.scrollIntoView({ behavior: "smooth", block: "start" }), 50); };
@@ -703,6 +704,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
           <button aria-pressed={chartTab === "k" || (chartTab === "flow" && s.market === "US")} onClick={() => setChartTab("k")} data-testid="tab-k">{s.market === "US" ? "K 線圖（日）" : "K 線圖"}</button>
           {s.market !== "US" && <button aria-pressed={chartTab === "flow"} onClick={() => setChartTab("flow")} data-testid="tab-flow">法人</button>}
           {hasProfile && <button aria-pressed={chartTab === "profile"} onClick={() => setChartTab("profile")} data-testid="tab-profile">公司</button>}
+          {hasProfile && <button aria-pressed={chartTab === "news"} onClick={() => setChartTab("news")} data-testid="tab-news">新聞</button>}
         </div>
         <AskClaudeButton prompt={askClaudePrompt(s, today)} />
       </div>
@@ -712,6 +714,8 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
           ? <UsIntradayChart code={s.code} />
           : chartTab === "intra"
           ? <IntradayChart code={s.code} market={s.market} prefetch={nav?.around} />
+          : chartTab === "news" && hasProfile
+          ? <StockNewsPanel code={s.code} name={s.name} market={s.market === "TPEX" ? "TPEX" : "TWSE"} />
           : chartTab === "profile" && hasProfile
           ? <ProfilePanel code={s.code} market={s.market === "TPEX" ? "TPEX" : "TWSE"} price={lq?.price ?? s.close} />
           : chartTab === "flow" && s.market !== "US"

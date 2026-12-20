@@ -24,3 +24,16 @@ describe("題材熱度", () => {
     expect(themeHeatList(d)[0].kind).toBe("up");
   });
 });
+
+import { themeSearch } from "../src/engine/themeTags";
+describe("題材個股搜尋", () => {
+  const d2: ThemeTagsData = { ...d, stocks: { "1": [{ theme: "A", role: "core" }], "5": [{ theme: "B", role: "core" }, { theme: "A", role: "related" }] }, stockHeat: { "1": { heat: 40 }, "5": { heat: 70 }, "9": { heat: 12 } } };
+  it("代號或名稱都找得到，列出題材（主要在前）與熱度；沒題材的只有熱度", () => {
+    const r = themeSearch(d2, "5", {});
+    expect(r[0]).toMatchObject({ code: "5", name: "戊", heat: 70 });
+    expect(r[0].themes.map((t) => [t.theme, t.role, t.heat])).toEqual([["B", "core", 60], ["A", "related", 40]]);
+    expect(themeSearch(d2, "甲", {})[0].code).toBe("1");
+    expect(themeSearch(d2, "水泥", { "9": "台泥水泥" })[0]).toMatchObject({ code: "9", heat: 12, themes: [] });
+    expect(themeSearch(d2, " ", {})).toEqual([]);
+  });
+});

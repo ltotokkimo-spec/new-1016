@@ -1,7 +1,7 @@
 // 12/19 題材標籤（選股小卡、個股頁）與題材相關股清單；只做顯示，不進任何選股條件或分數（見 engine/themeTags.ts）
 import { useEffect, useState } from "preact/hooks";
 import { getState, openTheme, refreshThemeTags, useStore } from "../store";
-import { EDGE_NOTE, THEME_CAVEAT, stageKind, stockHeatOf, themeHeat, themeAsOf, themeHeatList, themeMembersByHeat, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
+import { EDGE_NOTE, THEME_CAVEAT, stageKind, stockHeatOf, themeHeat, themeAsOf, themeHeatList, themeMembersByHeat, themeSearch, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
 import { pretty } from "../lib/dates";
 import { Sheet } from "./common";
 import { pushDetail } from "./detailNav";
@@ -95,6 +95,9 @@ export function ThemeHeatTab() {
   const d = useStore((s) => s.themeTags?.data);
   const twAsOf = useStore((s) => s.tw.asOf ?? "");
   const [err, setErr] = useState(false);
+  const [q, setQ] = useState("");
+  const [simple, setSimple] = useState<{ code: string; name: string } | null>(null);
+  const prices = useStore((s) => s.prices);
   useEffect(() => { void refreshThemeTags().then(() => { if (!getState().themeTags) setErr(true); }); }, []);
   if (!d) return <div class="empty" data-testid="theme-heat-empty">{err ? "題材資料下載失敗，稍後再開一次" : "下載題材資料中…"}</div>;
   const list = themeHeatList(d);
@@ -104,6 +107,33 @@ export function ThemeHeatTab() {
     <div class="notice" style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="theme-heat-asof">
       題材資料日 <b>{asOf ? pretty(asOf) : "—"}</b>{stale ? `（比最新台股資料 ${pretty(twAsOf)} 舊，每個交易日約 21:30 更新）` : ""}。題材熱度＝主要股熱度平均（0～100，個股 20 日超額報酬與量能比在全市場的百分位平均）；點題材看相關股（依熱度高到低），再點股票看個股資訊。
     </div>
+    {/* 12/20 使用者：個股搜尋，查它屬於什麼題材、題材熱度與個股熱度 */}
+    <input class="search" type="search" placeholder="搜尋個股（代號或名稱）看題材與熱度" value={q} onInput={(e) => setQ((e.target as HTMLInputElement).value)} aria-label="搜尋個股題材" data-testid="theme-search" style={{ width: "100%", boxSizing: "border-box", margin: "10px 0 4px" }} />
+    {q.trim() && (() => {
+      const names: Record<string, string> = {};
+      for (const [c, p] of Object.entries(prices)) if (p?.name) names[c] = p.name;
+      const hits = themeSearch(d, q, names);
+      const openStock = (code: string, name: string) => { const sc = getState().tw.scored.find((x) => x.code === code); if (sc) pushDetail(sc, [sc]); else setSimple({ code, name }); };
+      return <>
+        <div class="section-title"><span>搜尋「{q.trim()}」</span><span>{hits.length} 檔</span></div>
+        {hits.length === 0 ? <div class="empty" data-testid="theme-search-empty">找不到這檔股票的題材或熱度資料</div> :
+          <div class="list" data-testid="theme-search-results">
+            {hits.map((h) => (
+              <button class="item" onClick={() => openStock(h.code, h.name)} data-testid="theme-search-hit">
+                <div style={{ minWidth: 0 }}>
+                  <div class="name">{h.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{h.code}</span></div>
+                  <div class="sub" style={{ whiteSpace: "normal" }}>個股熱度 <HeatBar v={h.heat} /></div>
+                  <div class="ttline" style={{ whiteSpace: "normal", lineHeight: 1.9 }}>
+                    {h.themes.length === 0 ? <span class="muted" style={{ fontSize: "12px" }} data-testid="theme-search-none">不屬於任何題材</span> :
+                      h.themes.map((t) => <span class={`ttag tt-${t.kind} tt-${t.role}`} role="button" tabIndex={0} data-testid="theme-search-tag" onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); openTheme(t.theme); }}>{t.theme} {t.stage.replace(/^・/, "")}{t.heat === null ? "" : ` 熱度 ${Math.round(t.heat)}`}・{ROLE_LABEL[t.role]}</span>)}
+                  </div>
+                </div>
+              </button>
+            ))}
+          </div>}
+      </>;
+    })()}
+    {simple && <SimpleStockDetail code={simple.code} name={simple.name} onClose={() => setSimple(null)} />}
     <div class="section-title"><span>題材・依熱度高到低</span><span>{list.length} 個</span></div>
     <div class="list">
       {list.map((x) => (

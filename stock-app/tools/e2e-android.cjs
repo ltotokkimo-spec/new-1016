@@ -869,6 +869,22 @@ function check(ok, name, detail = "") {
     await shot("04e-題材股個股頁");
     for (let i = 0; i < 4 && (await page.$$(".sheet")).length; i++) { await page.evaluate(() => [...document.querySelectorAll('.sheet header button[aria-label="返回"]')].at(-1)?.click()); await sleep(600); }
     if ((await page.$$(".sheet")).length) { for (let i = 0; i < 3; i++) { await page.keyboard.press("Escape"); await sleep(400); } }
+    // 12/20 使用者：題材熱度分頁加個股搜尋（查台積電屬於哪些題材、題材熱度、個股熱度），題材數要和資料一致
+    {
+      const tjS = await new Promise((res) => require("https").get("https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/theme-tags.json", (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));
+      await page.click('[data-testid="sector-sub-theme"]').catch(() => {});
+      await page.waitForSelector('[data-testid="theme-search"]', { timeout: 15000 });
+      await page.fill('[data-testid="theme-search"]', "台積電");
+      await page.waitForSelector('[data-testid="theme-search-hit"], [data-testid="theme-search-empty"]', { timeout: 10000 });
+      const sr = await page.$$eval('[data-testid="theme-search-hit"]', (es) => es.slice(0, 3).map((e) => ({ name: e.querySelector(".name")?.innerText.replace(/\s+/g, " "), heat: +(e.querySelector(".heat b")?.textContent ?? -1), tags: [...e.querySelectorAll('[data-testid="theme-search-tag"]')].map((t) => t.textContent), none: !!e.querySelector('[data-testid="theme-search-none"]') })));
+      log("題材個股搜尋 台積電", JSON.stringify(sr));
+      const want = tjS ? (tjS.stocks?.["2330"] || []).filter((x) => tjS.themes?.[x.theme]).length : -1;
+      const wantHeat = tjS?.stockHeat?.["2330"]?.heat;
+      const top = sr[0] || {};
+      check(/台積電 2330/.test(top.name || "") && (want < 0 || top.tags.length === want) && (typeof wantHeat !== "number" || top.heat === Math.round(wantHeat)) && top.tags.every((t) => /熱度 \d+・(主要|相關|沾邊)$/.test(t)) && (want !== 0 || top.none), "題材熱度分頁搜尋個股：列出它屬於哪些題材（題材熱度、主要／相關／沾邊）與個股熱度", JSON.stringify({ want, wantHeat, top }));
+      await shot("04f-題材個股搜尋");
+      await page.fill('[data-testid="theme-search"]', "");
+    }
   } catch (e) { check(false, "題材熱度分頁", String(e).slice(0, 200)); }
   await page.click('[data-testid="sector-sub-strength"]').catch(() => {});
   // 12/16 族群分頁新增「盤中資金」「族群輪動」（讀 intraday.json，只做顯示）

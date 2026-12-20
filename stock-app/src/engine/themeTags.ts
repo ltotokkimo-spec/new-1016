@@ -93,3 +93,22 @@ export function stockHeatOf(d: ThemeTagsData | undefined, code: string, latest: 
   if (!asOf || weekdaysAfter(asOf, ref) > 5) return undefined;
   return { heat: Math.max(0, Math.min(100, h.heat)), ex20: h.ex20, vr: h.vr, stale: asOf < ref };
 }
+
+export interface ThemeSearchHit { code: string; name: string; heat: number | null; themes: { theme: string; role: ThemeRole; stage: string; kind: ReturnType<typeof stageKind>["kind"]; heat: number | null }[] }
+/** 12/20 族群頁「題材熱度」的個股搜尋：輸入代號或名稱，列出這檔屬於哪些題材（角色、階段、題材熱度）與個股熱度；最多 limit 筆 */
+export function themeSearch(d: ThemeTagsData | undefined, q: string, names: Record<string, string>, limit = 20): ThemeSearchHit[] {
+  const k = q.trim().toUpperCase();
+  if (!d || !k) return [];
+  const nm: Record<string, string> = {};
+  for (const ms of Object.values(d.members ?? {})) for (const m of ms ?? []) if (m?.code && m.name) nm[m.code] = m.name;
+  for (const [c, n] of Object.entries(names)) if (n) nm[c] = n;
+  const codes = new Set<string>([...Object.keys(d.stocks ?? {}), ...Object.keys(d.stockHeat ?? {})]);
+  const hit = [...codes].filter((c) => c.toUpperCase().startsWith(k) || (nm[c] ?? "").toUpperCase().includes(k));
+  hit.sort((a, b) => (a === k ? -1 : b === k ? 1 : 0) || ((nm[a] ?? "") === q.trim() ? -1 : (nm[b] ?? "") === q.trim() ? 1 : 0) || a.localeCompare(b));
+  return hit.slice(0, limit).map((code) => {
+    const h = d.stockHeat?.[code]?.heat;
+    const themes = (d.stocks?.[code] ?? []).filter((x) => x && d.themes?.[x.theme]).map((x) => ({ theme: x.theme, role: x.role, stage: String(d.themes[x.theme].stage ?? ""), kind: stageKind(String(d.themes[x.theme].stage ?? "")).kind, heat: themeHeat(d, x.theme) }))
+      .sort((a, b) => ROLE_RANK[b.role] - ROLE_RANK[a.role] || (b.heat ?? -1) - (a.heat ?? -1));
+    return { code, name: nm[code] ?? code, heat: typeof h === "number" && Number.isFinite(h) ? h : null, themes };
+  });
+}

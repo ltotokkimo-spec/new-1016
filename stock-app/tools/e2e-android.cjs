@@ -1463,6 +1463,14 @@ function check(ok, name, detail = "") {
     await shot("05d4b-剛轉強＋說明");
   }
   // 雙引擎觀察組合（11/14 新增）：成長組＋低波動組各半；dual.json 由同一次推送的回測產生，還沒上傳完就等一下
+  // 12/20：第 2 台在這裡連續兩次找不到「雙引擎」按鈕（按鈕在程式裡一定有，畫面像被 WebView 重載）→ 先記下當下畫面狀態，再點底部「自組ETF」回來等按鈕出現
+  if (!(await page.$('[data-testid="mode-dual"]'))) {
+    const diag = await page.evaluate(() => ({ url: location.href, body: document.body?.innerText.length ?? -1, sheets: document.querySelectorAll(".sheet").length, nav: !!document.querySelector("nav.tabs"), active: [...document.querySelectorAll("nav.tabs button")].findIndex((b) => b.getAttribute("aria-current") === "page" || b.classList.contains("active")), head: (document.body?.innerText || "").replace(/\s+/g, " ").slice(0, 200) })).catch((e) => ({ err: String(e).slice(0, 200) }));
+    log("找不到雙引擎按鈕，當下畫面", JSON.stringify(diag), "最近錯誤", JSON.stringify(typeof errors !== "undefined" ? errors.slice(-5) : []));
+    for (let i = 0; i < 3 && (await page.$$(".sheet")).length; i++) { await page.evaluate(() => [...document.querySelectorAll('.sheet header button[aria-label="返回"]')].at(-1)?.click()); await sleep(500); }
+    await page.click("nav.tabs button:nth-child(4)", { timeout: 15000 }).catch(() => {});
+    await page.waitForSelector('[data-testid="mode-dual"]', { timeout: 60000 });
+  }
   await page.click('[data-testid="mode-dual"]');
   // 第一次要下載 2 年多的月營收，回測可能比 App 打包晚幾分鐘發布：每 30 秒重新進這個分頁一次（重新下載），最多等 8 分鐘
   let dualTxt = "";

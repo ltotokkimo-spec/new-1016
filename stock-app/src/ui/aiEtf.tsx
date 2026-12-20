@@ -592,7 +592,7 @@ export function CandidateTable({ candidates }: { candidates: Scored[] }) {
                 <td class={`num ${cls(s.ret1m)}`}>{fmtPct(s.ret1m, 1)}</td>
                 <td class={`num ${cls(s.foreign5)}`}>{lots(s.foreign5)}</td>
               </tr>
-              <tr class="cand-sub"><td colSpan={5}><div class="cand-theme" data-testid="cand-theme"><StockHeat code={s.code} /><ThemeTags code={s.code} /><IndustryTag code={s.code} /></div></td></tr>
+              <tr class="cand-sub"><td colSpan={5}><div class="cand-theme" data-testid="cand-theme"><ThemeTags code={s.code} /><StockHeat code={s.code} /><IndustryTag code={s.code} /></div></td></tr>
             </>))}
           </>
         ))}

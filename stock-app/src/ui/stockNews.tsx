@@ -36,7 +36,7 @@ export function StockNewsPanel({ code, name, market }: { code: string; name: str
   }, [code, name]);
   const now = Date.now();
   return <div data-testid="stock-news">
-    <div style={{ marginBottom: "8px" }} data-testid="stock-news-themes"><b>{name}</b> <span class="muted num">{code}</span> <StockHeat code={code} /><ThemeTags code={code} /></div>
+    <div style={{ marginBottom: "8px" }} data-testid="stock-news-themes"><b>{name}</b> <span class="muted num">{code}</span> <ThemeTags code={code} /><StockHeat code={code} /></div>
     {st === null ? <div class="empty" data-testid="stock-news-loading">查詢「{name}」的最新消息中…</div>
       : st.views.length === 0 ? <div class="empty" data-testid="stock-news-empty">{st.failed ? "新聞來源暫時連不上，可以用下面的按鈕直接去網站查" : "最近 7 天沒查到這檔的新聞，可以用下面的按鈕去網站查"}</div>
       : <div class="news-list" data-testid="stock-news-list">

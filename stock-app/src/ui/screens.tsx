@@ -304,7 +304,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
     <button class="item" onClick={onClick} data-live={q ? "1" : undefined}>
       <div style={{ minWidth: 0 }}>
         <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <FlowTag code={s.code} compact />}{s.market === "US" && <ModelTag code={s.code} quiet />}</div>
-        {s.market !== "US" && !isEtf(s.code) && <div class="ttline"><StockHeat code={s.code} /><ThemeTags code={s.code} /><IndustryTag code={s.code} /></div>}
+        {s.market !== "US" && !isEtf(s.code) && <div class="ttline"><ThemeTags code={s.code} /><StockHeat code={s.code} /><IndustryTag code={s.code} /></div>}
         {s.market === "US" && <div class="ttline"><UsFactTags s={s} /></div>}
         <div class="sub" style={{ whiteSpace: "normal" }}>
           {showSector ? s.sector : null}
@@ -667,7 +667,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
               : <span class="muted">收盤價 {snapAsOf ? pretty(snapAsOf) : ""}（還沒抓到即時價）</span>}
           </div>
           <div class="muted" data-testid="detail-market" style={{ marginTop: "6px", fontSize: "13px" }}>{s.sector}・{s.market === "US" ? "美股" : `${s.market === "TPEX" ? "上櫃" : "上市"}${isEtf(s.code) ? " ETF" : ""}`}{s.market !== "US" && <DisposalTag code={s.code} />}</div>
-          {s.market !== "US" && !isEtf(s.code) && <div style={{ marginTop: "4px" }} data-testid="detail-themes"><StockHeat code={s.code} /><ThemeTags code={s.code} /></div>}
+          {s.market !== "US" && !isEtf(s.code) && <div style={{ marginTop: "4px" }} data-testid="detail-themes"><ThemeTags code={s.code} /><StockHeat code={s.code} /></div>}
           {s.market === "US" && usFacts(s).length > 0 && <div data-testid="detail-usfacts" style={{ marginTop: "6px", fontSize: "12px" }}><UsFactTags s={s} /><div class="muted" style={{ marginTop: "3px" }}>事實標示，不是買賣判斷（美股模型驗證沒通過，所以只列事實）</div></div>}
         </div>
         <div style={{ textAlign: "right" }}>
@@ -1322,7 +1322,7 @@ function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s:
       <div style={{ minWidth: 0 }}>
         <div class="name">{v.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{v.code}</span>{v.market !== "US" ? <ModelTag code={v.code} /> : <><ModelTag code={v.code} quiet />{v.scored && <UsFactTags s={v.scored} />}</>}{brokers && <span class="muted" style={{ fontWeight: 400, fontSize: "11px", marginLeft: "6px" }} data-testid="hold-brokers">{brokers.map((b) => BROKERS.find((x) => x.key === b)!.label).join("＋")}</span>}</div>
         {/* 12/20 使用者：持股也標處置／注意與題材（含題材熱度）；放名稱下面自己一行（名稱那行不換行，放裡面會被裁掉看不到） */}
-        {v.market !== "US" && <div class="ttline hold-tags" data-testid="hold-tags"><DisposalTag code={v.code} />{!isEtf(v.code) && <><StockHeat code={v.code} /><ThemeTags code={v.code} /></>}</div>}
+        {v.market !== "US" && <div class="ttline hold-tags" data-testid="hold-tags"><DisposalTag code={v.code} />{!isEtf(v.code) && <><ThemeTags code={v.code} /><StockHeat code={v.code} /></>}</div>}
         <div class={`num ${cls(v.pnl)}`} style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px" }} data-testid="hold-pnl"><span class="lbl" style={{ fontFamily: "var(--font)", fontSize: "11px", fontWeight: 400, color: "var(--muted)", marginRight: "4px" }}>累計損益</span>{v.market === "US" && fx ? fmtNtd(v.pnl, fx) : fmtSigned(v.pnl, v.market)}<span style={{ whiteSpace: "nowrap" }}>（{fmtPct(v.pnlPct)}）</span></div>
         <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
         {w !== undefined && (() => {

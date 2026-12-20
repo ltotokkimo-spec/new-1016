@@ -543,7 +543,8 @@ export type Picker = (j: number) => Map<string, number>;
  */
 /** 剛轉強 v2（使用者 11/30 看完條件搜尋後新增）：剛轉強＋0050 跌破 40 日線不買新的＋移動停損（買進後最高收盤跌 12% 才賣，取代「滿 20 天跌破 20 日線」；買進價 −8% 照樣停損）＋每天最多新增 4 檔 */
 /** 停損方式比較用的出場變體（12/3 使用者）：進場同原版剛轉強，只改出場 */
-export const STOP_VARIANTS: { key: string; label: string; exit: "fix" | "trail" | "lock" | "tp"; trail?: number; lockGain?: number }[] = [
+export type StopExit = "fix" | "trail" | "lock" | "tp" | "kd" | "kd5" | "ma10" | "trail_kd" | "trail_kd5" | "trail_ma10";
+export const STOP_VARIANTS: { key: string; label: string; exit: StopExit; trail?: number; lockGain?: number }[] = [
   { key: "S0_fix8", label: "S0 只有固定停損：買進價 −8%（賺錢的一直抱到跌 8% 為止）", exit: "fix" },
   { key: "S1_trail8", label: "S1 移動停損：最高收盤往下 8%", exit: "trail", trail: 0.08 },
   { key: "S1_trail10", label: "S1 移動停損：最高收盤往下 10%", exit: "trail", trail: 0.1 },
@@ -554,7 +555,35 @@ export const STOP_VARIANTS: { key: string; label: string; exit: "fix" | "trail" 
   { key: "S2_lock15_t10", label: "S2 先固定 −8%，獲利達 +15% 後改移動停損 10%", exit: "lock", lockGain: 0.15, trail: 0.1 },
   { key: "S2_lock20_t12", label: "S2 先固定 −8%，獲利達 +20% 後改移動停損 12%", exit: "lock", lockGain: 0.2, trail: 0.12 },
   { key: "S3_tp10", label: "S3 達標先賣：獲利 ≥10% 且收盤跌破 5 日線就賣（另有 −8% 固定停損）", exit: "tp" },
+  // 12/20 使用者問「KD 高檔往下、漲多翻黑能不能提前預防，現在的移動停損 12% 是最好的嗎」：同進場、只改出場，和 S1_trail12 比
+  // （KD 用收盤價算 9 日高低的版本，回測資料只有調整後收盤；死叉＝K 由上往下穿 D、且前一天 K 或 D 在 80 以上；kd5＝近 3 天內有高檔死叉且收盤跌破 5 日線）
+  { key: "S4_kd", label: "S4 KD 高檔死叉就賣（另有 −8% 固定停損，沒有移動停損）", exit: "kd" },
+  { key: "S5_kd5", label: "S5 KD 高檔死叉且收盤跌破 5 日線才賣（另有 −8% 固定停損）", exit: "kd5" },
+  { key: "S6_ma10", label: "S6 獲利 ≥10% 後收盤跌破 10 日線就賣（另有 −8% 固定停損）", exit: "ma10" },
+  { key: "S7_trail12_kd", label: "S7 移動停損 12% ＋ KD 高檔死叉就賣", exit: "trail_kd", trail: 0.12 },
+  { key: "S8_trail12_kd5", label: "S8 移動停損 12% ＋ KD 高檔死叉且跌破 5 日線就賣", exit: "trail_kd5", trail: 0.12 },
+  { key: "S9_trail12_ma10", label: "S9 移動停損 12% ＋ 獲利 ≥10% 後跌破 10 日線就賣", exit: "trail_ma10", trail: 0.12 },
 ];
+/** 12/20 收盤價版 KD(9,3,3)：RSV 用 9 日收盤的高低（回測資料只有調整後收盤） */
+export function kdFromCloses(closes: number[], n = 9): { k: number[]; d: number[] } {
+  const k: number[] = [], d: number[] = [];
+  let pk = 50, pd = 50;
+  closes.forEach((_, i) => {
+    if (i < n - 1) { k.push(NaN); d.push(NaN); return; }
+    let hi = -Infinity, lo = Infinity;
+    for (let q = i - n + 1; q <= i; q++) { if (closes[q] > hi) hi = closes[q]; if (closes[q] < lo) lo = closes[q]; }
+    const rsv = hi > lo ? ((closes[i] - lo) / (hi - lo)) * 100 : 50;
+    pk = (2 / 3) * pk + rsv / 3; pd = (2 / 3) * pd + pk / 3;
+    k.push(pk); d.push(pd);
+  });
+  return { k, d };
+}
+/** 第 p 根是否剛發生「高檔死叉」：K 由上往下穿 D，且前一根 K 或 D ≥ 80 */
+export function kdHighCross(kd: { k: number[]; d: number[] }, p: number): boolean {
+  if (p < 1) return false;
+  const k0 = kd.k[p - 1], d0 = kd.d[p - 1], k1 = kd.k[p], d1 = kd.d[p];
+  return [k0, d0, k1, d1].every(Number.isFinite) && k0 >= d0 && k1 < d1 && Math.max(k0, d0) >= 80;
+}
 export const TURNV2 = { regimeMa: 40, trail: 0.12, perDay: 4 } as const;
 /** 剛轉強 TURN+（12/6 使用者：研究結論 2017–2026 回測夏普 1.6～1.8、年化 26～28%，觀察用；進場多加近 3 月營收年增 > 0、每天最多新增 2 檔，其餘同剛轉強 v2） */
 export const TURNREV = { perDay: 2 } as const;
@@ -566,10 +595,12 @@ export const TURN_SWITCH = { revPositive: false, perDay2: false };
 export const TURN2 = { weight: 0.09, maxN: 10, perSector: 3, newPerDay: 2, minValue: 5e8, stop: 0.07, below20: 0.02, timeDays: 20, timeGain: 0.05, maxRet1m: 0.2, band: 0.03 } as const;
 /** exit（只用在原版 strict=false）：days＝持有 hold 天到期出場；trend＝收盤跌破 20 日線才出場；hybrid＝滿 hold 天後還在 20 日線上就續抱 */
 export type TurnPicker = Picker & { held: () => Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>; fill: (j: number) => { code: string; sector: string }[] };
-export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | "trail" | "fix" | "lock" | "tp"; lockGain?: number; hold?: number; revPositive?: boolean; perDay2?: boolean; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): TurnPicker {
+export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?: "days" | "trend" | "hybrid" | StopExit; lockGain?: number; hold?: number; revPositive?: boolean; perDay2?: boolean; block?: (j: number) => ReadonlySet<string>; regimeMa?: number; trail?: number; perDay?: number }): TurnPicker {
   const ind = new Map<string, Indicators>();
   const get = (code: string) => { let x = ind.get(code); if (!x) { const s = c.series.get(code); if (!s) return undefined; x = indicators(s.adj); ind.set(code, x); } return x; };
   const held = new Map<string, { j: number; entry: number; half: boolean; hot: boolean; peak: number }>();
+  const kdCache = new Map<string, { k: number[]; d: number[] }>();
+  const kdOf = (code: string, adj: number[]) => { let x = kdCache.get(code); if (!x) { x = kdFromCloses(adj); kdCache.set(code, x); } return x; };
   const bench = c.series.get(BENCH);
   const buildCands = (j: number, includeHeld: boolean) => {
       const cands: { code: string; value: number; sector: string }[] = [];
@@ -625,6 +656,15 @@ export function turnPicker(c: Ctx, o: { strict: boolean; regime: boolean; exit?:
           : o.exit === "fix" ? false
           : o.exit === "lock" ? h.peak >= h.entry * (1 + (o.lockGain ?? 0.1)) && cl < h.peak * (1 - (o.trail ?? 0.1))
           : o.exit === "tp" ? cl >= h.entry * 1.1 && cl < ma(s, j, 5)
+          : o.exit === "kd" || o.exit === "kd5" || o.exit === "trail_kd" || o.exit === "trail_kd5" ? (() => {
+            const kd = kdOf(code, s.adj);
+            const five = o.exit === "kd5" || o.exit === "trail_kd5";
+            const crossed = five ? [0, 1, 2].some((q) => kdHighCross(kd, p - q)) && cl < ma(s, j, 5) : kdHighCross(kd, p);
+            const tr = o.exit === "trail_kd" || o.exit === "trail_kd5" ? cl < h.peak * (1 - (o.trail ?? 0.12)) : false;
+            return crossed || tr;
+          })()
+          : o.exit === "ma10" ? h.peak >= h.entry * 1.1 && cl < ma(s, j, 10)
+          : o.exit === "trail_ma10" ? cl < h.peak * (1 - (o.trail ?? 0.12)) || (h.peak >= h.entry * 1.1 && cl < ma(s, j, 10))
           : o.exit === "trend" ? below : o.exit === "hybrid" ? age >= hold && below : age >= hold;
         if (cl < h.entry * 0.92 || out) held.delete(code);
       }

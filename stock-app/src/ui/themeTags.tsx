@@ -22,8 +22,8 @@ export function ThemeTags({ code }: { code: string }) {
   return <span data-testid="theme-tags" data-stale={r.stale ? "1" : "0"}>
     {r.tags.map((t) => (
       <span class={`ttag tt-${t.kind} tt-${t.role}${r.stale ? " tt-stale" : ""}`} role="button" tabIndex={0} data-testid="theme-tag" data-role={t.role}
-        title={`${t.theme} ${t.stage}（題材熱度＝主要股熱度平均 0～100；點開看相關股）`} onClick={(ev) => { stop(ev); openTheme(t.theme); }}>
-        {t.theme} {t.stage.replace(/^・/, "")}{(() => { const h = themeHeat(d, t.theme); return h === null ? "" : ` 熱度 ${Math.round(h)}`; })()}{ROLE_WORD[t.role] ? `・${ROLE_WORD[t.role]}` : ""}
+        title={`${t.theme} ${t.stage}（題材熱度＝這個題材主要股的個股熱度平均，0～100；不是這檔自己的熱度；點開看相關股）`} onClick={(ev) => { stop(ev); openTheme(t.theme); }}>
+        {t.theme} {t.stage.replace(/^・/, "")}{(() => { const h = themeHeat(d, t.theme); return h === null ? "" : ` 題材熱度 ${Math.round(h)}`; })()}{ROLE_WORD[t.role] ? `・${ROLE_WORD[t.role]}` : ""}
       </span>
     ))}
     {r.more > 0 && <span class="ttag tt-more" role="button" tabIndex={0} data-testid="theme-more" onClick={(ev) => { stop(ev); setAll(true); }}>+{r.more}</span>}
@@ -75,6 +75,7 @@ export function ThemeSheetHost() {
         {rows.length === 0 && <div class="empty">這個題材還沒有相關股清單</div>}
         {rows.length > 0 && <>
           <div class="section-title"><span>相關股・依熱度高到低</span><span>{rows.length} 檔</span></div>
+          <div class="muted" style={{ fontSize: "11.5px", margin: "-2px 0 4px" }} data-testid="theme-member-note">下面每檔的「熱度」＝個股熱度（和題材熱度不同）</div>
           {rows.some((m) => m.role === "edge") && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6, marginBottom: "4px" }} data-testid="theme-edge-note">{EDGE_NOTE}</div>}
           <div class="list" data-testid="theme-group-heat">
             {rows.map((m) => (
@@ -136,7 +137,7 @@ export function ThemeHeatTab() {
                   <div class="sub" style={{ whiteSpace: "normal" }}>個股熱度 <HeatBar v={h.heat} />{h.industry ? <span class="muted" data-testid="theme-search-industry">・產業：{h.industry}</span> : null}</div>
                   <div class="ttline" style={{ whiteSpace: "normal", lineHeight: 1.9 }}>
                     {h.themes.length === 0 ? <span class="muted" style={{ fontSize: "12px" }} data-testid="theme-search-none">不屬於任何題材</span> :
-                      h.themes.map((t) => <span class={`ttag tt-${t.kind} tt-${t.role}`} role="button" tabIndex={0} data-testid="theme-search-tag" onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); openTheme(t.theme); }}>{t.theme} {t.stage.replace(/^・/, "")}{t.heat === null ? "" : ` 熱度 ${Math.round(t.heat)}`}・{ROLE_LABEL[t.role]}</span>)}
+                      h.themes.map((t) => <span class={`ttag tt-${t.kind} tt-${t.role}`} role="button" tabIndex={0} data-testid="theme-search-tag" onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); openTheme(t.theme); }}>{t.theme} {t.stage.replace(/^・/, "")}{t.heat === null ? "" : ` 題材熱度 ${Math.round(t.heat)}`}・{ROLE_LABEL[t.role]}</span>)}
                   </div>
                 </div>
               </button>
@@ -197,7 +198,7 @@ export function ThemeHeatTab() {
         <button class="item" onClick={() => openTheme(x.theme)} data-testid="theme-heat-row">
           <div style={{ minWidth: 0 }}>
             <div class="name">{x.theme} <span class={`ttag tt-${x.kind} tt-core`} style={{ cursor: "inherit" }}>{String(x.info.stage ?? "").replace(/^・/, "")}</span></div>
-            <div class="sub" style={{ whiteSpace: "normal" }}>熱度 <HeatBar v={x.heat} /><span class="muted">・{x.members} 檔</span></div>
+            <div class="sub" style={{ whiteSpace: "normal" }}>題材熱度 <HeatBar v={x.heat} /><span class="muted">・{x.members} 檔</span></div>
             <div class="sub" style={{ whiteSpace: "normal" }}>{themeStatsText(x.info)}</div>
           </div>
           <div class="px">
@@ -221,5 +222,5 @@ export function StockHeat({ code }: { code: string }) {
   if (!h) return null;
   const k = h.heat / 100;
   const color = `rgb(${Math.round(120 + 91 * k)}, ${Math.round(128 - 81 * k)}, ${Math.round(140 - 93 * k)})`;
-  return <span class="sheat num" style={{ color, borderColor: color }} data-testid="stock-heat" title={`個股熱度 ${Math.round(h.heat)}（0～100，20 日超額報酬與量能比在全市場的百分位；只做顯示）`}>熱度 {Math.round(h.heat)}</span>;
+  return <span class="sheat num" style={{ color, borderColor: color }} data-testid="stock-heat" title={`個股熱度 ${Math.round(h.heat)}（0～100，20 日超額報酬與量能比在全市場的百分位；只做顯示）`}>個股熱度 {Math.round(h.heat)}</span>;
 }

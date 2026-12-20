@@ -223,6 +223,7 @@ table.cand tr.cand-sub:has(.cand-theme:empty) { display: none; }
 .cand-theme .ttag:first-child { margin-left: 4px; }
 .cand-theme .ttag, .cand-theme .sheat { font-size: 10.5px; padding: 0 4px; margin-left: 3px; }
 .cand-theme .sheat { margin-left: 0; }
+.ttline .sheat, [data-testid="detail-themes"] .sheat { margin-right: 4px; }
 .sheat { display: inline-block; font-size: 11px; font-weight: 700; padding: 0 5px; border-radius: 6px; border: 1px solid; background: var(--surface); vertical-align: 1px; margin-right: 2px; white-space: nowrap; }
 table.cand tr.grp td { background: var(--surface-2); color: var(--muted); font-size: 11px; font-weight: 700; text-align: left; padding: 3px 6px; border-top: 0; }
 
@@ -355,7 +356,7 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 /* 12/19：題材標籤放在名稱下面自己一行（名稱那行不換行、超出會被裁掉，標籤會看不到也點不到） */
 .item .ttline { white-space: normal; line-height: 1.9; margin-top: 1px; }
 .item .ttline:empty { display: none; }
-.item .ttline .ttag:first-child, .item .ttline .usf:first-child, .item .ttline > .dt-flag:first-child { margin-left: 0; }
+.item .ttline .ttag:first-child, .item .ttline .sheat:first-child, .item .ttline .usf:first-child, .item .ttline > .dt-flag:first-child { margin-left: 0; }
 .heat { display: inline-flex; align-items: center; gap: 4px; vertical-align: -1px; }
 .heat-track { display: inline-block; width: 60px; height: 7px; border-radius: 4px; background: rgba(120,130,150,.18); overflow: hidden; }
 .heat-track i { display: block; height: 100%; border-radius: 4px; min-width: 2px; }

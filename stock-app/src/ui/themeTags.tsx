@@ -1,7 +1,7 @@
 // 12/19 題材標籤（選股小卡、個股頁）與題材相關股清單；只做顯示，不進任何選股條件或分數（見 engine/themeTags.ts）
 import { useEffect, useState } from "preact/hooks";
 import { getState, openTheme, refreshThemeTags, useStore } from "../store";
-import { EDGE_NOTE, THEME_CAVEAT, stageKind, stockHeatOf, themeHeat, themeAsOf, themeHeatList, themeMembersByHeat, themeSearch, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
+import { EDGE_NOTE, THEME_CAVEAT, industryHeatList, industryOf, stageKind, stockHeatOf, themeHeat, themeAsOf, themeHeatList, themeMembersByHeat, themeSearch, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
 import { pretty } from "../lib/dates";
 import { Sheet } from "./common";
 import { pushDetail } from "./detailNav";
@@ -29,6 +29,15 @@ export function ThemeTags({ code }: { code: string }) {
     {r.more > 0 && <span class="ttag tt-more" role="button" tabIndex={0} data-testid="theme-more" onClick={(ev) => { stop(ev); setAll(true); }}>+{r.more}</span>}
     {r.stale && <span class="muted" style={{ fontSize: "10.5px", marginLeft: "3px" }} data-testid="theme-stale">題材 {pretty(r.asOf)}</span>}
   </span>;
+}
+
+/** 12/20 灰色「產業：光電」小標（官方產業別，跟題材分開；沒題材的股票至少有這個）；只做顯示 */
+export function IndustryTag({ code }: { code: string }) {
+  const d = useStore((s) => s.themeTags?.data);
+  useEffect(() => { void refreshThemeTags(); }, []);
+  const ind = industryOf(d, code);
+  if (!ind) return null;
+  return <span class="ttag tt-ind" data-testid="industry-tag" title="官方產業別（跟人工題材分開；只做顯示）">產業：{ind}</span>;
 }
 
 function HeatBar({ v }: { v?: number | null }) {
@@ -97,6 +106,8 @@ export function ThemeHeatTab() {
   const [err, setErr] = useState(false);
   const [q, setQ] = useState("");
   const [simple, setSimple] = useState<{ code: string; name: string } | null>(null);
+  const [view, setView] = useState<"theme" | "industry">("theme");
+  const [openInd, setOpenInd] = useState<string | null>(null);
   const prices = useStore((s) => s.prices);
   useEffect(() => { void refreshThemeTags().then(() => { if (!getState().themeTags) setErr(true); }); }, []);
   if (!d) return <div class="empty" data-testid="theme-heat-empty">{err ? "題材資料下載失敗，稍後再開一次" : "下載題材資料中…"}</div>;
@@ -122,7 +133,7 @@ export function ThemeHeatTab() {
               <button class="item" onClick={() => openStock(h.code, h.name)} data-testid="theme-search-hit">
                 <div style={{ minWidth: 0 }}>
                   <div class="name">{h.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{h.code}</span></div>
-                  <div class="sub" style={{ whiteSpace: "normal" }}>個股熱度 <HeatBar v={h.heat} /></div>
+                  <div class="sub" style={{ whiteSpace: "normal" }}>個股熱度 <HeatBar v={h.heat} />{h.industry ? <span class="muted" data-testid="theme-search-industry">・產業：{h.industry}</span> : null}</div>
                   <div class="ttline" style={{ whiteSpace: "normal", lineHeight: 1.9 }}>
                     {h.themes.length === 0 ? <span class="muted" style={{ fontSize: "12px" }} data-testid="theme-search-none">不屬於任何題材</span> :
                       h.themes.map((t) => <span class={`ttag tt-${t.kind} tt-${t.role}`} role="button" tabIndex={0} data-testid="theme-search-tag" onClick={(ev) => { ev.stopPropagation(); ev.preventDefault(); openTheme(t.theme); }}>{t.theme} {t.stage.replace(/^・/, "")}{t.heat === null ? "" : ` 熱度 ${Math.round(t.heat)}`}・{ROLE_LABEL[t.role]}</span>)}
@@ -134,6 +145,52 @@ export function ThemeHeatTab() {
       </>;
     })()}
     {simple && <SimpleStockDetail code={simple.code} name={simple.name} onClose={() => setSimple(null)} />}
+    {/* 12/20 使用者：產業熱度（官方產業別）另開小分頁，跟人工題材分開 */}
+    <div class="seg" style={{ margin: "10px 0 2px" }} data-testid="heat-view">
+      <button aria-pressed={view === "theme"} onClick={() => setView("theme")} data-testid="heat-view-theme">題材熱度</button>
+      <button aria-pressed={view === "industry"} onClick={() => setView("industry")} data-testid="heat-view-industry">產業熱度</button>
+    </div>
+    {view === "industry" ? (() => {
+      const inds = industryHeatList(d);
+      const openStock = (code: string, name: string, rows: { code: string }[]) => {
+        const sc = getState().tw.scored.find((x) => x.code === code);
+        if (sc) pushDetail(sc, rows.map((r) => getState().tw.scored.find((x) => x.code === r.code)).filter((x): x is NonNullable<typeof x> => !!x));
+        else setSimple({ code, name });
+      };
+      return <div data-testid="industry-heat">
+        <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6, margin: "6px 0" }} data-testid="industry-note">產業＝官方產業別，跟人工題材分開；熱度＝產業內流動股熱度平均（0～100）。點產業展開熱度前 15 檔，再點股票看個股資訊。</div>
+        <div class="section-title"><span>產業・依熱度高到低</span><span>{inds.length} 個</span></div>
+        {inds.length === 0 ? <div class="empty" data-testid="industry-empty">還沒有產業熱度資料（每個交易日約 21:30 更新）</div> :
+          <div class="list">
+            {inds.map((x) => <>
+              <button class="item" onClick={() => setOpenInd(openInd === x.name ? null : x.name)} data-testid="industry-row" data-open={openInd === x.name ? "1" : "0"}>
+                <div style={{ minWidth: 0 }}>
+                  <div class="name">{openInd === x.name ? "▾" : "▸"} {x.name} {x.info.stage ? <span class={`ttag tt-${x.kind} tt-core`} style={{ cursor: "inherit" }}>{String(x.info.stage).replace(/^・/, "")}</span> : null}</div>
+                  <div class="sub" style={{ whiteSpace: "normal" }}>熱度 <HeatBar v={x.heat} /><span class="muted">・{x.info.n ?? x.top.length} 檔</span></div>
+                </div>
+                <div class="px">
+                  <div class="c num"><span class="lbl">20 日超額</span><span class={typeof x.info.ex20 === "number" ? (x.info.ex20 >= 0 ? "up" : "down") : "muted"}>{pc(x.info.ex20)}</span></div>
+                  <div class="c num"><span class="lbl">檔數</span>{x.info.n ?? "—"}</div>
+                </div>
+              </button>
+              {openInd === x.name && <div class="list ind-top" data-testid="industry-top">
+                {x.top.length === 0 ? <div class="empty">沒有成分股清單</div> : x.top.map((m) => (
+                  <button class="item" onClick={() => openStock(m.code, m.name, x.top)} data-testid="industry-member">
+                    <div style={{ minWidth: 0 }}>
+                      <div class="name">{m.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{m.code}</span></div>
+                      <div class="sub" style={{ whiteSpace: "normal" }}>熱度 <HeatBar v={m.heat} /></div>
+                    </div>
+                    <div class="px">
+                      <div class="c num"><span class="lbl">20 日超額</span><span class={typeof m.ex20 === "number" ? (m.ex20 >= 0 ? "up" : "down") : "muted"}>{pc(m.ex20)}</span></div>
+                      <div class="c num"><span class="lbl">量能</span>{times(m.vr)}</div>
+                    </div>
+                  </button>
+                ))}
+              </div>}
+            </>)}
+          </div>}
+      </div>;
+    })() : <>
     <div class="section-title"><span>題材・依熱度高到低</span><span>{list.length} 個</span></div>
     <div class="list">
       {list.map((x) => (
@@ -150,6 +207,7 @@ export function ThemeHeatTab() {
         </button>
       ))}
     </div>
+    </>}
     <p class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>{THEME_CAVEAT}</p>
   </div>;
 }

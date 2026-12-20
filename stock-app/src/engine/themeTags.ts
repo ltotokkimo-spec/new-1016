@@ -5,8 +5,10 @@ import { weekdaysAfter } from "./disposalWatch";
 export type ThemeRole = "core" | "related" | "edge";
 export interface ThemeInfo { stage: string; vr?: number | null; br?: number | null; ex20?: number | null; ex5?: number | null; n?: number }
 export interface ThemeMember { code: string; name: string; role: ThemeRole; heat?: number | null; ex20?: number | null; vr?: number | null; corr?: number }
-export interface StockHeat { heat?: number | null; ex20?: number | null; vr?: number | null }
-export interface ThemeTagsData { asOf: string; note?: string; themes: Record<string, ThemeInfo>; stocks: Record<string, { theme: string; role: ThemeRole }[]>; members?: Record<string, ThemeMember[]>; stockHeat?: Record<string, StockHeat> }
+export interface StockHeat { heat?: number | null; ex20?: number | null; vr?: number | null; industry?: string }
+/** 12/20 官方產業別熱度（跟人工題材分開）；top＝熱度前 15 檔 */
+export interface IndustryInfo { n?: number; heat?: number | null; vr?: number | null; br?: number | null; ex20?: number | null; stage?: string; top?: { code: string; name: string; heat?: number | null; ex20?: number | null; vr?: number | null }[] }
+export interface ThemeTagsData { asOf: string; note?: string; themes: Record<string, ThemeInfo>; stocks: Record<string, { theme: string; role: ThemeRole }[]>; members?: Record<string, ThemeMember[]>; stockHeat?: Record<string, StockHeat>; industries?: Record<string, IndustryInfo> }
 
 export const THEME_CAVEAT = "題材雷達只做顯示，不是買賣規則（試驗 62 驗證中）。歷史上🌱起步常是假突破，🔥主升較有延續性，⚠️過熱不宜追高。";
 export const EDGE_NOTE = "沾邊＝走勢跟這個題材很像，但不在題材名單，是程式依股價算出來的，不代表公司真的做這個題材。";
@@ -94,7 +96,24 @@ export function stockHeatOf(d: ThemeTagsData | undefined, code: string, latest: 
   return { heat: Math.max(0, Math.min(100, h.heat)), ex20: h.ex20, vr: h.vr, stale: asOf < ref };
 }
 
-export interface ThemeSearchHit { code: string; name: string; heat: number | null; themes: { theme: string; role: ThemeRole; stage: string; kind: ReturnType<typeof stageKind>["kind"]; heat: number | null }[] }
+/** 12/20 個股的官方產業別（stockHeat.industry）；資料超過 5 個交易日舊仍顯示（產業別不太會變） */
+export function industryOf(d: ThemeTagsData | undefined, code: string): string | undefined {
+  const v = d?.stockHeat?.[code]?.industry;
+  return typeof v === "string" && v.trim() ? v.trim() : undefined;
+}
+
+/** 12/20 產業熱度清單：熱度高→低（同分看階段、再看檔數）；top 也依熱度高→低 */
+export function industryHeatList(d: ThemeTagsData | undefined): { name: string; info: IndustryInfo; heat: number | null; kind: ReturnType<typeof stageKind>["kind"]; top: NonNullable<IndustryInfo["top"]> }[] {
+  const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : null);
+  return Object.entries(d?.industries ?? {})
+    .filter(([, v]) => v && typeof v === "object")
+    .map(([name, info]) => ({ name, info, heat: num(info.heat), kind: stageKind(info.stage ?? "").kind, rank: stageKind(info.stage ?? "").rank,
+      top: (Array.isArray(info.top) ? info.top : []).filter((t) => t && t.code).slice().sort((a, b) => (num(b.heat) ?? -1) - (num(a.heat) ?? -1)) }))
+    .sort((a, b) => (b.heat ?? -1) - (a.heat ?? -1) || a.rank - b.rank || (b.info.n ?? 0) - (a.info.n ?? 0))
+    .map(({ rank: _r, ...x }) => x);
+}
+
+export interface ThemeSearchHit { code: string; name: string; heat: number | null; industry?: string; themes: { theme: string; role: ThemeRole; stage: string; kind: ReturnType<typeof stageKind>["kind"]; heat: number | null }[] }
 /** 12/20 族群頁「題材熱度」的個股搜尋：輸入代號或名稱，列出這檔屬於哪些題材（角色、階段、題材熱度）與個股熱度；最多 limit 筆 */
 export function themeSearch(d: ThemeTagsData | undefined, q: string, names: Record<string, string>, limit = 20): ThemeSearchHit[] {
   const k = q.trim().toUpperCase();
@@ -109,6 +128,6 @@ export function themeSearch(d: ThemeTagsData | undefined, q: string, names: Reco
     const h = d.stockHeat?.[code]?.heat;
     const themes = (d.stocks?.[code] ?? []).filter((x) => x && d.themes?.[x.theme]).map((x) => ({ theme: x.theme, role: x.role, stage: String(d.themes[x.theme].stage ?? ""), kind: stageKind(String(d.themes[x.theme].stage ?? "")).kind, heat: themeHeat(d, x.theme) }))
       .sort((a, b) => ROLE_RANK[b.role] - ROLE_RANK[a.role] || (b.heat ?? -1) - (a.heat ?? -1));
-    return { code, name: nm[code] ?? code, heat: typeof h === "number" && Number.isFinite(h) ? h : null, themes };
+    return { code, name: nm[code] ?? code, heat: typeof h === "number" && Number.isFinite(h) ? h : null, industry: industryOf(d, code), themes };
   });
 }

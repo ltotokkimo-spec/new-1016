@@ -57,7 +57,7 @@ import type { QuadPick, QuadResult } from "../engine/quad";
 import type { TurnPick } from "../engine/turning";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, lots, Markdown, Progress, RatingPill, Sheet } from "./common";
 import { limitFromChg } from "../lib/limit";
-import { ThemeHeatTab, ThemeTags } from "./themeTags";
+import { IndustryTag, ThemeHeatTab, ThemeTags } from "./themeTags";
 
 // 盤前提示（11/24 使用者：早上參考美股走勢與夜盤台指期）：選股名單仍以台股收盤資料為準（美股影響開盤就反映了），
 // 這裡只提醒「今天開盤可能大跌／大漲，買進要不要等、要不要追」。平日 05:00～13:30 顯示。
@@ -299,7 +299,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
     <button class="item" onClick={onClick} data-live={q ? "1" : undefined}>
       <div style={{ minWidth: 0 }}>
         <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <FlowTag code={s.code} compact />}{s.market === "US" && <ModelTag code={s.code} quiet />}</div>
-        {s.market !== "US" && !isEtf(s.code) && <div class="ttline"><ThemeTags code={s.code} /></div>}
+        {s.market !== "US" && !isEtf(s.code) && <div class="ttline"><ThemeTags code={s.code} /><IndustryTag code={s.code} /></div>}
         {s.market === "US" && <div class="ttline"><UsFactTags s={s} /></div>}
         <div class="sub" style={{ whiteSpace: "normal" }}>
           {s.sector}

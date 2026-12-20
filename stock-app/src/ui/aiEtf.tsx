@@ -29,7 +29,7 @@ import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdow
 import { navStats } from "../engine/navStats";
 import { compareGroups, realAsGroup, type GroupRow } from "../engine/compare";
 import { AiProgressView, AiReportView, BalanceHint, copyText } from "./screens";
-import { StockHeat, ThemeTags } from "./themeTags";
+import { IndustryTag, StockHeat, ThemeTags } from "./themeTags";
 
 /** 帶正負號的台幣金額：+1,234／-567／0 */
 const signedMoney = (x: number) => `${x < 0 ? "-" : x > 0 ? "+" : ""}${Math.round(Math.abs(x)).toLocaleString("zh-TW")}`;
@@ -592,7 +592,7 @@ export function CandidateTable({ candidates }: { candidates: Scored[] }) {
                 <td class={`num ${cls(s.ret1m)}`}>{fmtPct(s.ret1m, 1)}</td>
                 <td class={`num ${cls(s.foreign5)}`}>{lots(s.foreign5)}</td>
               </tr>
-              <tr class="cand-sub"><td colSpan={5}><div class="cand-theme" data-testid="cand-theme"><StockHeat code={s.code} /><ThemeTags code={s.code} /></div></td></tr>
+              <tr class="cand-sub"><td colSpan={5}><div class="cand-theme" data-testid="cand-theme"><StockHeat code={s.code} /><ThemeTags code={s.code} /><IndustryTag code={s.code} /></div></td></tr>
             </>))}
           </>
         ))}

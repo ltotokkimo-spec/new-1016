@@ -1143,7 +1143,9 @@ function check(ok, name, detail = "") {
   check(!futOk("日盤") || (tpeMin >= 8 * 60 + 45 && tpeMin < 9 * 60 + 5) || macro.some((m) => /^基差（期貨−現貨） [+-]?\d+ 點 (正價差|逆價差|平價)（[+-]?\d+\.\d\d%）・期貨 [\d,]+／現貨 [\d,]+/.test(m)), "有日盤時數據頁顯示基差（期貨−現貨，正價差／逆價差；08:45～09:05 現貨還沒開盤、沒有基差，略過）", JSON.stringify(macro.filter((m) => /基差/.test(m))));
   // 日盤開盤前（台灣時間 05:00～08:45，夜盤收完到日盤開盤）期交所只有昨結算價：App 會顯示「日盤 N 昨結算價」，這也算正確
   const settleOnly = futCards.some((m) => /^台指期 日盤 [\d,]{5,} 昨結算價/.test(m));
-  check(preOpen || futOk("日盤") || (settleOnly && tpeMin < 8 * 60 + 50), "數據頁顯示台指期日盤（價格、漲跌、漲跌幅；開盤前顯示昨結算價）", preOpen ? "尚未開盤，略過" : JSON.stringify(futCards));
+  // 週六、週日、週一開盤前（台灣時間）期交所沒有日盤，只剩週五夜盤的收盤資料：App 只顯示夜盤才是對的（12/20 週日晚上實測發現）
+  const tpeDow = tpeNow.getUTCDay(), futClosed = tpeDow === 6 || tpeDow === 0 || (tpeDow === 1 && tpeMin < 8 * 60 + 50);
+  check(preOpen || futOk("日盤") || (futClosed && futOk("夜盤")) || (settleOnly && tpeMin < 8 * 60 + 50), "數據頁顯示台指期日盤（價格、漲跌、漲跌幅；開盤前顯示昨結算價；週末只有夜盤收盤資料）", preOpen ? "尚未開盤，略過" : JSON.stringify(futCards));
   // 收盤漲跌家數：上市、上櫃都要有「漲 N／跌 N」，且上市家數合理（普通股約 1000 檔以上）
   check(macro.some((m) => /^上市 漲 \d+／跌 \d+ 持平 \d+/.test(m)) && macro.some((m) => /^上櫃 漲 \d+／跌 \d+ 持平 \d+/.test(m)), "顯示收盤漲跌家數（上市、上櫃）", JSON.stringify(macro.filter((m) => /漲 \d+／跌/.test(m))));
   const bsum = macro.find((m) => /^上市 漲 \d+／跌/.test(m))?.match(/漲 (\d+)／跌 (\d+) 持平 (\d+)/);

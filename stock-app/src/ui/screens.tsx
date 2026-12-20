@@ -1339,7 +1339,7 @@ function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s:
           const md = (d?: string) => (d && d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}` : "");
           const how = r.trail ? `移動停損：${md(v.since)} 加入後最高 ${fmtPrice(r.peak!)} −12%` : `成本 −8%${v.since ? `；${md(v.since)} 加入後最高價 −12% 超過它就往上移` : ""}`;
           return r.broken
-            ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)", fontWeight: 600 }} data-testid="hold-refstop" data-broken="1" data-trail={r.trail ? "1" : undefined} data-notify={v.since && v.since >= "20261221" ? "1" : undefined}>🔴 已跌破參考停損 {fmtPrice(r.stop)}（{how}・{note}）{v.since && v.since >= "20261221" ? "（背景檢查會推播通知）" : ""}</div>
+            ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)", fontWeight: 600 }} data-testid="hold-refstop" data-broken="1" data-trail={r.trail ? "1" : undefined} data-notify={v.since && v.since >= "20261221" ? "1" : undefined}>已跌破參考停損 {fmtPrice(r.stop)}（{how}・{note}）{v.since && v.since >= "20261221" ? "（背景檢查會推播通知）" : ""}</div>
             : <div class="sub muted" style={{ whiteSpace: "normal" }} data-testid="hold-refstop" data-trail={r.trail ? "1" : undefined}>參考停損 {fmtPrice(r.stop)}{Number.isFinite(r.dist) ? `（現價離停損 ${r.dist >= 0 ? "+" : ""}${(r.dist * 100).toFixed(1)}%）` : ""}・{how}，{note}</div>;
         })()}
         <div class="sub" style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip" }} data-testid="hold-advice">{v.advice.join("；")}</div>

@@ -2347,6 +2347,15 @@ function check(ok, name, detail = "") {
     return !c[1] && Math.abs(want - got) <= Math.max(1, got * 0.005); // 均價畫面四捨五入過，容許 0.5%
   });
   check(cvOk, "持股每檔顯示「買進成本」下一行「目前市值」，買進成本＝股數 × 均價", JSON.stringify(cv.slice(0, 2)));
+  // 12/20 使用者：持股也標題材（含題材熱度）與處置／注意；放名稱下面自己一行，整個看得到
+  try {
+    const tjH = await new Promise((res) => require("https").get("https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/theme-tags.json", (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));
+    await page.waitForSelector('[data-testid="hold-row"] [data-testid="hold-tags"] [data-testid="theme-tag"]', { timeout: 20000 }).catch(() => {});
+    const ht = await page.$$eval('[data-testid="hold-row"]', (rs) => rs.map((r) => { const code = /\b(\d{4,6}[A-Z]?)\b/.exec(r.querySelector(".name")?.innerText || "")?.[1] || ""; const box = r.getBoundingClientRect(); const tags = [...r.querySelectorAll('[data-testid="hold-tags"] .ttag, [data-testid="hold-tags"] .dt-flag')]; return { code, themes: [...r.querySelectorAll('[data-testid="hold-tags"] [data-testid="theme-tag"]')].map((e) => e.textContent), flags: [...r.querySelectorAll('[data-testid="hold-tags"] .dt-flag')].map((e) => e.textContent), inName: r.querySelectorAll(".name .dt-flag, .name .ttag").length, vis: tags.every((e) => { const b = e.getBoundingClientRect(); return b.width > 5 && b.left >= box.left - 1 && b.right <= box.right + 1; }) }; }));
+    log("持股題材與處置注意", JSON.stringify(ht));
+    const expect = ht.filter((h) => tjH && (tjH.stocks?.[h.code] || []).some((x) => tjH.themes?.[x.theme]));
+    check(ht.length >= 1 && ht.every((h) => h.inName === 0 && h.vis) && expect.every((h) => h.themes.length >= 1 && h.themes.every((t) => /熱度 \d+/.test(t))), "持股名稱下面一行顯示題材（含題材熱度）與處置／注意標示，整個看得到", JSON.stringify({ expect: expect.map((h) => h.code), rows: ht.slice(0, 5) }));
+  } catch (e) { check(false, "持股題材與處置注意", String(e).slice(0, 200)); }
   await shot("06-持股健檢");
   // 持股分析與建議（11/9）：摘要說明幾檔虧損；展開後每檔有動作（停損換股／攤平／續抱設條件）與回本價
   const rec = await page.$eval('[data-testid="recovery-summary"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");

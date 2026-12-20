@@ -1,7 +1,7 @@
 // 12/19 題材標籤（選股小卡、個股頁）與題材相關股清單；只做顯示，不進任何選股條件或分數（見 engine/themeTags.ts）
 import { useEffect, useState } from "preact/hooks";
 import { getState, openTheme, refreshThemeTags, useStore } from "../store";
-import { EDGE_NOTE, THEME_CAVEAT, stageKind, stockHeatOf, themeAsOf, themeHeatList, themeMembersByHeat, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
+import { EDGE_NOTE, THEME_CAVEAT, stageKind, stockHeatOf, themeHeat, themeAsOf, themeHeatList, themeMembersByHeat, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
 import { pretty } from "../lib/dates";
 import { Sheet } from "./common";
 import { pushDetail } from "./detailNav";
@@ -22,8 +22,8 @@ export function ThemeTags({ code }: { code: string }) {
   return <span data-testid="theme-tags" data-stale={r.stale ? "1" : "0"}>
     {r.tags.map((t) => (
       <span class={`ttag tt-${t.kind} tt-${t.role}${r.stale ? " tt-stale" : ""}`} role="button" tabIndex={0} data-testid="theme-tag" data-role={t.role}
-        title={`${t.theme} ${t.stage}（點開看相關股）`} onClick={(ev) => { stop(ev); openTheme(t.theme); }}>
-        {t.theme} {t.stage.replace(/^・/, "")}{ROLE_WORD[t.role] ? `・${ROLE_WORD[t.role]}` : ""}
+        title={`${t.theme} ${t.stage}（題材熱度＝主要股熱度平均 0～100；點開看相關股）`} onClick={(ev) => { stop(ev); openTheme(t.theme); }}>
+        {t.theme} {t.stage.replace(/^・/, "")}{(() => { const h = themeHeat(d, t.theme); return h === null ? "" : ` 熱度 ${Math.round(h)}`; })()}{ROLE_WORD[t.role] ? `・${ROLE_WORD[t.role]}` : ""}
       </span>
     ))}
     {r.more > 0 && <span class="ttag tt-more" role="button" tabIndex={0} data-testid="theme-more" onClick={(ev) => { stop(ev); setAll(true); }}>+{r.more}</span>}

@@ -215,6 +215,9 @@ function check(ok, name, detail = "") {
     else {
       const more = await page.$('.list .item [data-testid="theme-more"]');
       check(tags.length >= 1 && tags.length <= 2 && tags.every((t) => ent.some((e) => t.t.startsWith(e.theme + " "))) && (ent.length > 2 ? !!more : !more) && tags.every((t) => /tt-(start|up|hot|flat|cool)/.test(t.cls)), "選股小卡顯示題材標籤（最多 2 個＋「+N」，題材名＋階段、依階段上色）", JSON.stringify(tags));
+      // 12/20 使用者：題材後面加題材熱度分數（主要股熱度平均，和族群頁「題材熱度」同一個數）
+      const hv = tags.map((t) => { const th = ent.find((e) => t.t.startsWith(e.theme + " "))?.theme; const ms = (tj.members?.[th] || []).filter((m) => typeof m.heat === "number"); const core = ms.filter((m) => m.role === "core"); const use = core.length ? core : ms; const want = use.length ? Math.round(use.reduce((a, m) => a + m.heat, 0) / use.length) : null; const got = /熱度 (\d+)/.exec(t.t)?.[1]; return { t: t.t, want, got: got === undefined ? null : +got }; });
+      check(hv.length >= 1 && hv.every((x) => x.want === null ? x.got === null : x.got === x.want), "題材標籤後面顯示題材熱度分數（和資料一致）", JSON.stringify(hv));
       // 12/19 1.0.698 實測：標籤原本塞在名稱那行（不換行、超出裁掉），被推到畫面外點不到 → 改成名稱下面自己一行；這裡確認每個標籤整個看得到、點得到
       // 12/19 使用者：題材標籤不要半透明（顏色與字都實體色）
       const opa = await page.$$eval('.list .item [data-testid="theme-tag"], .list .item [data-testid="theme-more"]', (es) => es.map((e) => { let o = 1; for (let n = e; n && n !== document.body; n = n.parentElement) o *= +getComputedStyle(n).opacity; const st = getComputedStyle(e); return { t: e.textContent, o, c: st.color, bg: st.backgroundColor }; }));

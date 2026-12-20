@@ -211,16 +211,8 @@ function check(ok, name, detail = "") {
     const ent = tj && tj.stocks && tj.themes ? (tj.stocks["2330"] || []).filter((x) => tj.themes[x.theme]) : [];
     const tags = await page.waitForSelector('.list .item [data-testid="theme-tag"]', { timeout: ent.length ? 20000 : 3000 }).then(() => page.$$eval('.list .item [data-testid="theme-tag"]', (es) => es.map((e) => ({ t: e.textContent, role: e.dataset.role, cls: e.className })))).catch(() => []);
     log("題材標籤 2330", JSON.stringify({ want: ent, tags }));
-    // 12/20 模型對話（使用者「全做」）：每檔加灰色「產業：xx」小標（官方產業別，跟題材分開）
-    {
-      const wantInd = tj?.stockHeat?.["2330"]?.industry;
-      const ind = await page.$$eval('.list .item [data-testid="industry-tag"]', (es) => es.map((e) => { const r = e.getBoundingClientRect(); const it = e.closest(".item").getBoundingClientRect(); const st = getComputedStyle(e); return { t: e.textContent, inRow: r.left >= it.left - 1 && r.right <= it.right + 1 && r.width > 10, bg: st.backgroundColor }; })).catch(() => []);
-      log("產業標籤 2330", JSON.stringify({ wantInd, ind }));
-      if (!wantInd) log("題材資料還沒有產業欄位，略過產業標籤檢查");
-      else check(ind.length >= 1 && ind[0].t === `產業：${wantInd.trim()}` && ind.every((x) => x.inRow && x.bg === "rgb(107, 114, 128)"), "選股小卡每檔有灰色「產業：xx」小標（和資料一致、整個看得到）", JSON.stringify(ind));
-      const dupInd = await page.$$eval('.list .item', (es) => es.filter((e) => e.querySelector('[data-testid="industry-tag"]')).map((e) => { const tag = e.querySelector('[data-testid="industry-tag"]').textContent.replace(/^產業：/, ""); const sub = e.querySelector(".ttline + .sub")?.textContent || ""; return { tag, sub: sub.slice(0, 30), dup: sub.startsWith(tag + "・") || sub.startsWith(tag + " ") }; })).catch(() => []);
-      if (wantInd) check(dupInd.length >= 1 && dupInd.every((x) => !x.dup && /^外資5日|・外資5日/.test(x.sub)), "選股小卡產業名不重複（灰色產業小標和第二行不同時寫同一個產業）", JSON.stringify(dupInd.slice(0, 4)));
-    }
+    // 12/20 使用者：選股分頁不要灰色「產業：xx」小標（個股頁、持股頁、族群頁的產業熱度照舊）
+    { const ind = await page.$$eval('.list .item', (es) => es.filter((e) => /產業：/.test(e.querySelector(".ttline")?.textContent || "") || e.querySelector('[data-testid="industry-tag"]')).length); check(ind === 0, "選股小卡沒有灰色「產業：xx」小標", String(ind)); }
     if (!ent.length) log("台積電不在題材名單（或題材資料抓不到），略過題材標籤檢查");
     else {
       const more = await page.$('.list .item [data-testid="theme-more"]');
@@ -2161,9 +2153,6 @@ function check(ok, name, detail = "") {
   const candTheme = await page.$$eval('[data-testid="candidates"] tbody tr:not(.grp):not(.cand-sub)', (rs) => rs.map((r) => { const sub = r.nextElementSibling?.classList.contains("cand-sub") ? r.nextElementSibling : null; const th = sub?.querySelector('[data-testid="cand-theme"]'); const nm = r.querySelector("td").getBoundingClientRect(); const px = r.querySelector("td:nth-child(2)").getBoundingClientRect(); const tags = th ? [...th.children].flatMap((c) => c.matches('[data-testid="theme-tags"]') ? [...c.children] : [c]) : []; return { t: r.querySelector("td")?.innerText.replace(/\s+/g, " "), heat: sub?.querySelector('[data-testid="stock-heat"]')?.textContent || "", tags: sub ? sub.querySelectorAll('[data-testid="theme-tag"]').length : 0, oneLine: tags.length < 2 || new Set(tags.map((x) => Math.round(x.getBoundingClientRect().top))).size === 1, pxSameRow: Math.abs((px.top + px.bottom) / 2 - (nm.top + nm.bottom) / 2) < 4 }; }));
   log("候選股題材熱度", JSON.stringify(candTheme));
   check(candTheme.length >= 3 && candTheme.filter((r) => /^個股熱度 \d{1,3}$/.test(r.heat)).length >= Math.ceil(candTheme.length * 0.8) && candTheme.every((r) => r.tags <= 2 && r.oneLine && r.pxSameRow) && /題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）/.test(candNote), "候選股一覽：股名下面一行顯示個股熱度與題材標籤（最多 2 個、排成一行，右邊數字和股名同一行），註明只做顯示、不影響篩選與分數", JSON.stringify(candTheme.slice(0, 6)));
-  const candInd = await page.$$eval('[data-testid="candidates"] tr.cand-sub', (rs) => rs.map((r) => r.querySelector('[data-testid="industry-tag"]')?.textContent || ""));
-  log("候選股產業標籤", JSON.stringify(candInd));
-  check(candInd.length >= 3 && candInd.filter((t) => /^產業：\S+/.test(t)).length >= Math.ceil(candInd.length * 0.8), "候選股一覽每檔加灰色「產業：xx」小標", JSON.stringify(candInd.slice(0, 8)));
   const candOver = await page.$eval('[data-testid="candidates"] table', (t) => t.scrollWidth > t.parentElement.clientWidth + 1).catch(() => true);
   check(!candOver, "候選股一覽加了題材與熱度後仍不用左右滑", String(candOver));
   await shot("05b-自組ETF");

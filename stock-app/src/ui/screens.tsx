@@ -57,9 +57,8 @@ import type { QuadPick, QuadResult } from "../engine/quad";
 import type { TurnPick } from "../engine/turning";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, lots, Markdown, Progress, RatingPill, Sheet } from "./common";
 import { limitFromChg } from "../lib/limit";
-import { IndustryTag, StockHeat, ThemeHeatTab, ThemeTags } from "./themeTags";
+import { StockHeat, ThemeHeatTab, ThemeTags } from "./themeTags";
 import { StockNewsPanel } from "./stockNews";
-import { industryOf } from "../engine/themeTags";
 
 // 盤前提示（11/24 使用者：早上參考美股走勢與夜盤台指期）：選股名單仍以台股收盤資料為準（美股影響開盤就反映了），
 // 這裡只提醒「今天開盤可能大跌／大漲，買進要不要等、要不要追」。平日 05:00～13:30 顯示。
@@ -297,19 +296,16 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
   const price = q?.price ?? s.close;
   const chg = q && Number.isFinite(q.prevClose) ? q.price / q.prevClose - 1 : s.chg1d;
   const intraday = !!q && !q.final && (s.market === "US" || q.date === taipeiToday());
-  // 12/20 灰色「產業：xx」小標和第二行的產業名一樣時，第二行就不重複寫
-  const indTag = useStore((st) => (s.market !== "US" && !isEtf(s.code) ? industryOf(st.themeTags?.data, s.code) : undefined));
-  const showSector = !(indTag && indTag === s.sector?.trim());
   return (
     <button class="item" onClick={onClick} data-live={q ? "1" : undefined}>
       <div style={{ minWidth: 0 }}>
         <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <FlowTag code={s.code} compact />}{s.market === "US" && <ModelTag code={s.code} quiet />}</div>
-        {s.market !== "US" && !isEtf(s.code) && <div class="ttline"><ThemeTags code={s.code} /><StockHeat code={s.code} /><IndustryTag code={s.code} /></div>}
+        {s.market !== "US" && !isEtf(s.code) && <div class="ttline"><ThemeTags code={s.code} /><StockHeat code={s.code} /></div>}
         {s.market === "US" && <div class="ttline"><UsFactTags s={s} /></div>}
         <div class="sub" style={{ whiteSpace: "normal" }}>
-          {showSector ? s.sector : null}
+          {s.sector}
           {isEtf(s.code) && s.volume ? <>・量 <b class="num">{Math.round(s.volume / 1000).toLocaleString("zh-TW")}</b> 張</> : null}
-          {s.market !== "US" ? <>{showSector ? "・" : ""}外資5日 <span class={cls(s.foreign5)}>{lots(s.foreign5)}</span><DisposalTag code={s.code} /></> : <>・相對大盤 <span class={cls(s.rsVsIndex1m)}>{fmtPct(s.rsVsIndex1m)}</span></>}
+          {s.market !== "US" ? <>・外資5日 <span class={cls(s.foreign5)}>{lots(s.foreign5)}</span><DisposalTag code={s.code} /></> : <>・相對大盤 <span class={cls(s.rsVsIndex1m)}>{fmtPct(s.rsVsIndex1m)}</span></>}
         </div>
         {s.blocked?.length && !s.refOnly && s.market !== "US" ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)" }} data-testid="blocked-why">未列買入：{s.blocked.join("、")}</div> : null}
         {quad && <div class="sub" style={{ whiteSpace: "normal", display: "flex", flexWrap: "wrap", gap: "1px 10px" }} data-testid="quad-info">

@@ -31,15 +31,6 @@ export function ThemeTags({ code }: { code: string }) {
   </span>;
 }
 
-/** 12/20 灰色「產業：光電」小標（官方產業別，跟題材分開；沒題材的股票至少有這個）；只做顯示 */
-export function IndustryTag({ code }: { code: string }) {
-  const d = useStore((s) => s.themeTags?.data);
-  useEffect(() => { void refreshThemeTags(); }, []);
-  const ind = industryOf(d, code);
-  if (!ind) return null;
-  return <span class="ttag tt-ind" data-testid="industry-tag" title="官方產業別（跟人工題材分開；只做顯示）">產業：{ind}</span>;
-}
-
 function HeatBar({ v }: { v?: number | null }) {
   if (typeof v !== "number" || !Number.isFinite(v)) return <span class="muted num">—</span>;
   const h = Math.max(0, Math.min(100, v));

@@ -352,7 +352,6 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .ttag.tt-core { background: var(--tc); color: #fff; }
 .ttag.tt-related { background: var(--surface); color: var(--tc); border-color: var(--tc); }
 .ttag.tt-edge { background: var(--surface); color: var(--tc); border: 1px dashed var(--tc); font-weight: 500; }
-.ttag.tt-ind { background: #6b7280; color: #fff; cursor: inherit; font-weight: 500; }
 .ind-top { margin: 0 0 6px 14px; border-left: 2px solid var(--line); }
 .ttag.tt-more { background: var(--surface-2); color: var(--fg); border-color: var(--line); }
 /* 12/19：題材標籤放在名稱下面自己一行（名稱那行不換行、超出會被裁掉，標籤會看不到也點不到） */

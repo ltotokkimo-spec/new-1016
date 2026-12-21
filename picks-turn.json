@@ -994,6 +994,216 @@
    "date": "20261218",
    "stop": 43.38,
    "source": "剛轉強"
+  },
+  {
+   "code": "2211",
+   "name": "長榮鋼",
+   "market": "TWSE",
+   "price": 76.4,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 1.2%、RSI 52、MACD 翻正 1 天",
+    "外資＋投信近 5 日 買超 176 張"
+   ],
+   "dataDate": "20261221",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0776,
+    "asOf": {
+     "model": "20261221",
+     "disposal": "20261221",
+     "flow": "20261218"
+    }
+   },
+   "id": "20261221-2211",
+   "date": "20261221",
+   "stop": 70.29,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2610",
+   "name": "華航",
+   "market": "TWSE",
+   "price": 21.9,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 1.4%、RSI 53、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 571 張"
+   ],
+   "dataDate": "20261221",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": -0.0135,
+    "asOf": {
+     "model": "20261221",
+     "disposal": "20261221",
+     "flow": "20261218"
+    }
+   },
+   "id": "20261221-2610",
+   "date": "20261221",
+   "stop": 20.15,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2027",
+   "name": "大成鋼",
+   "market": "TWSE",
+   "price": 47.05,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 3.1%、RSI 54、MACD 翻正 2 天",
+    "外資＋投信近 5 日 買超 2,778 張"
+   ],
+   "dataDate": "20261221",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.0549,
+    "asOf": {
+     "model": "20261221",
+     "disposal": "20261221",
+     "flow": "20261218"
+    }
+   },
+   "id": "20261221-2027",
+   "date": "20261221",
+   "stop": 43.29,
+   "source": "剛轉強"
+  },
+  {
+   "code": "5522",
+   "name": "遠雄",
+   "market": "TWSE",
+   "price": 64.8,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 3.5%、RSI 62、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 157 張"
+   ],
+   "dataDate": "20261221",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0728,
+    "asOf": {
+     "model": "20261221",
+     "disposal": "20261221",
+     "flow": "20261218"
+    }
+   },
+   "id": "20261221-5522",
+   "date": "20261221",
+   "stop": 59.62,
+   "source": "剛轉強"
+  },
+  {
+   "code": "3044",
+   "name": "健鼎",
+   "market": "TWSE",
+   "price": 524,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 4.2%、RSI 54、MACD 翻正 2 天",
+    "外資＋投信近 5 日 買超 1,035 張"
+   ],
+   "dataDate": "20261221",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0793,
+    "asOf": {
+     "model": "20261221",
+     "disposal": "20261221",
+     "flow": "20261218"
+    }
+   },
+   "id": "20261221-3044",
+   "date": "20261221",
+   "stop": 482.08,
+   "source": "剛轉強"
+  },
+  {
+   "code": "6446",
+   "name": "藥華藥",
+   "market": "TWSE",
+   "price": 1290,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 4.6%、RSI 54、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 1,112 張"
+   ],
+   "dataDate": "20261221",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.0661,
+    "asOf": {
+     "model": "20261221",
+     "disposal": "20261221",
+     "flow": "20261218"
+    }
+   },
+   "id": "20261221-6446",
+   "date": "20261221",
+   "stop": 1186.8,
+   "source": "剛轉強"
+  },
+  {
+   "code": "3491",
+   "name": "昇達科",
+   "market": "TPEX",
+   "price": 1600,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 4.7%、RSI 55、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 131 張"
+   ],
+   "dataDate": "20261221",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.1594,
+    "asOf": {
+     "model": "20261221",
+     "disposal": "20261221",
+     "flow": "20261218"
+    }
+   },
+   "id": "20261221-3491",
+   "date": "20261221",
+   "stop": 1472,
+   "source": "剛轉強"
   }
  ]
 }

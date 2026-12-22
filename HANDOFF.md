@@ -495,7 +495,7 @@
 2. 「買入（10% 版）」前瞻累積（12/21 起，標準已固定，見週檢視提示詞 7-6）。
 3. 雙引擎金融股反覆換手的檢討（WEEKLY.md 最上方）。
 4. 提過但使用者沒要求：新聞分頁濾掉論壇文章、「獲利 +30% 先賣一半」做成提示、縮短題材標籤。
-5. **下次改版時一起做（使用者 12/23 同意，不用單獨發版）**：`stock-app/src/ui/modelView.tsx` 的 `MODEL_ANALYSIS_URL`、`RESEARCH_TITLE` 與註解，以及 `stock-app/test/researchLink.test.ts` 的網址，改成新模型對話 `session_01JrEEmZaN4TgWQQHgJdvucX`（標題當下再用模型資料 `model-views.json` 的 `research_title` 確認），RELEASE_NOTES.txt 檔尾加一行。這只是備用值，App 平常讀模型資料裡的連結。
+5. **下次改版時一起做（使用者 12/23 同意，不用單獨發版）**：`stock-app/src/ui/modelView.tsx` 的 `MODEL_ANALYSIS_URL`、`RESEARCH_TITLE` 與註解，以及 `stock-app/test/researchLink.test.ts` 的網址，改成新模型對話 `session_01JrEEmZaN4TgWQQHgJdvucX`，標題用「金雷達AI模型-1223」（使用者 12/23 改名，不要用「gold-radar 排程搬遷」），RELEASE_NOTES.txt 檔尾加一行。這只是備用值，App 平常讀模型資料裡的連結。
 
 ### 這個對話學到的坑
 - 個股買賣超（T86）連兩天都在 16:05～16:22 之間才出來，大盤與三大法人金額 15:33 就有。查詢一定要帶 `date=今天`，不帶會回前一個交易日。排程的公布檢查只看大盤與三大法人金額，會漏掉這一點，要自己多查個股。

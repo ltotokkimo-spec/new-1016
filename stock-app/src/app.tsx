@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "preact/hooks";
 import { autoRefresh, etfAlertsNow, findScored, init, refreshEsb, refreshMacro, refreshNews, refreshTw, refreshUs, useStore, type AiJob, type Market } from "./store";
 import type { Scored } from "./engine/score";
 import { pretty, taipeiToday } from "./lib/dates";
-import { livePolling } from "./data/twLive";
+import { liveStamp } from "./data/twLive";
 import { startDtRank } from "./data/dtRank";
 import { AiEtfScreen } from "./ui/aiEtf";
 import { EtfRankScreen } from "./ui/etfRank";
@@ -53,12 +53,8 @@ export function App() {
   const nav = next && prev ? { pos: nextIdx + 1, total: detailList.length, next: () => setDetail(next), prev: () => setDetail(prev), nextName: `${next.name} ${next.code}`, prevName: `${prev.name} ${prev.code}`, around: [1, -1, 2].map((k) => detailList[(nextIdx + k + detailList.length) % detailList.length]).filter((x, i, a) => x && x.code !== detail?.code && a.findIndex((y) => y.code === x.code) === i).map((x) => ({ code: x.code, market: x.market })) } : undefined;
   const { tw, etf, us, loaded } = useStore((s) => ({ tw: s.tw, etf: s.etf, us: s.us, loaded: s.loaded, aiEtf: s.aiEtf, prices: s.prices }));
   // 已抓到今天的台股即時價（盤中、試搓或收盤後）：頂端日期顯示今天，不要停在上個交易日的收盤
-  const liveToday = useStore((s): { date: string; final: boolean } | null => {
-    const today = taipeiToday();
-    // 收盤後（13:30 起）到傍晚評分更新前，持股價是今天的收盤價，日期也要是今天
-    const qs = Object.values(s.live).filter((q) => q && q.date === today && !q.session);
-    return qs.length ? { date: today, final: qs.every((q) => q.final) || !livePolling() } : null;
-  });
+  // 收盤後（13:30 起）到傍晚評分更新前，持股價是今天的收盤價，日期也要是今天；開盤前不算（12/23，見 liveStamp）
+  const liveToday = useStore((s) => liveStamp(s.live, taipeiToday()));
   const etfAlert = etfAlertsNow().length > 0;
   useEffect(() => { init(); startDtRank(); }, []); // 當沖排行 App 一開就在背景抓（不用等切到當沖分頁）
   // 從背景切回 App 時，資料過時就自動更新（例如傍晚 4:30 後有當天評分）
@@ -99,8 +95,8 @@ export function App() {
         </div>
         <div class="asof num">
           {market !== "US" && liveToday && (!ms.asOf || liveToday.date > ms.asOf)
-            ? <span data-testid="asof-live">台股資料 {pretty(liveToday.date)} {liveToday.final ? "收盤" : "盤中"}</span>
-            : ms.asOf ? <>{market === "US" ? "美股" : "台股"}資料 {pretty(ms.asOf)}</> : loaded ? "尚無資料" : ""}
+            ? <span data-testid="asof-live">台股資料 {pretty(liveToday.date)} {liveToday.label}</span>
+            : ms.asOf ? <>{market === "US" ? "美股" : "台股"}資料 {pretty(ms.asOf)}{market === "US" ? "" : " 收盤"}</> : loaded ? "尚無資料" : ""}
           {ms.progress && ms.status === "ready" && <div>更新中 {Math.round((ms.progress.done / Math.max(ms.progress.total, 1)) * 100)}%</div>}
         </div>
         <button class="iconbtn" aria-label="重新整理" onClick={refresh} disabled={busy}>

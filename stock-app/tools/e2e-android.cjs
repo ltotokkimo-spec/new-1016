@@ -1843,6 +1843,23 @@ function check(ok, name, detail = "") {
     const f = await page.evaluate(() => ({ sh: Number(document.querySelector("#etf-shares").value), px: Number(document.querySelector("#etf-price").value), amt: document.querySelector('[data-testid="etf-amount"]')?.value ?? null, ro: document.querySelector('[data-testid="etf-amount"]')?.readOnly }));
     check(f.amt === Math.round(f.sh * f.px).toLocaleString("en-US") && f.ro === true, "手動新增成交：成交價旁邊顯示購買金額（股數×成交價，唯讀）", JSON.stringify(f));
   }
+  // 12/23：手動新增成交要檢查輸入：中文股名、股數與成交價填反都擋下；可以補登日期
+  {
+    const px = await page.$eval("#etf-price", (e) => e.value);
+    const errOf = async () => { await page.click('[data-testid="etf-trade-save"]'); await sleep(300); return page.evaluate(() => ({ err: document.querySelector('[data-testid="etf-trade-form"] .error')?.innerText || "", sug: document.querySelector('[data-testid="trade-suggest"]')?.innerText || "", open: !!document.querySelector('[data-testid="etf-trade-form"]') })); };
+    await page.fill("#etf-code", "台積電");
+    const e1 = await errOf();
+    await shot("05a-手動新增檢查").catch(() => {});
+    if (e1.sug) await page.click('[data-testid="trade-suggest"]');
+    const codeNow = await page.$eval("#etf-code", (e) => e.value);
+    await page.fill("#etf-code", "2330");
+    await page.fill("#etf-shares", "10.5");
+    const e2 = await errOf();
+    await page.fill("#etf-shares", "10"); await page.fill("#etf-price", px);
+    const dt = await page.$eval('[data-testid="trade-date"]', (e) => ({ v: e.value, max: e.max }));
+    log("手動新增檢查", JSON.stringify({ e1, codeNow, e2, dt }));
+    check(e1.open && /2330/.test(e1.sug) && codeNow === "2330" && e2.open && /填反/.test(e2.err) && /^\d{4}-\d{2}-\d{2}$/.test(dt.v) && dt.v <= dt.max, "手動新增成交：填中文股名會提示正確代號、小數股數會擋下，並有成交日期欄位", JSON.stringify({ e1, codeNow, e2, dt }));
+  }
   await page.click('[data-testid="etf-trade-save"]');
   await page.waitForFunction(() => /贏過 0050|落後 0050|和 0050 持平/.test(document.querySelector('[data-testid="etf-summary"]').innerText), null, { timeout: 45000 });
   const etfSum = await page.$eval('[data-testid="etf-summary"]', (e) => e.innerText.replace(/\s+/g, " "));

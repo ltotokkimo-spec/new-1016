@@ -28,7 +28,7 @@ import type { BacktestResult } from "./engine/backtest";
 import type { VirtualEtf } from "./engine/virtualEtf";
 import { mergeLive, parseMoneyDjHoldings, type ActiveEtfData } from "./lib/activeEtf";
 import type { ActiveTrack } from "./engine/activeTrack";
-import { liveUrl, parseLive, preOpen, type LiveQuote } from "./data/twLive";
+import { dropPreOpen, liveUrl, parseLive, preOpen, type LiveQuote } from "./data/twLive";
 import { esbLiveUrl, parseEsbLive } from "./data/esb";
 import { twHistory } from "./data/history";
 import { stampHoldings } from "./engine/holdStop";
@@ -63,6 +63,7 @@ export interface InsightsData {
   shap?: Record<string, { plus?: string[]; minus?: string[]; plus_d?: string[]; minus_d?: string[] }>;
 }
 import type { ModelNote } from "./engine/aiEtf";
+import { insertTrades } from "./engine/tradeCheck";
 export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string; vol_pct?: number }
 export interface ModelViewsData { version: number; asOf: string; caveat?: string; views: Record<string, ModelView>; research_url?: string; research_title?: string }
 export const VIRTUAL_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/v-2wy3g7efad1c.json";
@@ -861,7 +862,7 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
     for (let i = 0; i < list.length; i += B) {
       try {
         const t0 = Date.now(), at = hms();
-        const part = parseLive(await withTimeout(fetcher(liveUrl(list.slice(i, i + B), (c) => mk.get(c))), LIVE_FETCH_MS));
+        const part = dropPreOpen(parseLive(await withTimeout(fetcher(liveUrl(list.slice(i, i + B), (c) => mk.get(c))), LIVE_FETCH_MS)));
         Object.assign(got, part);
         logLive({ at, n: Math.min(B, list.length - i), ok: Object.keys(part).length, newest: Object.values(part).map((x) => x.time).sort().at(-1), ms: Date.now() - t0 });
         set({ live: { ...state.live, ...got }, liveAt: Date.now(), liveError: undefined }); // 每一批抓到就先存，不要等全部批次
@@ -1410,10 +1411,22 @@ export async function snapshotDualNav(date = state.tw.asOf ?? taipeiToday()) {
   if (v.missing.length) return;
   await saveDualReal(recordNav(etf, date, v));
 }
-export async function addDualTrades(trades: Omit<EtfTrade, "id" | "benchPrice">[], planDay?: string) {
+/** 12/23 補登過去的成交：0050 對照用成交那天的收盤價；抓不到就用目前的價格 */
+export async function benchCloseOn(date: string): Promise<number> {
+  const now = etfPrice("0050") ?? NaN, today = taipeiToday();
+  if (date >= today) return now;
+  const months = (+today.slice(0, 4) - +date.slice(0, 4)) * 12 + (+today.slice(4, 6) - +date.slice(4, 6)) + 1;
+  try {
+    const bars = await withTimeout(twHistory(fetcher, kv, "0050", "TWSE", Math.min(months, 24)), 20_000);
+    const b = bars.filter((x) => x.date <= date && x.close > 0).at(-1);
+    return b && addDays(b.date, 10) >= date ? b.close : now;
+  } catch { return now; }
+}
+type NewTrade = Omit<EtfTrade, "id" | "benchPrice"> & { benchPrice?: number };
+export async function addDualTrades(trades: NewTrade[], planDay?: string) {
   const bench = etfPrice("0050") ?? NaN;
   const etf = dualRealOf();
-  await saveDualReal({ ...etf, trades: [...etf.trades, ...trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: bench }))], ...(planDay ? { appliedDay: planDay } : {}) });
+  await saveDualReal({ ...etf, trades: insertTrades(etf.trades, trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: t.benchPrice ?? bench }))), ...(planDay ? { appliedDay: planDay } : {}) });
   await snapshotDualNav();
 }
 export async function hideDualTrade(id: string) { const etf = dualRealOf(); await saveDualReal({ ...etf, trades: etf.trades.map((t) => (t.id === id ? { ...t, hidden: true } : t)) }); }
@@ -1460,10 +1473,10 @@ export async function snapshotTurnAcctNav(date = state.tw.asOf ?? taipeiToday())
   if (v.missing.length) return;
   await saveTurnAcct(recordNav(etf, date, v));
 }
-export async function addTurnAcctTrades(trades: Omit<EtfTrade, "id" | "benchPrice">[], planDay?: string) {
+export async function addTurnAcctTrades(trades: NewTrade[], planDay?: string) {
   const bench = etfPrice("0050") ?? NaN;
   const etf = turnAcctOf();
-  await saveTurnAcct({ ...etf, trades: [...etf.trades, ...trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: bench }))], ...(planDay ? { appliedDay: planDay } : {}) });
+  await saveTurnAcct({ ...etf, trades: insertTrades(etf.trades, trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: t.benchPrice ?? bench }))), ...(planDay ? { appliedDay: planDay } : {}) });
   await snapshotTurnAcctNav();
 }
 export async function hideTurnAcctTrade(id: string) { const etf = turnAcctOf(); await saveTurnAcct({ ...etf, trades: etf.trades.map((t) => (t.id === id ? { ...t, hidden: true } : t)) }); }
@@ -1580,11 +1593,11 @@ export async function snapshotEtfNav(date = state.tw.asOf ?? taipeiToday()) {
 /** 這檔現在不在 App 選股的「買入」清單裡嗎（只用來警告） */
 export const offListNow = (code: string) => isOffList(findScored(code, "TW"));
 
-export async function addEtfTrades(trades: Omit<EtfTrade, "id" | "benchPrice">[], fromPlan?: string, stops: Record<string, number> = {}, planDay?: string) {
+export async function addEtfTrades(trades: NewTrade[], fromPlan?: string, stops: Record<string, number> = {}, planDay?: string) {
   const bench = etfPrice("0050") ?? NaN;
-  const add = trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: bench, ...(t.side === "buy" ? { offList: offListNow(t.code) } : {}) }));
+  const add = trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: t.benchPrice ?? bench, ...(t.side === "buy" ? { offList: offListNow(t.code) } : {}) }));
   const etf = state.aiEtf;
-  await saveAiEtf({ ...etf, trades: [...etf.trades, ...add], appliedKey: fromPlan ?? etf.appliedKey, ...(planDay ? { appliedDay: planDay } : {}), stops: { ...etf.stops, ...stops } });
+  await saveAiEtf({ ...etf, trades: insertTrades(etf.trades, add), appliedKey: fromPlan ?? etf.appliedKey, ...(planDay ? { appliedDay: planDay } : {}), stops: { ...etf.stops, ...stops } });
   await snapshotEtfNav();
 }
 

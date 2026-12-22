@@ -57,6 +57,25 @@ export function parseLive(json: any): Record<string, LiveQuote> {
   return out;
 }
 
+/**
+ * 12/23：開盤前（09:00 以前）證交所的報價日期已經換成今天，但還沒有成交，價格其實是上一個交易日的收盤。
+ * 當成今天的報價會讓右上角寫「今天 收盤」、今日漲跌變 0%，所以先不要（試搓價例外）；畫面會用收盤資料。
+ */
+export function dropPreOpen(qs: Record<string, LiveQuote>, now = Date.now()): Record<string, LiveQuote> {
+  const d = new Date(now + 8 * 3600_000), today = d.toISOString().slice(0, 10).replace(/-/g, "");
+  if (d.getUTCHours() >= 9) return qs;
+  return Object.fromEntries(Object.entries(qs).filter(([, q]) => q.trial || q.date !== today));
+}
+
+/** 右上角的資料日期：今天有即時價才寫今天；開盤前只有試搓價算，沒有就回 null（改顯示收盤資料的日期） */
+export function liveStamp(live: Record<string, LiveQuote>, today: string, now = Date.now()): { date: string; label: "試搓" | "盤中" | "收盤" } | null {
+  let qs = Object.values(live).filter((q) => q && q.date === today && !q.session);
+  const early = new Date(now + 8 * 3600_000).getUTCHours() < 9;
+  if (early) qs = qs.filter((q) => q.trial);
+  if (!qs.length) return null;
+  return { date: today, label: early ? "試搓" : qs.every((q) => q.final) || !livePolling(now) ? "收盤" : "盤中" };
+}
+
 /** 台北時間是不是在開盤前試搓時段（平日 8:30～9:00） */
 export function preOpen(now = Date.now()): boolean {
   const d = new Date(now + 8 * 3600_000);

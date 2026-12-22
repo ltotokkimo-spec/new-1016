@@ -1,16 +1,4 @@
-// 12/23 個股新聞的來源盤點：看哪些「來源」其實是論壇／社群／部落格（給 engine/news.ts 的 isForum 用）
-const stocks = [["2330", "台積電"], ["2454", "聯發科"], ["2317", "鴻海"], ["2308", "台達電"], ["3529", "力旺"], ["2409", "友達"], ["3481", "群創"], ["3704", "合勤控"], ["3293", "鈊象"], ["2603", "長榮"], ["2303", "聯電"], ["6515", "穎崴"], ["3231", "緯創"], ["2609", "陽明"], ["8069", "元太"], ["3008", "大立光"], ["2344", "華邦電"], ["1519", "華城"]];
-const tag = (s, t) => (s.match(new RegExp(`<${t}[^>]*>([\\s\\S]*?)</${t}>`))?.[1] ?? "").replace(/<!\[CDATA\[|\]\]>/g, "").trim();
-const by = new Map();
-for (const [code, name] of stocks) for (const q of [`"${name}" OR "${code}" when:7d`, `"${name}" 股 when:7d`]) {
-  try {
-    const x = await (await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`, { signal: AbortSignal.timeout(20000) })).text();
-    for (const m of x.matchAll(/<item>([\s\S]*?)<\/item>/g)) {
-      const src = tag(m[1], "source"), url = m[1].match(/<source url="([^"]+)"/)?.[1] ?? "";
-      const k = `${src}｜${url}`, e = by.get(k) ?? { n: 0, t: new Set() };
-      e.n++; if (e.t.size < 3) e.t.add(`${code} ${tag(m[1], "title").slice(0, 70)}`); by.set(k, e);
-    }
-  } catch (e) { console.log("newssrc err", code, String(e).slice(0, 80)); }
-}
-console.log(`=== newssrc 來源 ${by.size} 個`);
-for (const [k, e] of [...by].sort((a, b) => b[1].n - a[1].n)) console.log(`newssrc ${e.n}\t${k}\t${[...e.t].join(" ‖ ")}`);
+// 12/23 個股新聞：查詢時排除論壇（-site:cmoney.tw）有沒有效、正規新聞會不會變多
+const stocks = [["2454", "聯發科"], ["3529", "力旺"], ["2409", "友達"], ["3704", "合勤控"], ["6515", "穎崴"], ["1519", "華城"]];
+const run = async (q) => { const x = await (await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`, { signal: AbortSignal.timeout(20000) })).text(); const it = [...x.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => m[1].match(/<source url="([^"]+)"/)?.[1] ?? ""); const f = it.filter((u) => /\/\/(www\.|mobile\.)?cmoney\.tw|facebook|vocus/.test(u)).length; return `共 ${it.length} 論壇 ${f} 正規 ${it.length - f}`; };
+for (const [c, n] of stocks) for (const q of [`"${n}" OR "${c}" when:7d`, `"${n}" 股 when:7d`]) try { console.log(`newsx ${n}｜${q}｜原本 ${await run(q)}｜排除 ${await run(q.replace(" when:7d", " -site:cmoney.tw when:7d"))}`); } catch (e) { console.log("newsx err", String(e).slice(0, 80)); }

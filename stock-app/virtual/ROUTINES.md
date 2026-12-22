@@ -12,9 +12,13 @@
 > 這份**不含任何持股、成本、損益**（repo 公開）。排程的「定義」都寫在這裡：換對話時可以**原樣重建**，不需要翻舊對話。
 > 工具：`mcp__claude-code-remote__list_triggers／create_trigger／update_trigger／delete_trigger／fire_trigger／send_later`（要先 ToolSearch 載入）；GitHub 工具 `mcp__github__actions_list／actions_run_trigger／get_job_logs`。
 
-> **12/23：對話「金雷達1205」`session_01JrEEmb22viUeb9vyvfWqSf` 要換新對話，排程尚未轉移。** 要轉的四個 id 與注意事項見 `HANDOFF.md` §9h「排程轉移」，步驟照 §D，提示詞用 `get_trigger` 讀現行原文（§E 的副本較舊）。
+> **12/23 早已轉移**：四個排程由「金雷達1205」`session_01JrEEmb22viUeb9vyvfWqSf` 轉到「金雷達排程轉移」`session_01JrEEmddgqwsx17fW9ZjEmH`，新 id 見 §A 第一段。
 
-## A. 一眼看完（2026-12-04 夜第四次轉移後；下表 #1、#2、#5 的 id 以這段為準）
+## A. 一眼看完（2026-12-23 早第五次轉移後；下表 #1、#2、#5 的 id 以這段為準）
+
+**12/23 早已轉到對話「金雷達排程轉移」`session_01JrEEmddgqwsx17fW9ZjEmH`（使用者同意）**：#1 每日 `trig_01SJZggkbj62zcCrYkARby3K`、#2 每週 `trig_01Ssnr5cLkj5TAn9wP575VDN`、#5 股市資訊 `trig_01RLayoHpUQnBtgA1cXzQdCy`（重試訊息已改成新 id）、1/5 四因子決定日 `trig_015SG2yTrZ2KMvRrT69MoCHh`（2027-01-05 09:00 台北）；提示詞照 12/23 現行原文，逐字比對過。舊的 `trig_01544BkgX1EyoRA7fsdXodeD`、`trig_01FJwidWTBMu5v56z1rFmFBv`、`trig_01RNyqRpf3EwnUmSjj3RtA61`、`trig_01AWFNXCfy4xdSnPc9FS8fQy`（綁 `session_01JrEEmb22viUeb9vyvfWqSf`「金雷達1205」）已 `enabled=false`，保留當歷史，不要重新啟用。**待驗證**：12/23（三）15:30 股市資訊、16:40 每日、12/26（六）09:50 週檢視有跑。
+
+**（以下為 12/4 夜第四次轉移的紀錄，id 已過期）**
 
 **12/4 夜已轉到對話「現況與待辦清點」`session_01JrEEmb22viUeb9vyvfWqSf`（使用者選 A 同意）**：#1 每日 `trig_01544BkgX1EyoRA7fsdXodeD`、#2 每週 `trig_01FJwidWTBMu5v56z1rFmFBv`、#5 股市資訊 `trig_01RNyqRpf3EwnUmSjj3RtA61`（重試訊息已改成新 id）、1/5 四因子決定日 `trig_01AWFNXCfy4xdSnPc9FS8fQy`（2027-01-05 09:00 台北）；提示詞照 12/4 現行原文。舊的 `trig_01Bv77hzkvvV5zhpUBiGgV5q`、`trig_0129JaJsqZgMovqR8QUpy2Wy`、`trig_01LX4wHm8WrNnssq5iMaMGvs`、`trig_01N5u7T4ikCV7mMZGAPqvsm9`（綁 `session_01JrEEmbJTeeqVnxkyndPxAp`「金雷達 1201」）已 `enabled=false`。**待驗證**：12/5（六）09:50 週檢視有跑；12/7（一）15:30 股市資訊、16:40 每日有跑。
 
@@ -57,6 +61,7 @@
 - **推送坑**：GitHub 的 path 篩選是看「整個推送範圍的所有提交」，不是只看最後一個；中間提交加 `[skip ci]` 沒用，只要最後一個提交沒有且整個範圍含 `stock-app/src` 就會觸發 App 打包與回測。要觸發 longbt 時，先把程式碼推完，**之後再單獨推 env 檔**。
 
 ## D. 換對話時的排程轉移程序（新對話第一輪就做，使用者已同意「完整轉移、舊對話停用」）
+> 下面步驟寫死的 trig id 都是舊的：要停用的是 §A 第一段那四個（含一次性的四因子決定日）；提示詞用 `get_trigger` 讀現行原文，不要用 §E。
 1. ToolSearch 載入：`select:mcp__claude-code-remote__list_triggers,mcp__claude-code-remote__create_trigger,mcp__claude-code-remote__update_trigger,mcp__claude-code-remote__get_session`。
 2. `list_triggers`（limit 100）：確認 #1、#2 還在、`enabled=true`、`persistent_session_id` 是舊對話；`get_session`（不帶參數）取得**自己的** session id。
 3. **每日排程（#1）**：`create_trigger`（`initiation: "human_request"`，預設綁定本對話）：

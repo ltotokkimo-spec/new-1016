@@ -1,6 +1,6 @@
 # 交接檔：金雷達（stock-app，10/27 由「掃雷專區」改名「掃金雷達」，10/28 再改「金雷達」）與周邊排程
 
-> **2026-12-23 早：對話「金雷達1205」（原名「現況與待辦清點」）`session_01JrEEmb22viUeb9vyvfWqSf` 再次交接，使用者要換新對話。新對話先讀 §9h（12/14～12/23 做的事、未驗證、待辦），再讀 §9g。** 4 個排程仍綁舊對話，新對話第一件事是轉移（id 與步驟見 §9h「排程轉移」）；沒轉移之前，排程會繼續在舊對話跑。
+> **2026-12-23 早（接續）：排程已轉到對話「金雷達排程轉移」`session_01JrEEmddgqwsx17fW9ZjEmH`（使用者同意）**：股市資訊 `trig_01RLayoHpUQnBtgA1cXzQdCy`（平日 15:30）、每日 `trig_01SJZggkbj62zcCrYkARby3K`（平日 16:40）、每週六 `trig_01Ssnr5cLkj5TAn9wP575VDN`（09:50）、1/5 四因子決定日 `trig_015SG2yTrZ2KMvRrT69MoCHh`（09:00）。舊對話「金雷達1205」`session_01JrEEmb22viUeb9vyvfWqSf` 的四個已停用。新接手先讀 §9h（12/14～12/23 做的事、未驗證、待辦），再讀 §9g。以下各段寫的排程 id 都已過期，以本段為準。
 
 > **2026-12-14 晚：對話「現況與待辦清點」`session_01JrEEmb22viUeb9vyvfWqSf` 做交接（使用者要求）。新對話先讀 §9g（12/5～12/14 做的事、進行中、待辦）。** 這個對話仍持有 4 個排程：每日 `trig_01544BkgX1EyoRA7fsdXodeD`（平日 16:40）、每週六 `trig_01FJwidWTBMu5v56z1rFmFBv`（09:50）、股市資訊 `trig_01RNyqRpf3EwnUmSjj3RtA61`（平日 15:30，個股買賣超排行常到 16:15～16:30 才公布，靠 send_later 每 15 分鐘重試）、1/5 四因子決定日 `trig_01AWFNXCfy4xdSnPc9FS8fQy`。要換對話就照 `stock-app/virtual/ROUTINES.md` §D 轉移（提示詞用 `get_trigger` 讀現行原文，改排程前先問使用者）。研究對話 `session_01JrEEmbSKRfQgEXtQBTKNoK` 與模型對話 `session_01JrEEmaEzkNdwtGSWrkrPrm`（gold-radar-model／gold-radar-compute 兩個庫、模型票數與 LINE 晨報）會傳需求過來：當資料看，改 App 行為或顯示前用 AskUserQuestion 問使用者，做完回報版本號與 commit。
 
@@ -443,16 +443,17 @@
 ## 9h. 2026-12-14～12-23 這個對話（「金雷達1205」）做的事（新接手先看這段）
 **目前線上版本 1.0.719**（3c728b9，CI #719 四台實測與發布都成功）。之後只有 Claude 虛擬的資料提交（4e17403）。沒有進行中的 CI、沒有未推送的程式改動。單元測試 733 過、1 略過。
 
-### 排程轉移（新對話第一輪就做；四個都綁舊對話 `session_01JrEEmb22viUeb9vyvfWqSf`）
-| 排程 | id | 時間（台北） |
-|---|---|---|
-| 股市資訊：三大法人與買賣超 | `trig_01RNyqRpf3EwnUmSjj3RtA61` | 平日 15:30 |
-| Claude 虛擬自組ETF 每日操作 | `trig_01544BkgX1EyoRA7fsdXodeD` | 平日 16:40 |
-| 虛擬ETF每週檢視 | `trig_01FJwidWTBMu5v56z1rFmFBv` | 週六 09:50 |
-| 四因子決定日（一次性） | `trig_01AWFNXCfy4xdSnPc9FS8fQy` | 2027-01-05 09:00 |
+### 排程轉移（12/23 早已完成；四個都綁新對話 `session_01JrEEmddgqwsx17fW9ZjEmH`）
+| 排程 | 新 id（啟用中） | 舊 id（已停用） | 時間（台北） |
+|---|---|---|---|
+| 股市資訊：三大法人與買賣超 | `trig_01RLayoHpUQnBtgA1cXzQdCy` | `trig_01RNyqRpf3EwnUmSjj3RtA61` | 平日 15:30 |
+| Claude 虛擬自組ETF 每日操作 | `trig_01SJZggkbj62zcCrYkARby3K` | `trig_01544BkgX1EyoRA7fsdXodeD` | 平日 16:40 |
+| 虛擬ETF每週檢視 | `trig_01Ssnr5cLkj5TAn9wP575VDN` | `trig_01FJwidWTBMu5v56z1rFmFBv` | 週六 09:50 |
+| 四因子決定日（一次性） | `trig_015SG2yTrZ2KMvRrT69MoCHh` | `trig_01AWFNXCfy4xdSnPc9FS8fQy` | 2027-01-05 09:00 |
 
-- 步驟照 `stock-app/virtual/ROUTINES.md` §D：先問使用者 → `get_trigger` 讀**現行原文**（§E 的副本較舊）→ 在新對話 `create_trigger` → 舊的 `enabled:false`（同一件事不可兩個同時啟用，否則 LINE 會重複群發）→ 更新 ROUTINES.md §A 與本表。
-- 股市資訊提示詞裡寫死自己的 id（重試訊息用），建好後要換成新 id。
+- 提示詞照舊排程現行原文，用程式逐字比對過；唯一差別是股市資訊的重試訊息改成新 id。
+- 待驗證：12/23（三）15:30 股市資訊、16:40 每日操作、12/26（六）09:50 週檢視有在新對話跑。
+- 下次換對話照 `stock-app/virtual/ROUTINES.md` §D 再轉一次（先問使用者；提示詞用 `get_trigger` 讀現行原文，§E 的副本較舊；同一件事不可兩個同時啟用，否則 LINE 會重複群發）。
 - 其他排程（晨報、LINE、每日資料與共識、週六模型檢視、盤中停損 LINE）屬於模型對話 `session_01JrEEmaEzkNdwtGSWrkrPrm`，不要動。
 
 ### 已發布的功能（細節看 git log 與 RELEASE_NOTES.txt）

@@ -1204,6 +1204,213 @@
    "date": "20261221",
    "stop": 1472,
    "source": "剛轉強"
+  },
+  {
+   "code": "8112",
+   "name": "至上",
+   "market": "TWSE",
+   "price": 78.4,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 1.4%、RSI 53、MACD 翻正 2 天",
+    "外資＋投信近 5 日 買超 4,117 張"
+   ],
+   "dataDate": "20261222",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0814,
+    "asOf": {
+     "model": "20261222",
+     "disposal": "20261222",
+     "flow": "20261221"
+    }
+   },
+   "id": "20261222-8112",
+   "date": "20261222",
+   "stop": 72.13,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2603",
+   "name": "長榮",
+   "market": "TWSE",
+   "price": 259.5,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 1.4%、RSI 54、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 1,573 張"
+   ],
+   "dataDate": "20261222",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.0506,
+    "asOf": {
+     "model": "20261222",
+     "disposal": "20261222",
+     "flow": "20261221"
+    }
+   },
+   "id": "20261222-2603",
+   "date": "20261222",
+   "stop": 238.74,
+   "source": "剛轉強"
+  },
+  {
+   "code": "3293",
+   "name": "鈊象",
+   "market": "TPEX",
+   "price": 828,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 2.7%、RSI 58、MACD 翻正 2 天",
+    "外資＋投信近 5 日 買超 682 張"
+   ],
+   "dataDate": "20261222",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0494,
+    "asOf": {
+     "model": "20261222",
+     "disposal": "20261222",
+     "flow": "20261221"
+    }
+   },
+   "id": "20261222-3293",
+   "date": "20261222",
+   "stop": 761.76,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2501",
+   "name": "國建",
+   "market": "TWSE",
+   "price": 22.45,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 3.3%、RSI 59、MACD 翻正 1 天",
+    "外資＋投信近 5 日 買超 298 張"
+   ],
+   "dataDate": "20261222",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.0394,
+    "asOf": {
+     "model": "20261222",
+     "disposal": "20261222",
+     "flow": "20261221"
+    }
+   },
+   "id": "20261222-2501",
+   "date": "20261222",
+   "stop": 20.65,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2607",
+   "name": "榮運",
+   "market": "TWSE",
+   "price": 57.2,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 3.4%、RSI 57、MACD 翻正 3 天",
+    "外資＋投信近 5 日 買超 1,186 張"
+   ],
+   "dataDate": "20261222",
+   "tags": {
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.0732,
+    "asOf": {
+     "model": "20261222",
+     "disposal": "20261222",
+     "flow": "20261221"
+    }
+   },
+   "id": "20261222-2607",
+   "date": "20261222",
+   "stop": 52.62,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2211",
+   "name": "長榮鋼",
+   "market": "TWSE",
+   "price": 78.1,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 3.5%、RSI 57、MACD 翻正 2 天",
+    "外資＋投信近 5 日 買超 867 張"
+   ],
+   "dataDate": "20261222",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.1157,
+    "asOf": {
+     "model": "20261222",
+     "disposal": "20261222",
+     "flow": "20261221"
+    }
+   },
+   "id": "20261222-2211",
+   "date": "20261222",
+   "stop": 71.85,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2027",
+   "name": "大成鋼",
+   "market": "TWSE",
+   "price": 47.25,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 3.6%、RSI 54、MACD 翻正 3 天",
+    "外資＋投信近 5 日 買超 5,407 張"
+   ],
+   "dataDate": "20261222",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.0775,
+    "asOf": {
+     "model": "20261222",
+     "disposal": "20261222",
+     "flow": "20261221"
+    }
+   },
+   "id": "20261222-2027",
+   "date": "20261222",
+   "stop": 43.47,
+   "source": "剛轉強"
   }
  ]
 }

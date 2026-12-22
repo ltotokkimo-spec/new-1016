@@ -2,16 +2,16 @@
 // 自組ETF 的三本實單與「持股」分頁共用；獨立成一個檔案，避免 screens.tsx 和 aiEtf.tsx 互相引用。
 import { useEffect, useState } from "preact/hooks";
 import { refreshInsights, saveModelNotes, useStore } from "../store";
-import { parseModelNotes } from "../engine/aiEtf";
+import { parseModelNotes, type ModelNote } from "../engine/aiEtf";
 import { taipeiToday } from "../lib/dates";
 import { copyText } from "../lib/copy";
 import { readClipboard } from "../lib/clip";
 
 /** 12/8 使用者：把最後的實單選股清單交給研究對話的模型解讀。只複製股名與代號（不含股數、價格、金額），再開研究對話，不經第三方。 */
 // 12/17 使用者：研究對話換新時連結要跟著換、不必發版 → 由研究對話寫在 model-views.json 的 research_url（及 research_title）；
-// 沒寫或格式不對才用這個預設（12/14 起的「金雷達AI模型-1214」）。
-export const MODEL_ANALYSIS_URL = "https://claude.ai/code/session_01JrEEmaEzkNdwtGSWrkrPrm";
-export const RESEARCH_TITLE = "金雷達AI模型-1214";
+// 沒寫或格式不對才用這個預設（12/23 起的「金雷達AI模型-1223」）。
+export const MODEL_ANALYSIS_URL = "https://claude.ai/code/session_01JrEEmZaN4TgWQQHgJdvucX";
+export const RESEARCH_TITLE = "金雷達AI模型-1223";
 export function researchLink(mv: { research_url?: string; research_title?: string } | undefined): { url: string; title: string; fromData: boolean } {
   const u = mv?.research_url;
   if (typeof u === "string" && /^https:\/\/claude\.ai\/code\/session_[A-Za-z0-9]{10,}$/.test(u)) return { url: u, title: (mv?.research_title || "").slice(0, 40) || u.slice(-8), fromData: true };
@@ -29,12 +29,17 @@ export function holdingDetailText(rows: { account: string; name: string; code: s
   const cost = (x: number) => (Number.isFinite(x) ? String(Math.round(x * 100) / 100) : "—");
   return ["持股明細（帳戶｜股名(代號)｜股數｜均價）：", ...ok.map((r) => `${r.account}｜${r.name}(${r.code})｜${Math.round(r.shares)}｜${cost(r.cost)}`)].join("\n");
 }
+/** 貼回的評語 5 天內才算有效 */
+export function freshNote(n: ModelNote | undefined, today = taipeiToday()): ModelNote | undefined {
+  if (!n) return undefined;
+  const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
+  return (ms(today) - ms(n.date)) / 86_400_000 <= 5 ? n : undefined;
+}
 /** 使用者貼回的逐檔文字評語（只存本機）：顯示在股名下面，超過 5 天不顯示 */
 export function ModelNoteText({ code }: { code: string }) {
   const n = useStore((s) => s.modelNotes?.[code]);
   if (!n) return <ShapLine code={code} />;
-  const ms = (x: string) => Date.parse(`${x.slice(0, 4)}-${x.slice(4, 6)}-${x.slice(6, 8)}`);
-  if (!(((ms(taipeiToday()) - ms(n.date)) / 86_400_000) <= 5)) return null;
+  if (!freshNote(n)) return null;
   const label = n.stance === "buy" ? "買進" : n.stance === "sell" ? "不看好" : "觀望";
   return (
     <div style={{ fontSize: "12px", lineHeight: 1.6, fontWeight: 400, whiteSpace: "normal", margin: "3px 0" }} data-testid="model-note">

@@ -8,6 +8,7 @@ import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard, sendToClaude } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
 import { DisposalTag } from "./disposalTag";
+import { StockNoteLine } from "./stockNote";
 import { holdRefStop } from "../engine/holdStop";
 import { holdWeights, recommendedWeight } from "../engine/holdWeight";
 import { FlowTag, IndexPosLine } from "./refTags";
@@ -246,6 +247,15 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
               <div>0050 {prettyW(regime.asOf)} 收盤 {fmtPrice(regime.close)}，跌破 20 日線（{fmtPrice(regime.ma20)}）。2018～2021 回測：這種日子的「買入」推薦，持有 10 天平均 −0.4%、輸 0050 約 0.9%；大盤在 20 日線上時平均 +1.0%。等 0050 站回 20 日線再買比較好。</div>
             </div>
           )}
+          {market === "TW" && !q.trim() && list.length > 0 && (
+            <details style={{ margin: "0 0 8px", fontSize: "12.5px", lineHeight: 1.6 }} data-testid="note-tools">
+              <summary class="muted">評語怎麼來的／請模型看新聞寫評語</summary>
+              <div class="stack" style={{ gap: "6px", marginTop: "4px" }}>
+                <div class="muted" data-testid="note-caveat">每檔的「評語」是 App 依收盤資料自動整理（動能、外資、投信、模型票數、題材、處置），沒有看新聞、沒有回測驗證，只供參考，不影響評等與分數。想要看過新聞的評語：按下面按鈕，把目前清單的前 {Math.min(NOTE_ASK_MAX, shownList.length)} 檔交給研究對話，再把回覆貼回來，會顯示在每檔下面 5 天。</div>
+                <ModelAnalysisButton codes={shownList.slice(0, NOTE_ASK_MAX).map((x) => x.code)} name={(c) => shownList.find((x) => x.code === c)?.name ?? c} tid="model-analysis-picks" kind={`選股頁・${filter === "買入10" ? "買入（10% 版）" : filter}`} label="請模型寫評語" suffix={NOTE_ASK} paste />
+              </div>
+            </details>
+          )}
           {market === "US" && <UsLookup q={q} found={list.length > 0} />}
           {list.length === 0 ? (
             <div class="empty">
@@ -277,6 +287,10 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
     </div>
   );
 }
+
+/** 12/23 選股清單的「請模型寫評語」：一次最多 10 檔（太多檔會很花額度）；格式和實單的「貼上模型評語」相同 */
+const NOTE_ASK_MAX = 10;
+const NOTE_ASK = '請逐檔查近 7 天新聞、重大訊息與法人買賣，各寫 2～3 句白話評語（含一個風險），傾向用 buy／watch／sell。回覆最後附 json：{"type":"model-notes","date":"YYYYMMDD","notes":{"代號":{"stance":"buy","text":"評語"}}}';
 
 /** 12/19 試驗 59：買入（10% 版）＝現行買入，但排除近 1 週（5 個交易日，還原除權息）漲 ≥ 10% 的；前週漲幅算不出來的照現行買入 */
 function inBuy10(s: Scored): boolean { return s.rating === "買入" && !isEtf(s.code) && !(Number.isFinite(s.ret1w) && s.ret1w >= BUY10.limit); }
@@ -330,6 +344,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
         <RatingPill rating={s.market === "US" ? "觀察" : s.refOnly ? "參考" : s.rating} rebound={s.market === "US" ? false : s.rebound} />
         {s.market === "US" ? null : quad ? <div class="score num" data-testid="quad-rank" style={{ textAlign: "right", lineHeight: 1.5, marginTop: "4px" }}><b>四因子 第 {quad.rank} 名</b><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>四因子評分 {Math.round(quad.score * 100)}</div><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>買入評分 {s.score}</div></div> : <div class="score num">分數 {s.score}</div>}
       </div>
+      {s.market !== "US" && !isEtf(s.code) && <StockNoteLine s={s} />}
     </button>
   );
 }
@@ -731,7 +746,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
       )}
 
       {s.noScore ? <div class="section-title"><span>為什麼沒有評分</span></div> : <div class="section-title"><span>{s.refOnly ? "分數說明（ETF 只供參考）" : s.market === "US" ? "分數說明（美股不給評等，只供參考）" : "評等理由"}</span><span>動能 {Math.round(s.momentum * 100)}・{s.market === "US" ? "趨勢" : "籌碼"} {Math.round(s.flow * 100)}・族群 {Math.round(s.sectorScore * 100)}</span></div>}
-      <div class="card"><ul class="reasons">{s.reasons.map((r) => <li>{r}</li>)}</ul></div>
+      <div class="card">{s.market !== "US" && !isEtf(s.code) && <StockNoteLine s={s} full />}<ul class="reasons">{s.reasons.map((r) => <li>{r}</li>)}</ul></div>
 
       {holding && (
         <>

@@ -38,6 +38,14 @@ export function parseCnyes(j: any): NewsItem[] {
   })).filter((x: NewsItem) => Number.isFinite(x.at) && x.at > 0);
 }
 
+/** 12/23 使用者：新聞濾掉論壇文章。12/23 實際盤點 18 檔股票的 Google 新聞：CMoney「股市爆料同學會」約 330 則全是網友貼文，另有 Facebook、方格子。
+ *  看網站網址，不看名稱：「CMoney投資網誌」（cmnews.com.tw）是新聞稿，要保留。 */
+const FORUM_HOST = /(^|\.)(cmoney\.tw|ptt\.cc|dcard\.tw|mobile01\.com|facebook\.com|threads\.(net|com)|instagram\.com|reddit\.com|youtube\.com|x\.com|twitter\.com|vocus\.cc|pixnet\.net|medium\.com)$/i;
+export function isForum(title: string, site = ""): boolean {
+  const host = site.replace(/^https?:\/\//i, "").split(/[/:?]/)[0];
+  return FORUM_HOST.test(host) || /股市爆料同學會|批踢踢|PTT\s*(股票|Stock)板|[-|｜]\s*(Dcard|Mobile01|方格子)/i.test(title);
+}
+
 /** Google 新聞 RSS：<item><title>標題 - 媒體</title><link>…</link><pubDate>…</pubDate><source>媒體</source></item> */
 export function parseGoogleRss(xml: string): NewsItem[] {
   const out: NewsItem[] = [];
@@ -45,6 +53,7 @@ export function parseGoogleRss(xml: string): NewsItem[] {
     const it = m[1];
     const get = (tag: string) => stripTags(it.match(new RegExp(`<${tag}[^>]*>([\\s\\S]*?)</${tag}>`))?.[1] ?? "");
     let title = get("title");
+    if (isForum(title, it.match(/<source[^>]*\burl="([^"]+)"/)?.[1])) continue;
     const source = get("source") || title.match(/ - ([^-]+)$/)?.[1]?.trim() || "Google 新聞";
     title = title.replace(new RegExp(` - ${source.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), "").trim();
     const at = Date.parse(get("pubDate"));

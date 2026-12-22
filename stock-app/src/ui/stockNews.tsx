@@ -51,6 +51,6 @@ export function StockNewsPanel({ code, name, market }: { code: string; name: str
     <div class="stack" style={{ gap: "6px" }} data-testid="stock-news-links">
       {stockNewsLinks(code, name, market).map((l) => <a class="btn secondary block" href={l.url} target="_blank" rel="noreferrer" data-testid={`news-link-${l.id}`}>{l.label}</a>)}
     </div>
-    <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, marginTop: "6px" }}>新聞與題材只供參考，不影響分數與評等。</div>
+    <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, marginTop: "6px" }}>已濾掉論壇與社群貼文（股市爆料同學會、PTT、Dcard、Facebook 等）。新聞與題材只供參考，不影響分數與評等。</div>
   </div>;
 }

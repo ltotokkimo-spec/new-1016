@@ -141,6 +141,27 @@ function check(ok, name, detail = "") {
     const els = [...document.querySelectorAll('[data-testid="pick-day"]')];
     return els.length >= 3 ? els.slice(0, 3).map((e) => e.closest(".item").querySelector(".px").innerText.replace(/\s+/g, " ")) : null;
   }, null, { timeout: 30000 }).then((h) => h.jsonValue()).catch(() => null);
+  // 12/23 使用者：選股清單每檔直接寫評語（不用點進去看）；「請模型寫評語」最多帶 10 檔，不含股數與價格
+  try {
+    const sn = await page.evaluate(() => { const its = [...document.querySelectorAll(".list .item")]; return { n: its.length, rows: its.map((e) => { const x = e.querySelector('[data-testid="stock-note"]'); if (!x) return null; const r = x.getBoundingClientRect(), p = e.getBoundingClientRect(); return { t: x.textContent, v: x.dataset.view, rate: /離場/.test(e.querySelector(".pill, .rating")?.textContent || ""), ok: r.width > 200 && r.left >= p.left - 1 && r.right <= p.right + 1 && x.scrollWidth <= x.clientWidth + 1 }; }) }; });
+    log("選股逐檔評語", JSON.stringify(sn.rows.slice(0, 6)));
+    check(sn.n > 0 && sn.rows.every((x) => x && /^評語：(偏正面|有利有弊|偏負面)/.test(x.t) && /優點：|留意：|沒有明顯/.test(x.t) && !/NaN|undefined|Infinity/.test(x.t) && x.ok), "選股清單每檔都有評語（優點／留意），文字完整、沒有超出畫面", JSON.stringify(sn.rows.find((x) => !x || !x.ok) || sn.rows[0]));
+    await page.click('[data-testid="note-tools"] > summary');
+    const nt = await page.evaluate(() => ({ cav: document.querySelector('[data-testid="note-caveat"]')?.innerText || "", txt: document.querySelector('[data-testid="model-analysis-picks-text"]')?.innerText || "", href: document.querySelector('[data-testid="model-analysis-picks"]')?.getAttribute("href") || "", paste: !!document.querySelector('[data-testid="note-tools"] [data-testid="model-note-paste-btn"]') }));
+    log("請模型寫評語", JSON.stringify(nt));
+    const nCodes = (nt.txt.split("\n")[0].match(/\(\d{4,6}[A-Z]?\)/g) || []).length;
+    check(/沒有看新聞、沒有回測驗證/.test(nt.cav) && nCodes >= 1 && nCodes <= 10 && /【模型分析・選股頁・/.test(nt.txt) && /model-notes/.test(nt.txt) && /^https:\/\/claude\.ai\/code\/session_/.test(nt.href) && nt.paste, "選股頁可請模型寫評語（最多 10 檔、有貼上按鈕、寫明自動評語沒看新聞）", JSON.stringify({ nCodes, ...nt }).slice(0, 300));
+    // 貼回評語後顯示在那一檔下面
+    const c0 = /\((\d{4,6}[A-Z]?)\)/.exec(nt.txt)?.[1];
+    const d8 = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10).replace(/-/g, "");
+    await page.evaluate(() => { document.querySelector('[data-testid="note-tools"] [data-testid="model-note-manual"]').closest("details").open = true; });
+    await page.fill('[data-testid="note-tools"] [data-testid="model-note-manual"]', JSON.stringify({ type: "model-notes", date: d8, notes: { [c0]: { stance: "watch", text: "測試評語：營收成長，但短線漲多。" } } }));
+    await page.click('[data-testid="note-tools"] [data-testid="model-note-manual-save"]');
+    const nn = await page.waitForSelector('.list .item [data-testid="stock-note-news"]', { timeout: 5000 }).then((h) => h.evaluate((e) => ({ t: e.textContent, item: e.closest(".item").innerText.slice(0, 40) }))).catch(() => null);
+    check(!!nn && /看過新聞：觀望/.test(nn.t) && /測試評語/.test(nn.t) && nn.item.includes(c0), "貼回的評語顯示在那一檔下面", JSON.stringify(nn));
+    await shot("02-選股-逐檔評語");
+    await page.click('[data-testid="note-tools"] > summary');
+  } catch (e) { check(false, "選股逐檔評語", String(e).slice(0, 200)); }
   log("選股今日漲跌", JSON.stringify(pickDay));
   check(!!pickDay && pickDay.every((t) => /(現價|試搓(?:舊價)?|收盤).*今日\s*[+-]?\d/.test(t)), "選股每列顯示今日漲跌", JSON.stringify(pickDay));
   // 大盤弱勢標註（11/24）：0050 跌破 20 日線時「買入」清單上方有提醒；有出現就要寫清楚原因與數字
@@ -491,13 +512,14 @@ function check(ok, name, detail = "") {
     const nw = await page.evaluate(() => {
       const nm = (document.querySelector('[data-testid="stock-news"] b')?.textContent || "").trim();
       const links = [...document.querySelectorAll('[data-testid="stock-news-links"] a')].map((a) => ({ id: a.dataset.testid, href: a.getAttribute("href"), w: Math.round(a.getBoundingClientRect().width) }));
-      return { nm, themes: document.querySelectorAll('[data-testid="stock-news-themes"] [data-testid="theme-tag"]').length, items: [...document.querySelectorAll('[data-testid="stock-news-item"]')].map((a) => ({ t: a.querySelector(".news-title")?.textContent, ago: /前|剛剛/.test(a.querySelector(".news-meta")?.textContent || "") })), empty: !!document.querySelector('[data-testid="stock-news-empty"]'), links };
+      return { nm, themes: document.querySelectorAll('[data-testid="stock-news-themes"] [data-testid="theme-tag"]').length, items: [...document.querySelectorAll('[data-testid="stock-news-item"]')].map((a) => ({ t: a.querySelector(".news-title")?.textContent, src: a.querySelector(".news-meta")?.textContent || "", ago: /前|剛剛/.test(a.querySelector(".news-meta")?.textContent || "") })), empty: !!document.querySelector('[data-testid="stock-news-empty"]'), links };
     });
     log("個股新聞分頁", JSON.stringify(nw).slice(0, 900));
     const code = (detail.title.match(/\b(\d{4,6})\b/) || [])[1] || "";
     check(nw.links.length === 5 && nw.links.every((l) => l.w > 100 && /^https:\/\//.test(l.href)) && nw.links[0].href.includes("news.google.com/search?q=") && decodeURIComponent(nw.links[0].href).includes(nw.nm) && (!code || nw.links[1].href.includes(code) && nw.links[2].href.endsWith(code)), "新聞分頁有 5 顆查詢按鈕，網址帶入這檔的名稱與代號", JSON.stringify(nw.links.slice(0, 3)));
     check(nw.items.length >= 1 || nw.empty, "新聞分頁列出這檔最近新聞（最多 10 則），沒有時說明並仍有按鈕", `${nw.items.length} 則 empty=${nw.empty}`);
     check(nw.items.length <= 10 && nw.items.every((i) => i.t && i.ago), "新聞每則有標題與發布時間（幾分鐘／小時／天前）", JSON.stringify(nw.items.slice(0, 3)));
+    check(nw.items.every((i) => !/股市爆料同學會|・(CMoney|Facebook|vocus\.cc|Dcard|PTT)$/.test(`${i.t}${i.src}`)), "新聞分頁沒有論壇、社群貼文", JSON.stringify(nw.items.map((i) => i.src)));
     await shot("03-個股新聞");
   } catch (e) { check(false, "個股新聞分頁", String(e).slice(0, 200)); }
   await page.click('[data-testid="tab-k"]');

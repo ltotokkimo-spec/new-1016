@@ -13,6 +13,18 @@ describe("新聞來源解析", () => {
     const xml = `<rss><channel><item><title>聯準會宣布降息一碼 - 經濟日報</title><link>https://news.google.com/x</link><pubDate>Thu, 12 Nov 2026 05:30:00 GMT</pubDate><source url="https://money.udn.com">經濟日報</source></item></channel></rss>`;
     expect(parseGoogleRss(xml)).toEqual([{ id: "g:https://news.google.com/x", title: "聯準會宣布降息一碼", source: "經濟日報", url: "https://news.google.com/x", at: Date.parse("2026-11-12T05:30:00Z"), feed: "google" }]);
   });
+  it("Google 新聞 RSS：濾掉論壇與社群貼文，CMoney 投資網誌（新聞稿）保留", () => {
+    const item = (t: string, src: string, url: string) => `<item><title>${t} - ${src}</title><link>https://news.google.com/${encodeURIComponent(t)}</link><pubDate>Tue, 22 Dec 2026 05:30:00 GMT</pubDate><source url="${url}">${src}</source></item>`;
+    const xml = [
+      item("2454 聯發科 - 差點被洗出去，好難做ㄚ- 股市爆料同學會", "CMoney", "https://www.cmoney.tw"),
+      item("聯發科（2454）跌破均線還有支撐嗎－熱門話題｜股市爆料同學會", "CMoney", "https://mobile.cmoney.tw"),
+      item("台積電有好消息，也有壞消息！", "Facebook", "https://www.facebook.com"),
+      item("華城法說會 2026/12 - 方格子", "vocus.cc", "https://vocus.cc"),
+      item("【即時新聞】台積電(2330)盤中大漲70元", "CMoney投資網誌", "https://cmnews.com.tw"),
+      item("聯發科11月營收創高", "經濟日報", "https://money.udn.com"),
+    ].join("");
+    expect(parseGoogleRss(xml).map((x) => x.source)).toEqual(["CMoney投資網誌", "經濟日報"]);
+  });
   it("重大訊息：民國日期時間換成台北時間", () => {
     const r = parseMops([{ 出表日期: "1151112", 發言日期: "1151112", 發言時間: "133005", 公司代號: "1234", 公司名稱: "測試公司", 主旨: "公告本公司董事會決議配息", 說明: "1.董事會日期：115/11/12" }], "上市");
     expect(r[0].title).toBe("測試公司（1234）公告本公司董事會決議配息");

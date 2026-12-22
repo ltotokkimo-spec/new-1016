@@ -2,8 +2,8 @@ import { describe, it, expect } from "vitest";
 import { MODEL_ANALYSIS_URL, researchLink } from "../src/ui/modelView";
 
 describe("研究對話連結", () => {
-  it("預設是 12/14 的新對話，不是舊的 1204", () => {
-    expect(MODEL_ANALYSIS_URL).toBe("https://claude.ai/code/session_01JrEEmaEzkNdwtGSWrkrPrm");
+  it("預設是 12/23 的新對話（1223）", () => {
+    expect(MODEL_ANALYSIS_URL).toBe("https://claude.ai/code/session_01JrEEmZaN4TgWQQHgJdvucX");
     expect(researchLink(undefined)).toMatchObject({ url: MODEL_ANALYSIS_URL, fromData: false });
   });
   it("model-views.json 有 research_url 就用它（換對話不必發版）", () => {

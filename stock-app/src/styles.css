@@ -361,3 +361,7 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .heat { display: inline-flex; align-items: center; gap: 4px; vertical-align: -1px; }
 .heat-track { display: inline-block; width: 60px; height: 7px; border-radius: 4px; background: rgba(120,130,150,.18); overflow: hidden; }
 .heat-track i { display: block; height: 100%; border-radius: 4px; min-width: 2px; }
+/* 12/23 選股清單的逐檔評語 */
+.snote { font-size: 12.5px; line-height: 1.6; font-weight: 400; white-space: normal; margin-top: 4px; overflow-wrap: anywhere; }
+.item > .snote { grid-column: 1 / -1; margin-top: -4px; }
+.snote.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }

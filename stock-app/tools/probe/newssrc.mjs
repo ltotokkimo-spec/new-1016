@@ -1,4 +1,0 @@
-// 12/23 個股新聞：查詢時排除論壇（-site:cmoney.tw）有沒有效、正規新聞會不會變多
-const stocks = [["2454", "聯發科"], ["3529", "力旺"], ["2409", "友達"], ["3704", "合勤控"], ["6515", "穎崴"], ["1519", "華城"]];
-const run = async (q) => { const x = await (await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`, { signal: AbortSignal.timeout(20000) })).text(); const it = [...x.matchAll(/<item>([\s\S]*?)<\/item>/g)].map((m) => m[1].match(/<source url="([^"]+)"/)?.[1] ?? ""); const f = it.filter((u) => /\/\/(www\.|mobile\.)?cmoney\.tw|facebook|vocus/.test(u)).length; return `共 ${it.length} 論壇 ${f} 正規 ${it.length - f}`; };
-for (const [c, n] of stocks) for (const q of [`"${n}" OR "${c}" when:7d`, `"${n}" 股 when:7d`]) try { console.log(`newsx ${n}｜${q}｜原本 ${await run(q)}｜排除 ${await run(q.replace(" when:7d", " -site:cmoney.tw when:7d"))}`); } catch (e) { console.log("newsx err", String(e).slice(0, 80)); }

@@ -12,7 +12,7 @@
 > 這份**不含任何持股、成本、損益**（repo 公開）。排程的「定義」都寫在這裡：換對話時可以**原樣重建**，不需要翻舊對話。
 > 工具：`mcp__claude-code-remote__list_triggers／create_trigger／update_trigger／delete_trigger／fire_trigger／send_later`（要先 ToolSearch 載入）；GitHub 工具 `mcp__github__actions_list／actions_run_trigger／get_job_logs`。
 
-> **12/23 早已轉移**：四個排程由「金雷達1205」`session_01JrEEmb22viUeb9vyvfWqSf` 轉到「金雷達排程轉移」`session_01JrEEmddgqwsx17fW9ZjEmH`，新 id 見 §A 第一段。
+> **12/23 早已轉移**：四個排程由「金雷達1205」`session_01JrEEmb22viUeb9vyvfWqSf` 轉到「金雷達排程轉移」`session_01JrEEmddgqwsx17fW9ZjEmH`，新 id 見 §A 第一段。同日模型對話也換新（`session_01JrEEmZaN4TgWQQHgJdvucX`），#2 每週檢視的通知對象已跟著改。
 
 ## A. 一眼看完（2026-12-23 早第五次轉移後；下表 #1、#2、#5 的 id 以這段為準）
 

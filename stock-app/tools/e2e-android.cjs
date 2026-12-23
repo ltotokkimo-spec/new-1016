@@ -2291,7 +2291,11 @@ function check(ok, name, detail = "") {
       const rows = (j?.tables?.[0]?.data || []).filter((x) => /^\d{4}$/.test(String(x[0]).trim()) && n(x[10]) > 0 && n(x[9]) > 0);
       rows.sort((a, b) => n(b[13]) - n(a[13]));
       const x = rows[0];
-      return x ? { code: String(x[0]).trim(), name: String(x[1]).trim(), px: n(x[9]) } : null;
+      if (x) return { code: String(x[0]).trim(), name: String(x[1]).trim(), px: n(x[9]) };
+      // 12/23：開盤前興櫃當日行情還沒有任何成交 → 改從 App 用的「最新統計」挑（價格沒有就用前日均價）
+      const r2 = await window.Capacitor.Plugins.CapacitorHttp.get({ url: "https://www.tpex.org.tw/openapi/v1/tpex_esb_latest_statistics", headers: { Accept: "application/json" }, connectTimeout: 20000, readTimeout: 30000 });
+      const l = (typeof r2.data === "string" ? JSON.parse(r2.data) : r2.data).map((q) => ({ code: String(q.SecuritiesCompanyCode ?? "").trim(), name: String(q.CompanyName ?? "").trim(), px: [q.LatestPrice, q.Average, q.PreviousAveragePrice].map(n).find((v) => v > 0), vol: n(q.TransactionVolume) || 0 })).filter((q) => /^\d{4}$/.test(q.code) && q.name && q.px > 0).sort((p, q) => q.vol - p.vol);
+      return l[0] ? { ...l[0], preopen: true, n: l.length } : { err: `當日行情 ${rows.length} 筆、最新統計 0 筆` };
     } catch (e) { return { err: String(e?.message ?? e).slice(0, 120) }; }
   }).catch((e) => ({ err: String(e).slice(0, 120) }));
   log("興櫃測試股", JSON.stringify(ESB));

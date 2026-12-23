@@ -5,7 +5,7 @@ import { avgLine, cachedIntraday, clockOf, esbOpen, loadIntraday, mergeLive, ses
 import { marketOpen } from "../data/twLive";
 import { isEtf } from "../data/tw";
 import { limitDownPrice, limitUpPrice } from "../lib/limit";
-import { getFetcher, useStore } from "../store";
+import { adoptChart, getFetcher, useStore } from "../store";
 import { fmtPrice } from "./common";
 
 const ticksByCode = new Map<string, { date: string; ticks: { m: number; price: number; cum?: number }[] }>(); // 這次開 App 以來記下的即時價（含累計成交量）
@@ -31,7 +31,7 @@ export function IntradayChart({ code, market, prefetch }: { code: string; market
     const c = cachedIntraday(code);
     setYd(c?.d ?? null); setSel(null); setErr(""); setLoading(!c?.at);
     const pull = async () => {
-      try { const d = await loadIntraday(getFetcher(), code, market, maxAge(market)); if (alive) { setYd(d); setErr(""); } }
+      try { const d = await loadIntraday(getFetcher(), code, market, maxAge(market)); if (alive) { setYd(d); setErr(""); adoptChart(code, d, span); } }
       catch (e: any) { if (alive) setErr(String(e?.message ?? e).slice(0, 80)); }
       finally { if (alive) setLoading(false); }
     };

@@ -17,6 +17,8 @@ export interface LiveQuote {
   // 美股才有：最近一筆盤前或盤後成交（現在不在盤前／盤後也保留；date 是紐約日期 YYYYMMDD）
   xq?: { label: "盤前" | "盤後"; price: number; chg: number; time: string; date: string };
   volume?: number; // 當日累積成交量（股）；台股由證交所 mis 的 v（張）× 1000
+  at?: number; // App 最後一次成功抓到這筆的時間（毫秒）；判斷報價新舊用這個，不用 time（見 engine/quoteAge.ts）
+  src?: "chart"; // 這筆價格來自走勢圖的分鐘線（證交所逾時的時候用）
   ex?: "tse" | "otc"; // 台股：證交所回傳的市場（上市 tse／上櫃 otc）；簡易個股頁用來決定走勢圖的市場
 }
 

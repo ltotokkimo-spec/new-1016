@@ -2,6 +2,7 @@
 import { useMemo, useState } from "preact/hooks";
 import { averageDown, batchPlan, dividendPlan, payout, sharesForAmount, sharesForMonthly, sharesForTarget } from "../engine/calc";
 import { dividendInfo } from "../engine/exdiv";
+import { usableQuote } from "../engine/quoteAge";
 import { mergeHoldings } from "../engine/score";
 import { findScored, getState, holdingViews, useStore } from "../store";
 import { cls, fmtPct, RatingPill } from "./common";
@@ -17,7 +18,7 @@ const lotsTxt = (sh: number) => (sh >= 1000 && sh % 1000 === 0 ? `${sh / 1000} å
 function priceOf(code: string): number {
   const st = getState();
   const q = st.live[code];
-  if (q && q.price > 0 && q.date >= (st.tw.asOf ?? "")) return q.price;
+  if (usableQuote(q, st.tw.asOf)) return q!.price;
   return findScored(code)?.close ?? st.prices[code]?.close ?? NaN;
 }
 

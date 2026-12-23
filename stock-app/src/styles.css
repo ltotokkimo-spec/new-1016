@@ -370,3 +370,6 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 .snote { font-size: 12.5px; line-height: 1.6; font-weight: 400; white-space: normal; margin-top: 4px; overflow-wrap: anywhere; }
 .item > .snote { grid-column: 1 / -1; margin-top: -4px; }
 .snote.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* 報價太久沒更新：變灰，不要讓人當成現價 */
+.px-stale, .px-stale .up, .px-stale .down, .px-stale .limit-px { color: var(--muted) !important; }
+.px-old { font-size: 12px; font-weight: 600; color: var(--warn, #b45309); line-height: 1.6; }

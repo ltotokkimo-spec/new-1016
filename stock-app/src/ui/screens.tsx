@@ -18,7 +18,7 @@ import {
   LIVE_MS,
   findScored, unscoredStock, getFetcher, getKv, getState, holdingViews, syncHoldPeaks, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
-  addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
+  addUsSymbol, removeUsSymbol, adoptChart, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { HoldSyncCard } from "./holdSync";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
@@ -33,7 +33,9 @@ import { findXStock, OKX_BARS, okxCandlesUrl, okxInstrumentsUrl, okxTickerUrl, p
 import { CandleChart, type CandleBar } from "./candles";
 import { IntradayChart } from "./intraday";
 import { dividendInfo } from "../engine/exdiv";
-import { esbOpen } from "../data/intraday";
+import { StaleNote, useAgeTick } from "./staleNote";
+import { quoteAge, quoteLabel, staleText, usableQuote } from "../engine/quoteAge";
+import { esbOpen, loadIntraday } from "../data/intraday";
 import { Buy10Card, PicksPerfCard } from "./picksPerf";
 import { BUY10 } from "../engine/pickLog";
 import { DataStamp } from "./dataStamp";
@@ -624,11 +626,18 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
   const live = useStore((st) => st.live[s.code]);
   const snapAsOf = useStore((st) => (s.market === "US" ? st.us.asOf : st.tw.asOf));
   const etfNav = useStore((st) => st.etfNav[s.code]);
-  const lq = live && live.date && live.date >= (snapAsOf ?? "") ? live : undefined;
+  const lq = (s.market === "US" ? live && live.date && live.date >= (snapAsOf ?? "") : usableQuote(live, snapAsOf)) ? live : undefined;
+  useAgeTick(10_000);
+  const old = s.market !== "US" && lq ? staleText(lq) : "";
+  const dim = s.market !== "US" && !!lq && ["stale", "missed"].includes(quoteAge(lq).state);
   const etf = s.market !== "US" && isEtf(s.code);
   useEffect(() => {
     const pull = () => {
-      if (s.market === "US") refreshUsLive([s.code]); else refreshLive([s.code]);
+      if (s.market === "US") refreshUsLive([s.code]); else void refreshLive([s.code]).then(() => {
+        // 證交所沒回應、報價停住了：改看分鐘線有沒有比較新的價格（K 線、法人分頁時走勢圖沒開也要看）
+        const q = getState().live[s.code];
+        if (marketOpen() && (!q || quoteAge(q).state === "stale")) loadIntraday(getFetcher(), s.code, s.market, 50_000).then((d) => adoptChart(s.code, d)).catch(() => {});
+      });
       if (etf) refreshEtfNav();
     };
     pull();
@@ -672,10 +681,10 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
     <Sheet title={`${s.name} ${s.code}`} onClose={onClose} titleNav={nav && { ...nav, name: s.name, sub: s.code }}>
       <div class="hero">
         <div>
-          <div class="price num" data-testid="detail-price"><LimitPx s={s.market !== "US" ? lq?.limit ?? limitFromChg(price, dayChg ?? s.chg1d, isEtf(s.code)) : undefined}>{fmtPrice(price, s.market)}</LimitPx></div>
+          <div class={`price num${dim ? " px-stale" : ""}`} data-testid="detail-price"><LimitPx s={s.market !== "US" ? lq?.limit ?? limitFromChg(price, dayChg ?? s.chg1d, isEtf(s.code)) : undefined}>{fmtPrice(price, s.market)}</LimitPx></div>
           <div class="num" style={{ marginTop: "4px", fontSize: "13px" }} data-testid="detail-price-note">
             {lq
-              ? <><div class="muted" data-testid="detail-session">{s.market === "US" ? `${lq.session ?? "收盤"}${lq.date ? ` ${prettyW(lq.date)}` : ""}` : lq.trial ? "試搓（開盤前試算價，還沒成交）" : lq.final || !marketOpen() ? "收盤" : "盤中"}</div><div data-testid="detail-chg"><span class={cls(dayChg)}>{fmtPct(dayChg)}</span></div></>
+              ? <><div class="muted" data-testid="detail-session">{s.market === "US" ? `${lq.session ?? "收盤"}${lq.date ? ` ${prettyW(lq.date)}` : ""}` : quoteLabel(lq)}</div>{old && <div class="px-old" data-testid="detail-stale">⚠ {old}</div>}<div data-testid="detail-chg" class={dim ? "px-stale" : ""}><span class={cls(dayChg)}>{fmtPct(dayChg)}</span></div></>
               : <span class="muted">收盤價 {snapAsOf ? pretty(snapAsOf) : ""}（還沒抓到即時價）</span>}
           </div>
           <div class="muted" data-testid="detail-market" style={{ marginTop: "6px", fontSize: "13px" }}>{s.sector}・{s.market === "US" ? "美股" : `${s.market === "TPEX" ? "上櫃" : "上市"}${isEtf(s.code) ? " ETF" : ""}`}{s.market !== "US" && <DisposalTag code={s.code} />}</div>
@@ -833,13 +842,15 @@ export function SimpleStockDetail({ code, name, onClose }: { code: string; name:
   }, []);
   const market = lq?.ex === "otc" ? "TPEX" : lq?.ex === "tse" ? "TWSE" : undefined;
   const chg = lq && lq.prevClose > 0 ? lq.price / lq.prevClose - 1 : NaN;
-  const intraday = !!lq && lq.date === taipeiToday() && !lq.final && marketOpen();
+  useAgeTick(10_000);
+  const old = lq ? staleText(lq) : "";
+  const dim = !!lq && ["stale", "missed"].includes(quoteAge(lq).state);
   return (
     <Sheet title={`${lq?.name || name} ${code}`} onClose={onClose}>
       <div data-testid="simple-detail">
-        <div class="price num" data-testid="simple-price">{lq ? fmtPrice(lq.price) : "—"}</div>
+        <div class={`price num${dim ? " px-stale" : ""}`} data-testid="simple-price">{lq ? fmtPrice(lq.price) : "—"}</div>
         <div class="num" style={{ fontSize: "13px", marginTop: "4px" }}>
-          {lq ? <><span class="muted">{intraday ? `盤中 ${lq.time.slice(0, 5)}` : `收盤 ${lq.date ? pretty(lq.date) : ""}`}</span>　<span class={cls(chg)} data-testid="simple-chg">{fmtPct(chg)}</span></> : <span class="muted">抓取現價中…</span>}
+          {lq ? <><span class="muted">{quoteLabel(lq) === "收盤" ? `收盤 ${lq.date ? pretty(lq.date) : ""}` : quoteLabel(lq)}{old && <span class="px-old">　⚠ {old}</span>}</span>　<span class={cls(chg)} data-testid="simple-chg">{fmtPct(chg)}</span></> : <span class="muted">抓取現價中…</span>}
         </div>
         <div class="muted" style={{ fontSize: "13px", marginTop: "6px" }}>{market === "TPEX" ? "上櫃" : market === "TWSE" ? "上市" : ""}</div>
       </div>
@@ -874,18 +885,20 @@ function EsbDetail({ h, onClose }: { h: { code: string; name: string; shares: nu
   }, [h.code]);
   const shown = useMemo(() => (bars ? (withLiveBar(bars, lq) as CandleBar[]) : bars), [bars, lq]);
   const price = lq ? lq.price : close ?? NaN;
-  const live = !!lq && !lq.final && lq.date === taipeiToday() && esbOpen();
+  useAgeTick(10_000);
+  const old = lq ? staleText(lq, Date.now(), "15:00") : "";
+  const live = !!lq && lq.date === taipeiToday() && esbOpen();
   const chg = lq && lq.prevClose > 0 ? lq.price / lq.prevClose - 1 : NaN;
   const pnl = (price - h.cost) * h.shares;
   return (
     <Sheet title={`${h.name} ${h.code}`} onClose={onClose}>
       <div class="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
         <div>
-          <div class="big num" data-testid="esb-price">{fmtPrice(price)}</div>
+          <div class={`big num${old ? " px-stale" : ""}`} data-testid="esb-price">{fmtPrice(price)}</div>
           {Number.isFinite(chg) && <div class={`num ${cls(chg)}`} data-testid="esb-chg">今日 {fmtPct(chg)}</div>}
         </div>
         <div class="muted" style={{ fontSize: "12px", textAlign: "right" }} data-testid="esb-note">
-          興櫃股票・{live ? `盤中 ${lq!.time.slice(0, 5)}` : "收盤"}<br />櫃買中心行情每分鐘更新
+          興櫃股票・{live ? `盤中 ${lq!.time.slice(0, 5)}` : "收盤"}<br />{old ? <span class="px-old">⚠ {old}</span> : "櫃買中心行情每分鐘更新"}
         </div>
       </div>
       {lq && (
@@ -962,14 +975,15 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const brokerLabel = BROKERS.find((b) => b.key === broker)!.label;
   const base = tab === "stats" ? mergeHoldings(hs) : hs.filter((h) => brokerOf(h) === tab);
   // 停損線（虧損 ≥ 10%）的判斷用盤中即時價（12/3 使用者）：和下面畫面上的現價、累計損益同一個價格
-  const liveOf = (h: Holding) => { const q = live[h.code]; return q && q.date && q.date >= ((h.market === "US" ? usAsOf : twAsOf) ?? "") && q.price > 0 ? q.price : undefined; };
+  const okQ = (h: { market: string }, q?: LiveQuote) => (h.market === "US" ? !!q && !!q.date && q.date >= (usAsOf ?? "") && q.price > 0 : usableQuote(q, twAsOf));
+  const liveOf = (h: Holding) => { const q = live[h.code]; return okQ(h, q) ? q!.price : undefined; };
   const withLive = (list: Holding[]) => holdingViews(list, liveOf).map((v) => {
     const isUs = v.market === "US";
     const q = live[v.code];
-    if (q && q.date && q.date >= ((isUs ? usAsOf : twAsOf) ?? "")) {
+    if (q && okQ(v, q)) {
       const price = q.price;
       return { ...v, price, qDate: q.date, pnl: (price - v.cost) * v.shares, pnlPct: v.cost > 0 ? price / v.cost - 1 : NaN,
-        chg: Number.isFinite(q.prevClose) ? price / q.prevClose - 1 : NaN, liveLabel: isUs ? (q.session ?? "收盤") : q.trial && isLiveNow(q, today) ? "試搓" : !q.final && q.date === today && marketOpen() ? "盤中" : "收盤", ext: q.ext, limit: isUs || getState().esb[v.code] ? undefined : q.limit };
+        chg: Number.isFinite(q.prevClose) ? price / q.prevClose - 1 : NaN, liveLabel: isUs ? (q.session ?? "收盤") : q.trial && isLiveNow(q, today) ? "試搓" : (() => { const a = quoteAge(q, Date.now(), getState().esb[v.code] ? "15:00" : "13:30"); return a.state === "stale" ? `${a.min} 分前` : a.state === "missed" ? `${a.clock} 價` : a.state === "live" ? "盤中" : "收盤"; })(), ext: q.ext, limit: isUs || getState().esb[v.code] ? undefined : q.limit };
     }
     return { ...v, qDate: (isUs ? usAsOf : twAsOf) ?? "", chg: v.scored?.chg1d ?? NaN, liveLabel: "收盤", limit: isUs || getState().esb[v.code] ? undefined : limitFromChg(v.price, v.scored?.chg1d, isEtf(v.code)) };
   });
@@ -1138,6 +1152,7 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
       {views.length > 0 && <PnlRecon views={views} fx={fx} />}
       {views.length > 0 && <RecoveryCard views={views} />}
 
+      <StaleNote codes={views.filter((v) => v.market !== "US").map((v) => ({ code: v.code, name: v.name }))} tid="hold-stale" />
       <div class="section-title"><span>{tab === "stats" ? "合併持股" : `${brokerLabel}持股`}健檢{liveNote && <span class="muted" data-testid="live-loading" style={{ fontSize: "12px", fontWeight: 400, marginLeft: "8px" }}>{liveNote}</span>}</span><span>{views.length} 檔</span></div>
       {views.length === 0 ? (
         <div class="empty" data-testid="hold-empty">{tab === "stats" ? "還沒有持股。" : <>還沒有{brokerLabel}持股。<br />按「截圖匯入（免費）」，選一張{brokerLabel}證券 App 的「庫存」截圖，手機會直接辨識；或按「手動新增」。</>}</div>

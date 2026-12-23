@@ -28,6 +28,8 @@ import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdown } from "./common";
 import { navStats } from "../engine/navStats";
 import { MaGapWarn } from "./maGap";
+import { StaleNote } from "./staleNote";
+import { quoteAge, usableQuote } from "../engine/quoteAge";
 import { DisposalTag } from "./disposalTag";
 import { disposalStale } from "../engine/disposalWatch";
 import { packBook } from "../engine/syncPayload";
@@ -1124,6 +1126,7 @@ function TurnAcctScreen() {
       {plan.skipped.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.7, marginTop: "6px" }} data-testid="turnacct-skipped">沒列進清單：{plan.skipped.map((x) => `${x.name} ${x.code}（${x.why}）`).join("、")}</div>}
 
       {pos.length > 0 && <>
+        <StaleNote codes={pos} manual tid="acct-stale" />
         <div class="section-title"><span>目前持股</span><span>{pos.length} 檔・{(() => { const q = pos.map((p) => nowQ(p.code)).find(Boolean); return q ? `即時價 ${q.time.slice(0, 5)}` : asOfDay ? `${pretty(asOfDay)} 收盤價` : "收盤價"; })()}</span></div>
         <ModelCaveat codes={pos.map((p) => p.code)} />
         <ModelAnalysisButton codes={pos.map((p) => p.code)} name={(c) => pos.find((p) => p.code === c)?.name ?? c} kind="剛轉強實單・持股" label="現有持股分析" tid="model-analysis-turn-hold" paste />
@@ -1297,6 +1300,7 @@ function DualRealScreen() {
         : <div class="card" style={{ fontSize: "13.5px" }} data-testid="dualreal-noorder">今天不用下單：持股和雙引擎的目標配置差距都小於淨值 {(DUAL_REAL.band * 100).toFixed(1)}%，也沒有持股跌破停損價。下次判斷約在 {d.plan?.lastDecision ? prettyW(addWeekdays(d.plan.lastDecision, d.plan.every)) : "幾天後"} 收盤後。</div>}
 
       {pos.length > 0 && <>
+        <StaleNote codes={pos} manual tid="acct-stale" />
         <div class="section-title"><span>目前持股</span><span>{pos.length} 檔・{(() => { const q = pos.map((p) => nowQ(p.code)).find(Boolean); return q ? `即時價 ${q.time.slice(0, 5)}` : asOfDay ? `${pretty(asOfDay)} 收盤價` : "收盤價"; })()}</span></div>
         <ModelCaveat codes={pos.map((p) => p.code)} />
         <ModelAnalysisButton codes={pos.map((p) => p.code)} name={(c) => pos.find((p) => p.code === c)?.name ?? c} kind="雙引擎實單・持股" label="現有持股分析" tid="model-analysis-dual-hold" paste />
@@ -1349,13 +1353,16 @@ function GroupTag({ groups, code }: { groups: DualGroups; code: string }) {
   return <span style={{ fontSize: "11px", padding: "1px 6px", borderRadius: "8px", background: bg, color: fg, whiteSpace: "nowrap", marginLeft: "4px", verticalAlign: "1px" }} data-testid="group-tag">{txt}</span>;
 }
 
+/** 帶入現價後的說明：報價太舊要講明，不要當成現在的價格 */
+const filledNote = (q: LiveQuote) => { const a = quoteAge(q); return a.state === "stale" || a.state === "missed" ? `⚠ 帶入的是 ${a.clock} 的舊報價（${a.state === "stale" ? `已 ${a.min} 分鐘沒更新` : "還沒抓到收盤價"}），不是現在的價格，請改成你實際成交的價格。` : `已帶入現價（${a.state === "closed" ? "收盤價" : `即時價 ${a.clock}`}）。成交價請以你實際成交為準。`; };
+
 /** 「帶入現價」：先重抓這幾檔的即時價，回傳目前價格與說明（盤中＝即時價；抓不到或收盤後＝最近收盤價） */
 async function nowPrices(codes: string[]): Promise<{ px: Record<string, number>; note: string }> {
   try { await refreshLive(codes, [], true); } catch { /* 抓不到就用手上最新的價格 */ }
   const px: Record<string, number> = {};
   for (const c of codes) { const v = livePriceNow(c); if (v && v > 0) px[c] = v; }
   const q = codes.map((c) => getState().live[c]).find((x) => x && x.date === taipeiToday());
-  const note = !Object.keys(px).length ? "抓不到價格，請手動填成交價。" : q ? `已帶入現價（即時價 ${q.time.slice(0, 5)}）。成交價請以你實際成交為準。` : "已帶入最新價格（目前沒有即時價，用的是最近的收盤價）。成交價請以你實際成交為準。";
+  const note = !Object.keys(px).length ? "抓不到價格，請手動填成交價。" : q ? filledNote(q) : "已帶入最新價格（目前沒有即時價，用的是最近的收盤價）。成交價請以你實際成交為準。";
   return { px, note };
 }
 
@@ -1547,7 +1554,7 @@ function PlanFill({ items, planKey, cash, stops, source, asOf, at }: { items: Pl
     for (const i of idx) { const px = livePriceNow(rows[i].code); if (px && px > 0) got[i] = px; }
     setRows((prev) => prev.map((r, j) => (got[j] ? { ...r, price: String(got[j]) } : r)));
     const q = idx.map((i) => getState().live[rows[i].code]).find((x) => x && x.date === taipeiToday());
-    setPxMsg(Object.keys(got).length ? (q ? `已帶入現價（即時價 ${q.time.slice(0, 5)}）。成交價請以你實際成交為準。` : "已帶入最新價格（目前沒有即時價，用的是最近的收盤價）。成交價請以你實際成交為準。") : "抓不到價格，請手動填成交價。");
+    setPxMsg(Object.keys(got).length ? (q ? filledNote(q) : "已帶入最新價格（目前沒有即時價，用的是最近的收盤價）。成交價請以你實際成交為準。") : "抓不到價格，請手動填成交價。");
   };
   const total = rows.filter((r) => r.keep).reduce((a, r) => a + (r.side === "buy" ? 1 : -1) * Number(r.shares) * Number(r.price), 0);
   const save = async () => {
@@ -2710,7 +2717,7 @@ function RealEtfScreen() {
   const { etf } = st;
   // 價格：盤中（或今天收盤後）用證交所即時價，沒有就用最近收盤；開著這頁每 30 秒更新
   const live = useStore((s) => s.live);
-  const livePx = (c: string) => { const q = live[c]; return q && q.date && q.date >= (st.asOf ?? "") && q.price > 0 ? q.price : etfPrice(c); };
+  const livePx = (c: string) => { const q = live[c]; return usableQuote(q, st.asOf) ? q!.price : etfPrice(c); };
   // 12/14 使用者：「達標離場」改成收盤後才判斷。盤中（含開盤前試搓）用最近一個收盤價與那天以前的 4 根收盤；今天 13:30 收盤後才用今天的收盤價
   const tpAt = (c: string): { px: number | undefined; day: string } => {
     const q = live[c], today = taipeiToday();
@@ -2940,6 +2947,7 @@ function RealEtfScreen() {
       )}
 
       <div style={{ marginTop: "12px" }}><CandidateCard /></div>
+      <StaleNote codes={pos.filter((p) => p.shares > 0)} tid="real-stale" />
       {checks.length > 0 && <HoldCheckCard checks={checks} asOf={st.asOf} priceNote={priceNote} />}
       <div class="section-title"><span>Claude 建議</span>{(plan || pro) && <span>{fmtAt(Math.max(plan?.at ?? 0, pro?.at ?? 0))}</span>}</div>
       {job?.status === "error" && <div class="error">{job.error}</div>}

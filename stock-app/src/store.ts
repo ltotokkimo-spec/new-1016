@@ -10,6 +10,8 @@ import { indexedKV, type KV } from "./lib/kv";
 import { fetchJson, fetchText, postJson, type Fetcher, type TextFetcher } from "./lib/net";
 import { TwLoader, TW_SNAPSHOT_VERSION, type TwSnapshot } from "./data/twLoader";
 import { isEtf, parseEsbLatest, twUrls, type EsbQuote } from "./data/tw";
+import { fromChart, mergeQuotes, tpeMs, usableQuote } from "./engine/quoteAge";
+import { limitFromChg } from "./lib/limit";
 import { UsLoader, type UsSnapshot } from "./data/usLoader";
 import { FNG_URL, parseFng, cnnFngUrl, parseCnnFng, type Fng } from "./data/fng";
 import { loadNews } from "./data/news";
@@ -28,7 +30,7 @@ import type { BacktestResult } from "./engine/backtest";
 import type { VirtualEtf } from "./engine/virtualEtf";
 import { mergeLive, parseMoneyDjHoldings, type ActiveEtfData } from "./lib/activeEtf";
 import type { ActiveTrack } from "./engine/activeTrack";
-import { dropPreOpen, liveUrl, parseLive, preOpen, type LiveQuote } from "./data/twLive";
+import { marketOpen, dropPreOpen, liveUrl, parseLive, preOpen, type LiveQuote } from "./data/twLive";
 import { esbLiveUrl, parseEsbLive } from "./data/esb";
 import { twHistory } from "./data/history";
 import { stampHoldings } from "./engine/holdStop";
@@ -839,6 +841,22 @@ const liveLog: { at: string; n: number; ok?: number; newest?: string; ms?: numbe
 (globalThis as any).__srLiveLog = liveLog;
 const logLive = (x: (typeof liveLog)[number]) => { liveLog.push(x); if (liveLog.length > 40) liveLog.shift(); };
 const hms = () => new Date(Date.now() + 8 * 3600_000).toISOString().slice(11, 19);
+/** 測試用：讓這幾檔的報價停在 N 分鐘前、之後也抓不到新的（傳空字串恢復） */
+const staleTest = new Set<string>();
+if (typeof window !== "undefined") (window as any).__srStale = (code: string, min = 0) => {
+  if (!code) { staleTest.clear(); return; }
+  staleTest.add(code);
+  const q = state.live[code];
+  if (q) { const at = marketOpen() ? Date.now() - min * 60_000 : tpeMs(q.date, "10:22"); set({ live: { ...state.live, [code]: { ...q, at, final: false, trial: undefined, src: undefined, time: new Date(at + 8 * 3600_000).toISOString().slice(11, 19) } } }); }
+};
+/** 走勢圖的分鐘線比手上的報價新（證交所逾時）：現價改用它，持股損益、停損提醒、帶入現價也一起更新 */
+export function adoptChart(code: string, d: Parameters<typeof fromChart>[1], span = 270) {
+  const q = fromChart(state.live[code], d, code, Date.now(), span);
+  if (!q) return;
+  if (span <= 270) q.limit = limitFromChg(q.price, q.prevClose > 0 ? q.price / q.prevClose - 1 : undefined, isEtf(code));
+  set({ live: { ...state.live, [code]: q } });
+  saveLiveSoon();
+}
 export async function refreshLive(codes: string[], esbHint: string[] = [], priority = false, retry = 0) {
   const list = [...new Set(codes.filter((c) => /^[0-9A-Z]{4,6}$/.test(c)))];
   if (!list.length) return;
@@ -876,9 +894,11 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
       try {
         const t0 = Date.now(), at = hms();
         const part = dropPreOpen(parseLive(await withTimeout(fetcher(liveUrl(list.slice(i, i + B), (c) => mk.get(c))), LIVE_FETCH_MS)));
+        for (const q of Object.values(part)) q.at = Date.now();
+        for (const c of staleTest) delete part[c];
         Object.assign(got, part);
         logLive({ at, n: Math.min(B, list.length - i), ok: Object.keys(part).length, newest: Object.values(part).map((x) => x.time).sort().at(-1), ms: Date.now() - t0 });
-        set({ live: { ...state.live, ...got }, liveAt: Date.now(), liveError: undefined }); // 每一批抓到就先存，不要等全部批次
+        set({ live: mergeQuotes(state.live, got), liveAt: Date.now(), liveError: undefined }); // 每一批抓到就先存，不要等全部批次
         saveLiveSoon();
       } catch (e: any) {
         failed = true;
@@ -891,7 +911,7 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
     // 興櫃：證交所查不到，改用櫃買中心每分鐘更新的當日行情表（一次下載全部，只取需要的代號）
     const esbCodes = failed ? [] : list.filter((c) => (state.esb[c] || esbHint.includes(c)) && !got[c]); // esbHint：詳情頁已知是興櫃，不用等興櫃名單下載完
     if (esbCodes.length) {
-      try { const all = parseEsbLive(await withTimeout(fetcher(esbLiveUrl()), LIVE_FETCH_MS)); for (const c of esbCodes) if (all[c]) got[c] = all[c]; set({ live: { ...state.live, ...got }, liveAt: Date.now() }); } catch { /* 興櫃抓不到就沿用收盤價 */ }
+      try { const all = parseEsbLive(await withTimeout(fetcher(esbLiveUrl()), LIVE_FETCH_MS)); for (const c of esbCodes) if (all[c]) got[c] = { ...all[c], at: Date.now() }; set({ live: mergeQuotes(state.live, got), liveAt: Date.now() }); } catch { /* 興櫃抓不到就沿用收盤價 */ }
     }
   } finally {
     liveBusy.tw = false;
@@ -1708,7 +1728,7 @@ export function etfRating(code: string) {
 }
 
 /** 提醒用的價格和「我的實單」持股列一致：有比收盤資料新的即時價就用即時價（11/16：盤中跌破停損時，持股列亮燈但頂端提醒卡用前一天收盤價、沒出現） */
-const alertPx = (c: string) => { const q = state.live[c]; return q && q.date && q.date >= (state.tw.asOf ?? "") && q.price > 0 ? q.price : etfPrice(c); };
+const alertPx = (c: string) => { const q = state.live[c]; return usableQuote(q, state.tw.asOf) ? q!.price : etfPrice(c); };
 /** 目前價格：有比收盤資料新的即時價就用即時價，沒有就用收盤價（給「帶入現價」按鈕用） */
 export const livePriceNow = alertPx;
 export const etfAlertsNow = () => etfAlerts(state.aiEtf, alertPx, etfRating);

@@ -2,6 +2,8 @@
 // 免費來源：鉅亨網新聞 API、Google 新聞 RSS、證交所／櫃買「上市櫃公司每日重大訊息」。
 // 不用 AI：依關鍵字分成「國際／台股大盤／個股」，依重要關鍵字、幾家媒體同時報導、新舊與是否為持股排出重要性。
 
+import { isCommonName, longerNames, newsAbout } from "./nameNews";
+
 export type NewsCat = "國際" | "台股大盤" | "個股";
 export interface NewsItem {
   id: string;
@@ -229,11 +231,19 @@ export function agoText(at: number, now = Date.now()): string {
   return `${Math.floor(h / 24)} 天前`;
 }
 
-/** 查詢結果：同一件事併成一則，標題或摘要提到查詢字（名稱或代號）的才留（夠多時），最新的在前 */
-export function rankSearch(items: NewsItem[], terms: string[], opts: { now?: number; stocks?: { code: string; name: string }[]; mine?: string[] } = {}): NewsView[] {
+/** 查詢結果：同一件事併成一則，標題或摘要提到查詢字（名稱或代號）的才留（夠多時），最新的在前。
+ *  stock＝查的是哪一檔：濾掉同名但無關的（合一→九合一選舉；長榮→長榮航）。股名是常用詞的，濾完不夠也不拿無關的來補 */
+export function rankSearch(items: NewsItem[], terms: string[], opts: { now?: number; stocks?: { code: string; name: string }[]; mine?: string[]; stock?: { code: string; name: string } } = {}): NewsView[] {
+  const o = { ...opts, maxAgeH: 24 * 14 };
+  const byAt = (v: NewsView[]) => v.sort((a, b) => b.at - a.at);
+  if (opts.stock) {
+    const { code, name } = opts.stock;
+    const longer = longerNames(name, code, opts.stocks ?? []);
+    const rel = byAt(organizeNews(items.filter((x) => newsAbout(x, name, code, longer)), o));
+    if (rel.length >= 3 || isCommonName(name)) return rel;
+  }
   const ts = terms.map((t) => t.trim()).filter(Boolean).map((t) => t.toLowerCase());
-  const v = organizeNews(items, { ...opts, maxAgeH: 24 * 14 });
-  const hit = (x: NewsView) => ts.some((t) => `${x.title} ${x.summary ?? ""}`.toLowerCase().includes(t));
-  const rel = v.filter(hit);
-  return (rel.length >= 3 ? rel : v).sort((a, b) => b.at - a.at);
+  const v = organizeNews(items, o);
+  const rel = v.filter((x) => ts.some((t) => `${x.title} ${x.summary ?? ""}`.toLowerCase().includes(t)));
+  return byAt(rel.length >= 3 ? rel : v);
 }

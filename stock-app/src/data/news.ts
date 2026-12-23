@@ -1,5 +1,6 @@
 // 新聞來源（免費、不用金鑰）：鉅亨網新聞 API、Google 新聞 RSS、證交所／櫃買每日重大訊息。各來源獨立，抓不到的略過。
 import { fetchJson, fetchText } from "../lib/net";
+import { isCommonName } from "../engine/nameNews";
 import { parseCnyes, parseGoogleRss, parseMops, type NewsItem } from "../engine/news";
 
 const G = (q: string) => `https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=zh-TW&gl=TW&ceid=TW:zh-Hant`;
@@ -35,10 +36,13 @@ export async function searchNews(q: string, alias?: string): Promise<{ items: Ne
   const terms = [q, alias].filter((x): x is string => !!x && !!x.trim());
   const gq = terms.length > 1 ? `${terms.map((t) => `"${t}"`).join(" OR ")} when:7d` : `"${q}" when:7d`;
   const name = terms.find((t) => !/^\d+[A-Z]?$/.test(t)) ?? q;
+  // 股名是常用詞（合一、統一）：只查名稱會被無關新聞占滿 Google 每次最多 100 則的名額，多查一次「名稱＋股市字眼」
+  const common = isCommonName(name) ? [{ name: "Google 新聞（公司）", load: async () => parseGoogleRss(await fetchText(G(`"${name}" (營收 OR 法說會 OR 股價 OR 外資 OR 董事會 OR 集團) when:7d`))) }] : [];
   const src: { name: string; load: () => Promise<NewsItem[]> }[] = [
     { name: "Google 新聞", load: async () => parseGoogleRss(await fetchText(G(gq))) },
     { name: "Google 新聞（財經）", load: async () => parseGoogleRss(await fetchText(G(`"${name}" 股 when:7d`))) },
     { name: "鉅亨網", load: async () => parseCnyes(await fetchJson(`https://ess.api.cnyes.com/ess/api/v1/news/keyword?q=${encodeURIComponent(name)}&limit=30&page=1`)) },
+    ...common,
   ];
   const rs = await Promise.allSettled(src.map((s) => s.load()));
   const items: NewsItem[] = [];

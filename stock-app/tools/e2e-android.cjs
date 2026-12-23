@@ -540,6 +540,9 @@ function check(ok, name, detail = "") {
     check(nw.items.length >= 1 || nw.empty, "新聞分頁列出這檔最近新聞（最多 10 則），沒有時說明並仍有按鈕", `${nw.items.length} 則 empty=${nw.empty}`);
     check(nw.items.length <= 10 && nw.items.every((i) => i.t && i.ago), "新聞每則有標題與發布時間（幾分鐘／小時／天前）", JSON.stringify(nw.items.slice(0, 3)));
     check(nw.items.every((i) => !/股市爆料同學會|・(CMoney|Facebook|vocus\.cc|Dcard|PTT)$/.test(`${i.t}${i.src}`)), "新聞分頁沒有論壇、社群貼文", JSON.stringify(nw.items.map((i) => i.src)));
+    // 12/23 使用者：濾掉同名但無關的新聞（合一→九合一選舉、房地合一稅）
+    const same = nw.items.filter((i) => /[九三二四多]合一|房地合一|合一稅|王陽明|陽明山|東南亞|主動統一|統一獅|國產(?:車|疫苗|晶片)|新產(?:品|業|線)/.test(i.t) && !i.t.includes(`${nw.nm}(`));
+    check(same.length === 0, "新聞分頁沒有同名但無關的新聞", JSON.stringify(same.map((i) => i.t)));
     await shot("03-個股新聞");
   } catch (e) { check(false, "個股新聞分頁", String(e).slice(0, 200)); }
   await page.click('[data-testid="tab-k"]');

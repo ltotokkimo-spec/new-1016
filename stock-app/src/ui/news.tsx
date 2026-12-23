@@ -105,7 +105,11 @@ export function NewsPane() {
         {search && <button class="btn secondary" type="button" style={{ padding: "6px 10px", flex: "none" }} onClick={() => { setSearch(null); setQText(""); }} data-testid="news-search-clear">清除</button>}
       </form>
       {search && (() => {
-        const res = rankSearch(search.items, search.terms, { stocks: stockCache?.list, mine: st.holdings.map((h) => h.code) });
+        const opt = { stocks: stockCache?.list, mine: st.holdings.map((h) => h.code) };
+        // 打的剛好是股名或代號：濾掉同名但無關的；全被濾掉時（可能是想查那個詞本身）照原本的列出
+        const stock = stockCache?.list.find((x) => x.name === search.q || x.code === search.q.toUpperCase());
+        const only = stock ? rankSearch(search.items, search.terms, { ...opt, stock }) : [];
+        const res = only.length ? only : rankSearch(search.items, search.terms, opt);
         return (
           <div data-testid="news-search-result">
             <div class="section-title"><span>「{search.terms.join("／")}」的新聞</span><span class="muted" style={{ fontSize: "12px", fontWeight: 400 }}>{search.loading ? "搜尋中…" : `${res.length} 則・最新的在前`}</span></div>

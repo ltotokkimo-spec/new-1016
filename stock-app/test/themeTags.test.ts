@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stageKind, themeAsOf, themeGroups, themeStatsText, themeTagsOf, type ThemeTagsData } from "../src/engine/themeTags";
+import { stageKind, themeAsOf, themeGroups, themeStatsText, themeTagText, themeTagsOf, type ThemeTagsData } from "../src/engine/themeTags";
 
 const d: ThemeTagsData = {
   asOf: "2026-12-17",
@@ -34,6 +34,11 @@ describe("題材標籤（12/19）", () => {
     expect(themeTagsOf(d, "9999", "20261217")).toBeUndefined();
     expect(themeTagsOf(d, "7765", "20261218")!.stale).toBe(true);
     expect(themeTagsOf(d, "7765", "20261228")).toBeUndefined();
+  });
+  it("標籤縮短（12/24）：平淡不寫階段、題材N、相關／沾邊", () => {
+    expect(themeTagText({ theme: "機器人", stage: "⚠️過熱", role: "core" }, 92.6)).toBe("機器人 ⚠️過熱 題材93");
+    expect(themeTagText({ theme: "散熱", stage: "・平淡", role: "related" }, 45)).toBe("散熱 題材45・相關");
+    expect(themeTagText({ theme: "散熱", stage: "・平淡", role: "edge" }, null)).toBe("散熱・沾邊");
   });
   it("說明文字與三段分組", () => {
     expect(themeStatsText(d.themes["資安軟體"])).toBe("量能 4.2 倍、89% 站上月線、20 日比 0050 多漲 57%");

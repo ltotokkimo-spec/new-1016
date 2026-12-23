@@ -47,6 +47,13 @@ export function themeTagsOf(d: ThemeTagsData | undefined, code: string, latest: 
   return { tags: all.slice(0, max).map(({ rank: _r, ...t }) => t), more: Math.max(0, all.length - max), stale: asOf < ref, asOf };
 }
 
+/** 標籤上的字（12/24 使用者：縮短題材標籤）：「機器人 ⚠️過熱 題材93・相關」。平淡不寫階段（灰色標籤就是平淡）；「題材N」＝題材熱度，和「個股N」分開 */
+export function themeTagText(t: { theme: string; stage: string; role: ThemeRole }, heat: number | null): string {
+  const st = t.stage.replace(/^・/, "").trim();
+  return [t.theme, st === "平淡" ? "" : st, heat === null ? "" : `題材${Math.round(heat)}`].filter(Boolean).join(" ") + (t.role === "core" ? "" : t.role === "edge" ? "・沾邊" : "・相關");
+}
+export const TAG_NOTE = "標籤縮寫：「題材N」＝題材熱度、「個股N」＝這檔自己的個股熱度（都是 0～100）；沒寫階段的灰色標籤＝平淡；「相關／沾邊」＝不是這個題材的主要股。";
+
 /** 題材的數字說明：「量能 4.2 倍、89% 站上月線、20 日比 0050 多漲 57%」 */
 export function themeStatsText(t: ThemeInfo | undefined): string {
   if (!t) return "";

@@ -134,12 +134,13 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
   const setEtfSort = (v: "vol" | "score") => { setEtfSortS(v); try { localStorage.setItem("etfSort", v); } catch { /* 不記也沒關係 */ } };
   const live = useStore((s) => s.live);
   // 模型票數（12/10 研究對話）：只台股；顯示用，篩選／排序不影響買賣規則。記在手機裡
-  const mvData = useStore((s) => (market === "TW" ? s.modelViews?.data : undefined));
-  useEffect(() => { if (market === "TW") void refreshModelViews(); }, [market]);
+  const mvData = useStore((s) => (market !== "US" ? s.modelViews?.data : undefined));
+  useEffect(() => { if (market !== "US") void refreshModelViews(); }, [market]);
   const [mvSel, setMvSelS] = useState<"全部" | "buy" | "watch" | "sell" | "none">("全部");
   const [mvSort, setMvSortS] = useState(() => { try { return localStorage.getItem("picksMvSort") === "1"; } catch { return false; } });
   const setMvSort = (v: boolean) => { setMvSortS(v); try { localStorage.setItem("picksMvSort", v ? "1" : "0"); } catch { /* 不記也沒關係 */ } };
-  const hasMv = !!mvData && ms.scored.some((x) => voteOf(mvData, x.code));
+  const etfMv = market === "ETF" && !!mvData && ms.scored.some((x) => voteOf(mvData, x.code)); // 12/24：ETF 只顯示票數，不加票數篩選與排序
+  const hasMv = market === "TW" && !!mvData && ms.scored.some((x) => voteOf(mvData, x.code));
   // 「當沖」分頁（11/12 使用者）：盤中成交量即時排名；記在手機裡，下次打開維持
   const [dt, setDtS] = useState(() => { try { return localStorage.getItem("picksDT") === "1"; } catch { return false; } });
   const setDt = (v: boolean) => { setDtS(v); try { localStorage.setItem("picksDT", v ? "1" : "0"); } catch { /* 不記也沒關係 */ } };
@@ -243,6 +244,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
               <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6 }} data-testid="vote-caveat"><ModelIcon />模型票數：參考用，未通過交易驗證，不是買賣建議；與原本的買入／觀望／離場評等分開。高波動（20 日波動百分位 ≥ 90%）已扣 1 票。「模型未評」＝{UNRATED_WHY}；依票數排序時排在 0 票後面。</div>
             </div>
           )}
+          {etfMv && <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, marginBottom: "8px" }} data-testid="etf-vote-caveat"><ModelIcon />模型票數：參考用，未通過交易驗證，不是買賣建議，也不影響參考分數與排序。0 票＝兩個模型都沒排進前 30%，不是賣出訊號。「模型未評」＝不在模型池：槓桿、反向、期貨型 ETF 都沒有收錄，其他多半是近 20 日平均成交金額未達 5,000 萬。</div>}
           {market === "TW" && filter === "買入" && !q.trim() && <PreMarket />}
           {market === "TW" && filter === "買入" && !q.trim() && regime?.weak && (
             <div class="warn-box" style={{ fontSize: "13px", lineHeight: 1.7, marginBottom: "8px" }} data-testid="weak-market">
@@ -317,7 +319,8 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
     <button class="item" onClick={onClick} data-live={q ? "1" : undefined}>
       <div style={{ minWidth: 0 }}>
         <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <FlowTag code={s.code} compact />}{s.market === "US" && <ModelTag code={s.code} quiet />}</div>
-        {s.market !== "US" && !isEtf(s.code) && <div class="ttline"><ThemeTags code={s.code} /><StockHeat code={s.code} /></div>}
+        {/* 12/24 使用者：ETF 也顯示票數；ETF 名稱長、名稱那行不換行，放裡面會被裁掉，所以放下面一行 */}
+        {s.market !== "US" && isEtf(s.code) && <div class="ttline etf-vote"><VoteTag code={s.code} /></div>}
         {s.market === "US" && <div class="ttline"><UsFactTags s={s} /></div>}
         <div class="sub" style={{ whiteSpace: "normal" }}>
           {s.sector}
@@ -347,6 +350,8 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
         <RatingPill rating={s.market === "US" ? "觀察" : s.refOnly ? "參考" : s.rating} rebound={s.market === "US" ? false : s.rebound} />
         {s.market === "US" ? null : quad ? <div class="score num" data-testid="quad-rank" style={{ textAlign: "right", lineHeight: 1.5, marginTop: "4px" }}><b>四因子 第 {quad.rank} 名</b><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>四因子評分 {Math.round(quad.score * 100)}</div><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>買入評分 {s.score}</div></div> : <div class="score num">分數 {s.score}</div>}
       </div>
+      {/* 12/24 使用者縮短題材標籤：橫跨整列（原本擠在左欄，常折成三行） */}
+      {s.market !== "US" && !isEtf(s.code) && <div class="ttline tt-wide"><ThemeTags code={s.code} /><StockHeat code={s.code} /></div>}
       {s.market !== "US" && !isEtf(s.code) && <StockNoteLine s={s} />}
     </button>
   );

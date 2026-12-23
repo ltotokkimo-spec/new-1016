@@ -84,7 +84,7 @@ describe("shapLists（白話加扣分）", () => {
 });
 
 describe("模型票數分類（12/14：模型未評）", async () => {
-  const { voteClass } = await import("../src/ui/modelView");
+  const { voteClass, unratedWhy } = await import("../src/ui/modelView");
   const mv = { asOf: "20261211", views: { "2330": { stance: "buy", votes: 2, of: 2 }, "2317": { stance: "sell", votes: 0, of: 2 }, "1477": { stance: "watch", votes: 1, of: 2 } } } as any;
   it("有票：2 票看好、1 票觀望", () => {
     expect(voteClass(mv, "2330", "20261214")).toBe("buy");
@@ -95,6 +95,10 @@ describe("模型票數分類（12/14：模型未評）", async () => {
   });
   it("表在、代號不在表裡＝模型未評", () => {
     expect(voteClass(mv, "1232", "20261214")).toBe("none");
+  });
+  it("未評原因：槓桿、反向、期貨型 ETF 不寫成交量不足（12/24）", () => {
+    for (const c of ["00631L", "00632R", "00635U"]) expect(unratedWhy(c)).toMatch(/槓桿、反向與期貨型/);
+    for (const c of ["1232", "0050", "00981A"]) expect(unratedWhy(c)).toMatch(/成交量不足/);
   });
   it("表沒載入、過期或美股：不顯示（不當成未評）", () => {
     expect(voteClass(undefined, "1232", "20261214")).toBeUndefined();

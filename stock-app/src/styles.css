@@ -362,12 +362,16 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 /* 12/19：題材標籤放在名稱下面自己一行（名稱那行不換行、超出會被裁掉，標籤會看不到也點不到） */
 .item .ttline { white-space: normal; line-height: 1.9; margin-top: 1px; }
 .item .ttline:empty { display: none; }
+.item .ttline.etf-vote .mvtag { margin-left: 0; }
 .item .ttline .ttag:first-child, .item .ttline .sheat:first-child, .item .ttline .usf:first-child, .item .ttline > .dt-flag:first-child { margin-left: 0; }
 .heat { display: inline-flex; align-items: center; gap: 4px; vertical-align: -1px; }
 .heat-track { display: inline-block; width: 60px; height: 7px; border-radius: 4px; background: rgba(120,130,150,.18); overflow: hidden; }
 .heat-track i { display: block; height: 100%; border-radius: 4px; min-width: 2px; }
 /* 12/23 選股清單的逐檔評語 */
 .snote { font-size: 12.5px; line-height: 1.6; font-weight: 400; white-space: normal; margin-top: 4px; overflow-wrap: anywhere; }
+.item > .tt-wide { grid-column: 1 / -1; margin-top: -4px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; line-height: 1.5; }
+.item > .tt-wide [data-testid="theme-tags"] { display: contents; }
+.item > .tt-wide .ttag, .item > .tt-wide .sheat { margin: 0; }
 .item > .snote { grid-column: 1 / -1; margin-top: -4px; }
 .snote.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 /* 報價太久沒更新：變灰，不要讓人當成現價 */

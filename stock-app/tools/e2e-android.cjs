@@ -259,13 +259,13 @@ function check(ok, name, detail = "") {
       const more = await page.$('.list .item [data-testid="theme-more"]');
       check(tags.length >= 1 && tags.length <= 2 && tags.every((t) => ent.some((e) => t.t.startsWith(e.theme + " "))) && (ent.length > 2 ? !!more : !more) && tags.every((t) => /tt-(start|up|hot|flat|cool)/.test(t.cls)), "選股小卡顯示題材標籤（最多 2 個＋「+N」，題材名＋階段、依階段上色）", JSON.stringify(tags));
       // 12/20 使用者：題材後面加題材熱度分數（主要股熱度平均，和族群頁「題材熱度」同一個數）
-      const hv = tags.map((t) => { const th = ent.find((e) => t.t.startsWith(e.theme + " "))?.theme; const ms = (tj.members?.[th] || []).filter((m) => typeof m.heat === "number"); const core = ms.filter((m) => m.role === "core"); const use = core.length ? core : ms; const want = use.length ? Math.round(use.reduce((a, m) => a + m.heat, 0) / use.length) : null; const got = /題材熱度 (\d+)/.exec(t.t)?.[1]; return { t: t.t, want, got: got === undefined ? null : +got }; });
+      const hv = tags.map((t) => { const th = ent.find((e) => t.t.startsWith(e.theme + " "))?.theme; const ms = (tj.members?.[th] || []).filter((m) => typeof m.heat === "number"); const core = ms.filter((m) => m.role === "core"); const use = core.length ? core : ms; const want = use.length ? Math.round(use.reduce((a, m) => a + m.heat, 0) / use.length) : null; const got = / 題材(\d+)/.exec(t.t)?.[1]; return { t: t.t, want, got: got === undefined ? null : +got }; });
       check(hv.length >= 1 && hv.every((x) => x.want === null ? x.got === null : x.got === x.want), "題材標籤後面顯示題材熱度分數（和資料一致）", JSON.stringify(hv));
       // 12/20 使用者：題材熱度寫清楚是「題材熱度」；每檔另外顯示「個股熱度」（stockHeat），兩個不要混在一起
-      const sh = await page.$$eval('.list .item', (es) => es.filter((e) => /2330/.test(e.querySelector(".name")?.textContent || "")).map((e) => ({ sheat: e.querySelector('.ttline [data-testid="stock-heat"]')?.textContent || "", order: (() => { const tt = e.querySelector('.ttline [data-testid="theme-tags"]'), sh = e.querySelector('.ttline [data-testid="stock-heat"]'); return !!tt && !!sh && !!(tt.compareDocumentPosition(sh) & Node.DOCUMENT_POSITION_FOLLOWING); })(), sameLine: (() => { const tags = [...e.querySelectorAll('.ttline [data-testid="theme-tag"]')], sh = e.querySelector('.ttline [data-testid="stock-heat"]'); if (!tags.length || !sh) return false; return Math.abs(tags[tags.length - 1].getBoundingClientRect().top - sh.getBoundingClientRect().top) < 6; })(), tags: [...e.querySelectorAll('[data-testid="theme-tag"]')].every((t) => /題材熱度 \d+/.test(t.textContent)) })));
+      const sh = await page.$$eval('.list .item', (es) => es.filter((e) => /2330/.test(e.querySelector(".name")?.textContent || "")).map((e) => ({ sheat: e.querySelector('.ttline [data-testid="stock-heat"]')?.textContent || "", order: (() => { const tt = e.querySelector('.ttline [data-testid="theme-tags"]'), sh = e.querySelector('.ttline [data-testid="stock-heat"]'); return !!tt && !!sh && !!(tt.compareDocumentPosition(sh) & Node.DOCUMENT_POSITION_FOLLOWING); })(), sameLine: (() => { const tags = [...e.querySelectorAll('.ttline [data-testid="theme-tag"]')], sh = e.querySelector('.ttline [data-testid="stock-heat"]'); if (!tags.length || !sh) return false; return Math.abs(tags[tags.length - 1].getBoundingClientRect().top - sh.getBoundingClientRect().top) < 6; })(), tags: [...e.querySelectorAll('[data-testid="theme-tag"]')].every((t) => / 題材\d+(・(相關|沾邊))?$/.test(t.textContent) && !/題材熱度|平淡/.test(t.textContent)) })));
       const wantSh = tj?.stockHeat?.["2330"]?.heat;
       log("個股熱度 2330", JSON.stringify({ wantSh, sh }));
-      check(typeof wantSh !== "number" || (sh.length >= 1 && sh[0].sheat === `個股熱度 ${Math.round(wantSh)}` && sh[0].order && sh[0].tags), "選股小卡每檔顯示「個股熱度 N」（和資料一致，放在題材標籤右邊；同一行放得下就同一行），題材標籤寫「題材熱度 N」", JSON.stringify(sh));
+      check(typeof wantSh !== "number" || (sh.length >= 1 && sh[0].sheat === `個股${Math.round(wantSh)}` && sh[0].order && sh[0].tags), "選股小卡每檔顯示「個股N」（和資料一致，放在題材標籤右邊；同一行放得下就同一行），題材標籤縮短寫「題材N」、平淡不寫階段", JSON.stringify(sh));
       // 12/19 1.0.698 實測：標籤原本塞在名稱那行（不換行、超出裁掉），被推到畫面外點不到 → 改成名稱下面自己一行；這裡確認每個標籤整個看得到、點得到
       // 12/19 使用者：題材標籤不要半透明（顏色與字都實體色）
       const opa = await page.$$eval('.list .item [data-testid="theme-tag"], .list .item [data-testid="theme-more"]', (es) => es.map((e) => { let o = 1; for (let n = e; n && n !== document.body; n = n.parentElement) o *= +getComputedStyle(n).opacity; const st = getComputedStyle(e); return { t: e.textContent, o, c: st.color, bg: st.backgroundColor }; }));
@@ -707,6 +707,20 @@ function check(ok, name, detail = "") {
   const etfVols = etf.rows.map((r) => Number((/量 ([\d,]+) 張/.exec(r)?.[1] || "NaN").replace(/,/g, "")));
   check(etfVols.length >= 5 && etfVols.every((v, i) => Number.isFinite(v) && (i === 0 || etfVols[i - 1] >= v)), "ETF 清單依成交量由大到小排序，每列顯示成交量", JSON.stringify(etfVols));
   check(/依成交量排序（\d+\/\d+/.test(await page.evaluate(() => document.body.innerText)), "ETF 清單標題寫明依成交量排序與資料日");
+  // 12/24 使用者：ETF 也顯示模型票數（和資料一致、整個看得到）；槓桿／反向／期貨型標「模型未評」且原因不寫成交量不足
+  try {
+    const mvE = await new Promise((res) => require("https").get("https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/model-views.json", (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));
+    const old = !mvE || !/^\d{8}$/.test(mvE.asOf || "") || Date.now() - Date.parse(mvE.asOf.replace(/(\d{4})(\d\d)(\d\d)/, "$1-$2-$3")) > 4.5 * 864e5;
+    if (old) log("ETF 票數：模型資料抓不到或太舊，略過", mvE?.asOf);
+    else {
+      await page.waitForSelector('.list .item [data-testid="vote-tag"]', { timeout: 20000 }).catch(() => {});
+      const ev = await page.$$eval(".list .item", (es) => es.slice(0, 40).map((e) => { const t = e.querySelector('[data-testid="vote-tag"], [data-testid="vote-unrated"]'), b = t?.getBoundingClientRect(), it = e.getBoundingClientRect(); return { code: /\b(00\d{2,4}[A-Z]?)\b/.exec(e.querySelector(".name")?.textContent || "")?.[1] || "", t: t?.textContent || "", n: t?.dataset.votes, why: t?.title || "", vis: !!b && b.width > 10 && b.left >= it.left && b.right <= it.right + 1 }; }));
+      const bad = ev.filter((x) => { const v = mvE.views[x.code]; if (!x.vis) return true; if (!v) return x.t !== "模型未評" || (/[LRU]$/.test(x.code) && !/槓桿、反向與期貨型/.test(x.why)); const w = v.votes >= 1 && v.vol_pct >= 0.9 ? v.votes - 1 : v.votes; return Number(x.n) !== w; });
+      const cav = await page.$eval('[data-testid="etf-vote-caveat"]', (e) => e.innerText).catch(() => "");
+      log("ETF 票數", JSON.stringify(ev.slice(0, 12)));
+      check(ev.length >= 5 && ev.some((x) => x.n !== undefined) && !bad.length && /不影響參考分數與排序/.test(cav), "ETF 每列顯示模型票數（和資料一致、整個看得到），不在模型池的標「模型未評」，並註明只供參考", JSON.stringify(bad.slice(0, 5)));
+    }
+  } catch (e) { check(false, "ETF 票數", String(e).slice(0, 200)); }
   await shot("02b-選股-ETF");
   // ETF 排序切換：參考分數（由高到低），再切回成交量
   if (await page.$('[data-testid="etf-sort-score"]')) {
@@ -2234,7 +2248,7 @@ function check(ok, name, detail = "") {
   await page.waitForSelector('[data-testid="candidates"] [data-testid="stock-heat"]', { timeout: 20000 }).catch(() => {});
   const candTheme = await page.$$eval('[data-testid="candidates"] tbody tr:not(.grp):not(.cand-sub)', (rs) => rs.map((r) => { const sub = r.nextElementSibling?.classList.contains("cand-sub") ? r.nextElementSibling : null; const th = sub?.querySelector('[data-testid="cand-theme"]'); const nm = r.querySelector("td").getBoundingClientRect(); const px = r.querySelector("td:nth-child(2)").getBoundingClientRect(); const tags = th ? [...th.children].flatMap((c) => c.matches('[data-testid="theme-tags"]') ? [...c.children] : [c]) : []; return { t: r.querySelector("td")?.innerText.replace(/\s+/g, " "), heat: sub?.querySelector('[data-testid="stock-heat"]')?.textContent || "", tags: sub ? sub.querySelectorAll('[data-testid="theme-tag"]').length : 0, oneLine: tags.length < 2 || new Set(tags.map((x) => Math.round(x.getBoundingClientRect().top))).size === 1, pxSameRow: Math.abs((px.top + px.bottom) / 2 - (nm.top + nm.bottom) / 2) < 4 }; }));
   log("候選股題材熱度", JSON.stringify(candTheme));
-  check(candTheme.length >= 3 && candTheme.filter((r) => /^個股熱度 \d{1,3}$/.test(r.heat)).length >= Math.ceil(candTheme.length * 0.8) && candTheme.every((r) => r.tags <= 2 && r.oneLine && r.pxSameRow) && /題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）/.test(candNote), "候選股一覽：股名下面一行顯示個股熱度與題材標籤（最多 2 個、排成一行，右邊數字和股名同一行），註明只做顯示、不影響篩選與分數", JSON.stringify(candTheme.slice(0, 6)));
+  check(candTheme.length >= 3 && candTheme.filter((r) => /^個股\d{1,3}$/.test(r.heat)).length >= Math.ceil(candTheme.length * 0.8) && candTheme.every((r) => r.tags <= 2 && r.oneLine && r.pxSameRow) && /題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）/.test(candNote), "候選股一覽：股名下面一行顯示個股熱度與題材標籤（最多 2 個、排成一行，右邊數字和股名同一行），註明只做顯示、不影響篩選與分數", JSON.stringify(candTheme.slice(0, 6)));
   const candOver = await page.$eval('[data-testid="candidates"] table', (t) => t.scrollWidth > t.parentElement.clientWidth + 1).catch(() => true);
   check(!candOver, "候選股一覽加了題材與熱度後仍不用左右滑", String(candOver));
   // 12/23 使用者：候選股標「觀望」（買入不足 6 檔時補進來的）、處置／注意標籤放最前面；資料比行情舊要寫明
@@ -2526,7 +2540,7 @@ function check(ok, name, detail = "") {
     const ht = await page.$$eval('[data-testid="hold-row"]', (rs) => rs.map((r) => { const code = /\b(\d{4,6}[A-Z]?)\b/.exec(r.querySelector(".name")?.innerText || "")?.[1] || ""; const box = r.getBoundingClientRect(); const tags = [...r.querySelectorAll('[data-testid="hold-tags"] .ttag, [data-testid="hold-tags"] .dt-flag')]; return { code, themes: [...r.querySelectorAll('[data-testid="hold-tags"] [data-testid="theme-tag"]')].map((e) => e.textContent), flags: [...r.querySelectorAll('[data-testid="hold-tags"] .dt-flag')].map((e) => e.textContent), inName: r.querySelectorAll(".name .dt-flag, .name .ttag").length, vis: tags.every((e) => { const b = e.getBoundingClientRect(); return b.width > 5 && b.left >= box.left - 1 && b.right <= box.right + 1; }) }; }));
     log("持股題材與處置注意", JSON.stringify(ht));
     const expect = ht.filter((h) => tjH && (tjH.stocks?.[h.code] || []).some((x) => tjH.themes?.[x.theme]));
-    check(ht.length >= 1 && ht.every((h) => h.inName === 0 && h.vis) && expect.every((h) => h.themes.length >= 1 && h.themes.every((t) => /題材熱度 \d+/.test(t))), "持股名稱下面一行顯示題材（含題材熱度）與處置／注意標示，整個看得到", JSON.stringify({ expect: expect.map((h) => h.code), rows: ht.slice(0, 5) }));
+    check(ht.length >= 1 && ht.every((h) => h.inName === 0 && h.vis) && expect.every((h) => h.themes.length >= 1 && h.themes.every((t) => / 題材\d+/.test(t))), "持股名稱下面一行顯示題材（含題材熱度）與處置／注意標示，整個看得到", JSON.stringify({ expect: expect.map((h) => h.code), rows: ht.slice(0, 5) }));
   } catch (e) { check(false, "持股題材與處置注意", String(e).slice(0, 200)); }
   await shot("06-持股健檢");
   // 持股分析與建議（11/9）：摘要說明幾檔虧損；展開後每檔有動作（停損換股／攤平／續抱設條件）與回本價

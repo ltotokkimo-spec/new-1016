@@ -1,13 +1,12 @@
 // 12/19 題材標籤（選股小卡、個股頁）與題材相關股清單；只做顯示，不進任何選股條件或分數（見 engine/themeTags.ts）
 import { useEffect, useState } from "preact/hooks";
 import { getState, openTheme, refreshThemeTags, useStore } from "../store";
-import { EDGE_NOTE, THEME_CAVEAT, industryHeatList, industryOf, stageKind, stockHeatOf, themeHeat, themeAsOf, themeHeatList, themeMembersByHeat, themeSearch, themeStatsText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
+import { EDGE_NOTE, TAG_NOTE, THEME_CAVEAT, industryHeatList, industryOf, stageKind, stockHeatOf, themeHeat, themeAsOf, themeHeatList, themeMembersByHeat, themeSearch, themeStatsText, themeTagText, themeTagsOf, type ThemeMember } from "../engine/themeTags";
 import { pretty } from "../lib/dates";
 import { Sheet } from "./common";
 import { pushDetail } from "./detailNav";
 import { SimpleStockDetail } from "./screens";
 
-const ROLE_WORD = { core: "", related: "相關", edge: "沾邊" } as const;
 const ROLE_LABEL = { core: "主要", related: "相關", edge: "沾邊" } as const;
 
 /** 小卡上的題材標籤（最多 2 個＋「+N」）；點標籤打開該題材的相關股清單（不會打開整列的個股頁） */
@@ -23,7 +22,7 @@ export function ThemeTags({ code }: { code: string }) {
     {r.tags.map((t) => (
       <span class={`ttag tt-${t.kind} tt-${t.role}${r.stale ? " tt-stale" : ""}`} role="button" tabIndex={0} data-testid="theme-tag" data-role={t.role}
         title={`${t.theme} ${t.stage}（題材熱度＝這個題材主要股的個股熱度平均，0～100；不是這檔自己的熱度；點開看相關股）`} onClick={(ev) => { stop(ev); openTheme(t.theme); }}>
-        {t.theme} {t.stage.replace(/^・/, "")}{(() => { const h = themeHeat(d, t.theme); return h === null ? "" : ` 題材熱度 ${Math.round(h)}`; })()}{ROLE_WORD[t.role] ? `・${ROLE_WORD[t.role]}` : ""}
+        {themeTagText(t, themeHeat(d, t.theme))}
       </span>
     ))}
     {r.more > 0 && <span class="ttag tt-more" role="button" tabIndex={0} data-testid="theme-more" onClick={(ev) => { stop(ev); setAll(true); }}>+{r.more}</span>}
@@ -83,7 +82,7 @@ export function ThemeSheetHost() {
             ))}
           </div>
         </>}
-        <p class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="theme-caveat">{THEME_CAVEAT}</p>
+        <p class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="theme-caveat">{THEME_CAVEAT}<br />{TAG_NOTE}</p>
       </div>
     </Sheet>
     {simple && <SimpleStockDetail code={simple.code} name={simple.name} onClose={() => setSimple(null)} />}
@@ -213,5 +212,5 @@ export function StockHeat({ code }: { code: string }) {
   if (!h) return null;
   const k = h.heat / 100;
   const color = `rgb(${Math.round(120 + 91 * k)}, ${Math.round(128 - 81 * k)}, ${Math.round(140 - 93 * k)})`;
-  return <span class="sheat num" style={{ color, borderColor: color }} data-testid="stock-heat" title={`個股熱度 ${Math.round(h.heat)}（0～100，20 日超額報酬與量能比在全市場的百分位；只做顯示）`}>個股熱度 {Math.round(h.heat)}</span>;
+  return <span class="sheat num" style={{ color, borderColor: color }} data-testid="stock-heat" title={`個股熱度 ${Math.round(h.heat)}（0～100，20 日超額報酬與量能比在全市場的百分位；只做顯示）`}>個股{Math.round(h.heat)}</span>;
 }

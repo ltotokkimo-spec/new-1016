@@ -161,6 +161,26 @@ function check(ok, name, detail = "") {
     check(!!nn && /看過新聞：觀望/.test(nn.t) && /測試評語/.test(nn.t) && nn.item.includes(c0), "貼回的評語顯示在那一檔下面", JSON.stringify(nn));
     await shot("02-選股-逐檔評語");
     await page.click('[data-testid="note-tools"] > summary');
+    // 12/23 離月線太遠的追高提醒：指定第一檔 +27%，清單併進評語（不重複）、個股頁點開有說明，評等不變
+    const mg = await page.evaluate(async () => {
+      const wait = (f) => new Promise((ok) => { const t0 = Date.now(); const k = setInterval(() => { const x = f(); if (x || Date.now() - t0 > 8000) { clearInterval(k); ok(x); } }, 100); });
+      const row = () => document.querySelector(".list .item"), code = (row().querySelector(".name .num")?.textContent || "").trim(), pill = () => row().querySelector(".pill, .rating")?.textContent || "";
+      const before = pill(); window.__srMaGap({ [code]: 0.273 });
+      const note = await wait(() => { const t = row().querySelector('[data-testid="stock-note"]')?.textContent || ""; return /離月線/.test(t) ? t : ""; });
+      const others = [...document.querySelectorAll('.list .item [data-testid="stock-note"]')].filter((e) => /離月線/.test(e.textContent)).length;
+      return { code, before, after: pill(), note, others };
+    });
+    await shot("02b-離月線提醒清單");
+    await page.click(".list .item");
+    await page.waitForSelector('[data-testid="magap-btn"]', { timeout: 15000 }).catch(() => {});
+    await page.evaluate(() => { const b = document.querySelector('[data-testid="magap-btn"]'); b?.scrollIntoView({ block: "center" }); b?.click(); }); await sleep(400);
+    const mw = await page.$eval('[data-testid="magap-why"]', (e) => e.innerText).catch(() => "");
+    await shot("02c-離月線提醒個股頁");
+    await page.click('.sheet header button[aria-label="返回"]').catch(() => {});
+    await page.waitForFunction(() => !document.querySelector(".sheet"), null, { timeout: 5000 }).catch(() => {});
+    log("離月線提醒", JSON.stringify({ ...mg, mw, left: !!(await page.$(".sheet")) }));
+    check(/漲離月線太遠（\+27%/.test(mg.note) && (mg.note.match(/追高/g) || []).length === 1 && mg.others === 1 && mg.before === mg.after, "離月線太遠：清單評語顯示一則追高提醒、不重複、評等不變", JSON.stringify(mg));
+    check(/44～47%/.test(mw) && /不代表一定會跌/.test(mw), "離月線太遠：個股頁點開看得到回測說明", mw);
   } catch (e) { check(false, "選股逐檔評語", String(e).slice(0, 200)); }
   log("選股今日漲跌", JSON.stringify(pickDay));
   check(!!pickDay && pickDay.every((t) => /(現價|試搓(?:舊價)?|收盤).*今日\s*[+-]?\d/.test(t)), "選股每列顯示今日漲跌", JSON.stringify(pickDay));

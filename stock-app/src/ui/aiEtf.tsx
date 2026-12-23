@@ -27,6 +27,7 @@ import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan 
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdown } from "./common";
 import { navStats } from "../engine/navStats";
+import { MaGapWarn } from "./maGap";
 import { packBook } from "../engine/syncPayload";
 import { checkTrade } from "../engine/tradeCheck";
 import { compareGroups, realAsGroup, type GroupRow } from "../engine/compare";
@@ -1433,6 +1434,7 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dua
             <button class="linkbtn" style={{ fontSize: "11.5px", padding: 0, marginRight: "10px" }} onClick={() => fillLive([i])} data-testid="dualreal-px-one">↻ 帶入現價</button>
             {r.side === "buy" && onSkip && <button class="linkbtn" style={{ fontSize: "11.5px", padding: 0 }} onClick={() => onSkip(r.code)} data-testid="dualreal-skip">✕ 這次先不買</button>}
             {flags[r.code] && <div style={{ fontSize: "11.5px", color: "#b25e00", fontWeight: 700 }} data-testid="dualreal-flag">⚠ {flags[r.code]}</div>}
+            {r.side === "buy" && <MaGapWarn code={r.code} always />}
             {Number(r.sharesText) > 0 && Number(r.priceText) > 0 && <OrderMoney side={r.side} code={r.code} shares={Number(r.sharesText)} price={Number(r.priceText)} avgCost={avgOf.get(r.code)} />}
           </div>
           <label style={{ width: "64px", fontSize: "11px", color: "var(--muted)" }}>股數（股）<input class="num" style={{ width: "100%", boxSizing: "border-box" }} inputMode="numeric" value={r.sharesText} onInput={(e) => upd(i, { sharesText: (e.target as HTMLInputElement).value })} aria-label="股數" /></label>
@@ -2575,6 +2577,7 @@ function OrderItem({ kind, rank, name, code, main, sub, whyLabel, why, cond, src
         <span class="num" style={{ marginLeft: "auto", textAlign: "right", whiteSpace: "nowrap", fontSize: "13.5px", flex: "none" }}>{main}<span class="muted" style={{ display: "block", fontSize: "11px" }}>{sub}</span></span>
       </div>
       <div style={{ fontSize: "12.5px", lineHeight: 1.55, margin: "6px 0 4px" }} data-testid="order-why"><span class="muted" style={{ fontWeight: 600, marginRight: "4px" }}>{whyLabel}</span>{why}</div>
+      {kind === "buy" && <MaGapWarn code={code} always />}
       {cond.length > 0 && (
         <div style={{ background: "var(--surface-2, rgba(183,122,7,0.07))", borderRadius: "10px", padding: "6px 8px", fontSize: "12px", lineHeight: 1.6 }} data-testid="order-cond">
           {cond.map((c) => <div class="row" style={{ flexWrap: "nowrap", gap: "6px", alignItems: "flex-start" }}><span style={{ color: "#b77a07", fontWeight: 700, flex: "none" }}>{/^(剩下|全部賣出)/.test(c) ? "之後" : /^已跌破/.test(c) ? "注意" : "如果"}</span><span>{c}</span></div>)}

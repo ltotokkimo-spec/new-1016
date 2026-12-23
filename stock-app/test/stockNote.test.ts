@@ -15,6 +15,11 @@ describe("選股清單逐檔評語", () => {
     expect(n.view).toBe("有利有弊");
     expect(n.minus).toEqual(["近1週已漲 18%，別追高", "模型 0 票", "網通題材過熱"]);
   });
+  it("離月線太遠：和近1週漲多合併成一則，不寫偏正面", () => {
+    const n = stockNote(S({ ret1w: 0.18 }), { votes: 2, maGap: 0.273 })!;
+    expect(n.minus.filter((x) => /追高/.test(x))).toEqual(["漲離月線太遠（+27%、近1週漲 18%），追高要小心"]);
+    expect(stockNote(S(), { votes: 2, maGap: 0.2 })!).toMatchObject({ view: "有利有弊", minus: ["漲離月線太遠（+20%），追高要小心"] });
+  });
   it("優點再多，近1週漲 10% 以上或有兩項留意就不寫偏正面", () => {
     expect(stockNote(S({ ret1w: 0.12 }), { votes: 2 })!.view).toBe("有利有弊");
     expect(stockNote(S({ ret3m: -0.05 }), { votes: 2, theme: { name: "網通", kind: "cool" } })!.view).toBe("有利有弊");

@@ -4,6 +4,7 @@ import { useDtFlags } from "../data/dtRank";
 import { watchOf } from "../engine/disposalWatch";
 import { flowTagOf } from "../engine/refTags";
 import { themeTagsOf } from "../engine/themeTags";
+import { MaGapWarn, useHeld, useMaGap } from "./maGap";
 import { stockNote, stockNoteText } from "../engine/stockNote";
 import { taipeiToday } from "../lib/dates";
 import type { Scored } from "../engine/score";
@@ -24,16 +25,20 @@ export function StockNoteLine({ s, full = false }: { s: Scored; full?: boolean }
   const today = taipeiToday();
   // 題材只看主要／相關（沾邊是程式依股價算的，不拿來寫評語）
   const t = themeTagsOf(th, s.code, latest, 99)?.tags.find((x) => x.role !== "edge");
+  const gap = useMaGap(s.code);
+  const held = useHeld(s.code);
   const n = stockNote(s, {
+    maGap: held ? undefined : gap?.gap, // 已持有的不提醒，免得看成賣出訊號
     votes: voteOf(mv, s.code)?.shown,
     disposal: lists?.disposal.has(s.code) ? "處置中" : watchOf(dw, s.code, today)?.status ?? (lists?.notice?.has(s.code) ? "注意" : undefined),
     flowSellBuy: !!flowTagOf(ft, s.code, today),
     theme: t && { name: t.theme, kind: t.kind },
   });
-  if (!n) return null;
+  if (!n) return full ? <MaGapWarn code={s.code} /> : null;
   const note = freshNote(saved, today);
   return <>
     <div class="snote" data-testid="stock-note" data-view={n.view}><span class={`mvtag ${CLS[n.view]}`} style={{ marginLeft: 0 }}>評語：{n.view}</span> {stockNoteText(n)}</div>
+    {full && <MaGapWarn code={s.code} brief />}
     {note && <div class={`snote${full ? "" : " clamp"}`} data-testid="stock-note-news"><span class={`mvtag ${note.stance}`} style={{ marginLeft: 0 }}>看過新聞：{STANCE[note.stance]}</span> <span class="num">{Number(note.date.slice(4, 6))}/{Number(note.date.slice(6, 8))}</span> {note.text}</div>}
   </>;
 }

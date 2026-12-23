@@ -82,6 +82,7 @@ export const picksCsvUrl = (b: PickBook) => RADAR_DATA + BOOK_INFO[b].files.csv;
 export interface ExFile { version: 1; asOf: string; from: string; source: string; ev: ExMap }
 export type PicksPerfEntry = { data: PickPerfFile; fetchedAt: number; error?: string };
 const ppKey = (b: PickBook) => (b === "TW" ? "picksPerf" : `picksPerf:${b}`); // 台股沿用 1.0.283 的鍵
+export const MA_GAP_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/magap.json"; // 離月線太遠的追高提醒（12/23）
 export const QUAD_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/quad.json"; // 四因子選股名單（11/15）
 export const DUALPLUS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/dualplus.json"; // 雙引擎＋（11/15）
 export const DUAL_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/dual.json"; // 雙引擎觀察組合（11/14）
@@ -103,6 +104,7 @@ export const BACKTEST_URL = "https://github.com/ltotokkimo-spec/new-1016/release
 
 /** steady.json 裡總評比用到的欄位 */
 import type { QuadResult } from "./engine/quad";
+import type { MaGapData } from "./engine/maGap";
 export interface SteadyLite { from: string; to: string; strategies: { key: string; label: string; cagr: number; maxDd: number; sharpe: number; vol: number }[] }
 
 export type Market = "TW" | "ETF" | "US";
@@ -201,6 +203,7 @@ export interface State {
   exdiv?: { data: ExFile; fetchedAt: number }; // 除權息事件（雲端每天整理）：評分還原除權息、ETF 配息資訊
   activeEtf?: { data: ActiveEtfData; fetchedAt: number; error?: string; liveAt?: number; liveProgress?: { done: number; total: number }; liveFound?: number; liveHoldings?: { code: string; name: string; date: string; shares: Record<string, number> }[] };
   steady?: { data: SteadyLite; fetchedAt: number };
+  maGap?: { data: MaGapData; fetchedAt: number }; // 離月線 ≥ 20% 的個股（只做提醒）
   quad?: { data: QuadResult; fetchedAt: number }; // 四因子選股名單（追蹤中的候選，不是正式評等）
   live: Record<string, LiveQuote>; // 證交所即時報價（盤中每 30 秒更新）
   liveAt?: number;
@@ -334,6 +337,8 @@ async function initInner() {
   if (wk0) set({ weekly: wk0 });
   const big0 = await kv.get<State["big"]>("big");
   if (big0) set({ big: big0 });
+  const mg0 = await kv.get<State["maGap"]>("maGap");
+  if (mg0) set({ maGap: mg0 });
   const quad0 = await kv.get<State["quad"]>("quad");
   if (quad0) set({ quad: quad0 });
   const hsy0 = await kv.get<State["holdSync"]>("holdSync");
@@ -391,6 +396,7 @@ export function autoRefresh() {
   refreshMacro(); refreshTwIndex(); refreshFutures(); refreshTurnover(); void refreshNews();
   if (!state.virtual || Date.now() - state.virtual.fetchedAt > 10 * 60_000) refreshVirtual();
   if (!state.backtest || Date.now() - state.backtest.fetchedAt > 6 * 3600_000) refreshBacktest();
+  if (!state.maGap || Date.now() - state.maGap.fetchedAt > 3 * 3600_000) void refreshMaGap();
   if (!state.quad || Date.now() - state.quad.fetchedAt > 3 * 3600_000) void refreshQuad();
   if (!state.exdiv || Date.now() - state.exdiv.fetchedAt > 6 * 3600_000) refreshExdiv();
 }
@@ -1273,6 +1279,20 @@ export async function refreshSteady() {
     const v = { data: { from: data.from, to: data.to, strategies: data.strategies.map((x) => ({ key: x.key, label: x.label, cagr: x.cagr, maxDd: x.maxDd, sharpe: x.sharpe, vol: x.vol })) }, fetchedAt: Date.now() };
     await kv.set("steady", v);
     set({ steady: v });
+  } catch { /* 沒下載到就沿用上次的 */ }
+}
+
+// 自動測試用：指定哪幾檔離月線太遠（真實名單每天不同，當天可能一檔都沒有）
+if (typeof window !== "undefined") (window as any).__srMaGap = (stocks: Record<string, number>) => set({ maGap: { data: { version: 1, asOf: taipeiToday(), generatedAt: Date.now(), stocks }, fetchedAt: Date.now() } });
+
+/** 離月線太遠的提醒名單（雲端每天收盤後算好）；沒下載到就沿用上次的 */
+export async function refreshMaGap() {
+  try {
+    const data = (await fetchData(MA_GAP_URL)) as MaGapData;
+    if (data?.version !== 1 || !/^\d{8}$/.test(data.asOf) || !data.stocks || typeof data.stocks !== "object") throw new Error("格式不對");
+    const v = { data, fetchedAt: Date.now() };
+    await kv.set("maGap", v);
+    set({ maGap: v });
   } catch { /* 沒下載到就沿用上次的 */ }
 }
 

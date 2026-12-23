@@ -6,6 +6,7 @@ export interface NoteCtx {
   votes?: number; // 模型看多票數（高波動已扣 1 票）；模型未評＝undefined
   disposal?: "處置中" | "即將處置" | "注意";
   flowSellBuy?: boolean; // 外資賣、投信買
+  maGap?: number; // 離月線 ≥ 20%（小數）
   theme?: { name: string; kind: "hot" | "up" | "start" | "flat" | "cool" };
 }
 export type NoteView = "偏正面" | "有利有弊" | "偏負面";
@@ -20,7 +21,9 @@ export function stockNote(s: Scored, c: NoteCtx = {}): StockNote | undefined {
 
   // 留意（重要的在前）
   if (c.disposal) minus.push(c.disposal === "處置中" ? "處置中，買賣受限" : c.disposal === "即將處置" ? "即將被處置" : "被列注意股");
-  if (s.ret1w >= 0.1) minus.push(`近1週已漲 ${p0(s.ret1w)}，別追高`);
+  // 離月線太遠和近 1 週漲 ≥10% 大多重疊：合併成一則，不重複提醒
+  if (c.maGap !== undefined) minus.push(`漲離月線太遠（+${Math.round(c.maGap * 100)}%${s.ret1w >= 0.1 ? `、近1週漲 ${p0(s.ret1w)}` : ""}），追高要小心`);
+  else if (s.ret1w >= 0.1) minus.push(`近1週已漲 ${p0(s.ret1w)}，別追高`);
   if (s.ret1m < 0) minus.push(`近1月跌 ${p0(s.ret1m)}`);
   else if (s.ret3m < 0) minus.push(`近3月跌 ${p0(s.ret3m)}`);
   if (f5 < 0) minus.push(st <= -3 ? `外資連賣 ${-st} 天` : "外資近5日賣超");
@@ -38,9 +41,9 @@ export function stockNote(s: Scored, c: NoteCtx = {}): StockNote | undefined {
   if (c.theme?.kind === "up") plus.push(`${c.theme.name}題材主升`);
   if (s.sectorScore >= 0.7) plus.push("族群強勢");
 
-  // 不和評等打架：離場一律偏負面；只有「買入」才可能偏正面；處置／注意、近1週漲 ≥10%、留意事項兩項以上的不寫偏正面
+  // 不和評等打架：離場一律偏負面；只有「買入」才可能偏正面；處置／注意、近1週漲 ≥10%、離月線太遠、留意事項兩項以上的不寫偏正面
   const view: NoteView = s.rating === "離場" ? "偏負面"
-    : s.rating === "買入" && !c.disposal && s.ret1w < 0.1 && minus.length <= 1 && plus.length - minus.length >= 2 ? "偏正面"
+    : s.rating === "買入" && !c.disposal && c.maGap === undefined && s.ret1w < 0.1 && minus.length <= 1 && plus.length - minus.length >= 2 ? "偏正面"
     : minus.length - plus.length >= 2 ? "偏負面" : "有利有弊";
   return { view, plus: plus.slice(0, 4), minus: minus.slice(0, 4) };
 }

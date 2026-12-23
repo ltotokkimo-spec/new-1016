@@ -12,6 +12,7 @@ import { runWatch, WATCH } from "../src/engine/watch";
 import { runActiveTrack } from "../src/engine/activeTrack";
 import { tiltDays, type TiltCount } from "../src/lib/activeEtf";
 import { runQuad } from "../src/engine/quad";
+import { buildMaGap } from "../src/engine/maGap";
 import { knownYm, parseRevHtml, prevYm, revTable, type RevEntry, type RevTable } from "../src/engine/revHist";
 import { adjustedSeries, indicators } from "../src/engine/turning";
 import { addDays, taipeiToday, usLatestSession, weekdaysBack } from "../src/lib/dates";
@@ -23,7 +24,7 @@ import { appendPicks, applyFinal, baselineOf, type BaseStat, type PickH, assertA
 import { UsLoader } from "../src/data/usLoader";
 import type { KV } from "../src/lib/kv";
 
-const [cacheDir = ".bt-cache", outFile = "backtest.json", factorsFile = "factors.json", compareFile = "scorecompare.json", steadyFile = "steady.json", watchFile = "n5.json", wideFile = "wide.json", regimeFile = "regime.json", leadFile = "lead.json", aiFile = "ai.json", realFile = "real.json", turnFile = "turn.json", dualFile = "dual.json", quadFile = "quad.json", dualPlusFile = "dualplus.json", consFile = "consensus.json", momFile = "mom.json", activeHistFile = "active-etf-hist.json", activeTrackFile = "active-track.json", fiiFile = "fii.json", bigFile = "big.json", realKeepFile = "realkeep.json", turnPlusFile = "turnplus.json", turnV2File = "turnv2.json", turnRevFile = "turnrev.json", turnPlusRevFile = "turnplusrev.json"] = process.argv.slice(2);
+const [cacheDir = ".bt-cache", outFile = "backtest.json", factorsFile = "factors.json", compareFile = "scorecompare.json", steadyFile = "steady.json", watchFile = "n5.json", wideFile = "wide.json", regimeFile = "regime.json", leadFile = "lead.json", aiFile = "ai.json", realFile = "real.json", turnFile = "turn.json", dualFile = "dual.json", quadFile = "quad.json", dualPlusFile = "dualplus.json", consFile = "consensus.json", momFile = "mom.json", activeHistFile = "active-etf-hist.json", activeTrackFile = "active-track.json", fiiFile = "fii.json", bigFile = "big.json", realKeepFile = "realkeep.json", turnPlusFile = "turnplus.json", turnV2File = "turnv2.json", turnRevFile = "turnrev.json", turnPlusRevFile = "turnplusrev.json", maGapFile = "magap.json"] = process.argv.slice(2);
 fs.mkdirSync(cacheDir, { recursive: true });
 
 const fileKV = (dir: string): KV => {
@@ -314,6 +315,13 @@ try {
   fs.writeFileSync(turnPlusRevFile, JSON.stringify(wr));
   log(`剛轉強實單 TURN+：${wr.start} 起，資料日 ${wr.asOf || "（尚未開始）"}，成交 ${wr.trades.length} 筆，待買 ${wr.pending.length} 筆，補位 ${wr.fill?.length ?? 0} 檔，營收缺漏 ${wr.revMissing ? "是" : "否"}`);
 } catch (e) { log("剛轉強＋觀察組合失敗（不影響回測）：", e); }
+// 離月線太遠的追高提醒（使用者 12/23）：只做顯示
+try {
+  const g = buildMaGap(buildCtx(days, companies));
+  fs.writeFileSync(maGapFile, JSON.stringify(g));
+  const top = Object.entries(g.stocks).sort((a, b) => b[1] - a[1]);
+  log(`離月線 ≥ 20%：${g.asOf} 收盤 ${top.length} 檔，前 10：${top.slice(0, 10).map(([c, x]) => `${c} +${(x * 100).toFixed(1)}%`).join("、") || "無"}`);
+} catch (e) { log("離月線提醒失敗（不影響回測）：", e); }
 // 四因子選股名單（使用者 11/15：和現有「買入」並列顯示、一起追蹤）：需要歷史月營收；沒有營收就不產生名單（App 會顯示沒有資料）
 try {
   const q = runQuad(days, companies, rev);

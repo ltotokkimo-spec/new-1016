@@ -50,3 +50,10 @@ export function watchHistory(w: WatchEntry): { text: string; ff?: string } | und
   const ff = typeof w.ff_during === "number" && Number.isFinite(w.ff_during) ? `處置期間外資＋投信買超占成交 ${(w.ff_during * 100).toFixed(1)}%` : undefined;
   return ff ? { text, ff } : { text };
 }
+
+/** 處置資料比行情資料日舊、或沒有資料時的提醒文字；是最新的就回空字串 */
+export function disposalStale(d: DisposalWatchData | undefined, twAsOf: string | undefined): string {
+  if (!d || !/^\d{8}$/.test(d.asOf ?? "")) return "處置資料未更新（還沒下載到）：沒有標籤不代表沒有處置或注意。";
+  if (!twAsOf || d.asOf >= twAsOf) return "";
+  return `處置資料未更新（目前是 ${+d.asOf.slice(4, 6)}/${+d.asOf.slice(6, 8)} 的）：沒有標籤不代表沒有處置或注意。`;
+}

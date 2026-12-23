@@ -24,8 +24,8 @@ describe("aiEtfPrompt 精簡版", () => {
   const mk = (code: string, sector: string, score: number) => ({ code, name: `股${code}`, sector, close: 100, score, rating: "買入", ret1w: 0.01, ret1m: 0.05, foreign5: 1500000 } as any);
   it("候選股一行一檔、只有必要欄位；要求簡短回答", () => {
     const p = aiEtfPrompt({ today: "2026/10/21", budget: 500000, cash: 400000, nav: 497000, holdings: [], candidates: [mk("2006", "鋼鐵", 83)] });
-    expect(p).toContain("| 代號 | 名稱 | 產業 | 收盤 | 分數 | 週 | 月 | 外資5日 |");
-    expect(p).toContain("| 2006 | 股2006 | 鋼鐵 | 100 | 83 | +1.0% | +5.0% | +1,500張 |");
+    expect(p).toContain("| 代號 | 名稱 | 產業 | 評等 | 收盤 | 分數 | 週 | 月 | 外資5日 |");
+    expect(p).toContain("| 2006 | 股2006 | 鋼鐵 | 買入 | 100 | 83 | +1.0% | +5.0% | +1,500張 |");
     expect(p).toMatch(/Markdown 表格，每檔一行，只放這 6 欄（手機螢幕窄）：\| 順位 \|/);
     expect(p).toMatch(/依優先順序/);
     expect(p).toMatch(/"rank":1/);
@@ -33,6 +33,10 @@ describe("aiEtfPrompt 精簡版", () => {
     expect(p).not.toMatch(/買入｜|近1週|近1月/);
     expect(p).toMatch(/不超過 400 字/);
     expect(p.length).toBeLessThan(1250);
+    expect(p).not.toContain("不是買入建議"); // 全部都是買入就不用多寫
+    const w = aiEtfPrompt({ today: "2026/12/23", budget: 5e5, cash: 4e5, nav: 5e5, holdings: [], candidates: [mk("2006", "鋼鐵", 83), { ...mk("1795", "生技", 80), rating: "觀望" }] });
+    expect(w).toContain("| 1795 | 股1795 | 生技 | 觀望 | 100 |");
+    expect(w).toMatch(/因「買入」不足 6 檔才補進來，不是買入建議/);
   });
   it("候選股標題寫明成交金額門檻；沒有門檻就不寫", () => {
     const base = { today: "2026/10/22", budget: 500000, cash: 400000, nav: 497000, holdings: [], candidates: [] };

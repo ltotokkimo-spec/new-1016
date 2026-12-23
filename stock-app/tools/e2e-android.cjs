@@ -2219,6 +2219,22 @@ function check(ok, name, detail = "") {
   check(candTheme.length >= 3 && candTheme.filter((r) => /^個股熱度 \d{1,3}$/.test(r.heat)).length >= Math.ceil(candTheme.length * 0.8) && candTheme.every((r) => r.tags <= 2 && r.oneLine && r.pxSameRow) && /題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）/.test(candNote), "候選股一覽：股名下面一行顯示個股熱度與題材標籤（最多 2 個、排成一行，右邊數字和股名同一行），註明只做顯示、不影響篩選與分數", JSON.stringify(candTheme.slice(0, 6)));
   const candOver = await page.$eval('[data-testid="candidates"] table', (t) => t.scrollWidth > t.parentElement.clientWidth + 1).catch(() => true);
   check(!candOver, "候選股一覽加了題材與熱度後仍不用左右滑", String(candOver));
+  // 12/23 使用者：候選股標「觀望」（買入不足 6 檔時補進來的）、處置／注意標籤放最前面；資料比行情舊要寫明
+  const candRate = await page.evaluate(async () => {
+    const rows = [...document.querySelectorAll('[data-testid="candidates"] tbody tr:not(.grp):not(.cand-sub)')].map((r) => {
+      const sub = r.nextElementSibling, fl = sub?.querySelector('[data-testid="cand-flags"]'), tag = fl?.querySelector(".dt-flag"), th = sub?.querySelector('[data-testid="cand-theme"]');
+      const b = tag?.getBoundingClientRect();
+      return { t: r.querySelector("td").innerText.replace(/\s+/g, " "), watch: !!r.querySelector('[data-testid="cand-watch"]'), why: fl?.querySelector('[data-testid="cand-why"]')?.textContent || "", tag: tag?.textContent || "", seen: !b || (b.width > 0 && b.left >= 0 && b.right <= innerWidth + 1 && (!th?.children.length || b.bottom <= th.getBoundingClientRect().top + 3)) };
+    });
+    let dw = null; try { dw = await (await fetch("https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/disposal-watch.json", { cache: "no-store" })).json(); } catch { /* 抓不到就不核對 */ }
+    const td = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ""); // 已出關的不顯示
+    const st = (c) => { const w = dw?.stocks?.[c]; return w && !(w.status !== "注意" && w.end < td) ? w.status : ""; };
+    return { rows, asOf: dw?.asOf || "", want: rows.map((r) => st((r.t.match(/^\d{4,6}/) || [])[0]) || ""), stale: document.querySelector('[data-testid="cand-dw-stale"]')?.textContent || "" };
+  });
+  log("候選股評等與處置", JSON.stringify(candRate));
+  const nBuy = candRate.rows.filter((r) => !r.watch).length, nWatch = candRate.rows.length - nBuy;
+  check(candRate.rows.length > 0 && (nWatch === 0 || (nBuy < 6 && candRate.rows.length <= 6)) && candRate.rows.every((r) => !r.watch || r.why) && /買入不足 6 檔時，用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議/.test(candNote), "候選股一覽：補位的標「觀望」並寫原因，說明文字符合規則", JSON.stringify({ nBuy, nWatch, rows: candRate.rows.slice(0, 8) }));
+  check(candRate.rows.every((r, i) => r.seen && (!candRate.want[i] || !!r.tag)) && candRate.rows.every((r) => !/最快/.test(r.tag) || /估計/.test(r.tag)), "候選股一覽：處置／注意標籤在最前面、看得到，注意股的天數寫明是估計", JSON.stringify({ asOf: candRate.asOf, want: candRate.want, tags: candRate.rows.map((r) => r.tag), stale: candRate.stale }));
   await shot("05b-自組ETF");
   // 自組 ETF 截圖匯入成交改用手機內建辨識（免費，11/12）：畫一張庫存截圖 → 對帳出要補記的買進 → 取消
   const etfOcrBtn = await page.$eval('[data-testid="etf-photo-btn"]', (e) => e.innerText).catch(() => "");

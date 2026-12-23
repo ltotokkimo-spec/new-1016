@@ -436,8 +436,8 @@ export function aiEtfPrompt(p: EtfAdviceInput, forApp = false): string {
   const review = p.holdings.some((h) => h.shares > 0);
   const lots = (x: number | undefined) => (x === undefined ? "無" : `${x >= 0 ? "+" : ""}${Math.round(x / 1000).toLocaleString("en-US")}張`);
   const row = (cells: (string | number)[]) => `| ${cells.join(" | ")} |`;
-  const cand = [row(["代號", "名稱", "產業", "收盤", "分數", "週", "月", "外資5日"]), row(["---", "---", "---", "---", "---", "---", "---", "---"]),
-    ...p.candidates.map((s) => row([s.code, s.name, s.sector, s.close, s.score, fmtPct(s.ret1w), fmtPct(s.ret1m), lots(s.foreign5)]))].join("\n");
+  const cand = [row(["代號", "名稱", "產業", "評等", "收盤", "分數", "週", "月", "外資5日"]), row(["---", "---", "---", "---", "---", "---", "---", "---", "---"]),
+    ...p.candidates.map((s) => row([s.code, s.name, s.sector, s.rating, s.close, s.score, fmtPct(s.ret1w), fmtPct(s.ret1m), lots(s.foreign5)]))].join("\n");
   const holds = p.holdings.filter((h) => h.shares > 0);
   const hold = [row(["代號", "名稱", "股數", "成本", "現價(損益)", "停損", "App評等", "分數"]), row(["---", "---", "---", "---", "---", "---", "---", "---"]),
     ...holds.map((h) => row([h.code, h.name, h.shares, h.avgCost.toFixed(1), h.price ? `${h.price}(${fmtPct(h.price / h.avgCost - 1)})` : "無價", h.stop ?? "—", h.rating ?? "—", h.score ?? "—"]))].join("\n");
@@ -451,7 +451,7 @@ ${hold}
 
 【候選股（App 已篩過，共 ${p.candidates.length} 檔，依分數排序${p.minValue ? `；只留當日成交金額 ≥ ${(p.minValue / 1e8).toFixed(1)} 億的大型股` : ""}）】
 ${cand}
-
+${p.candidates.some((s) => s.rating === "觀望") ? "評等「觀望」＝不符合買入條件（例如近 1 週漲太多），因「買入」不足 6 檔才補進來，不是買入建議；要選它請說明理由。\n" : ""}
 規則：${review ? "\n- 換股門檻：每檔持股除非「收盤跌破停損價」，或「有候選股分數比它高 10 分以上」，否則維持不變（動作填「不動」）。沒有符合這兩個條件就不要賣、不要換。\n- 賺錢續抱（11/30 回測：每週換股時把賺錢、還在 60 日線上的持股留著，1.4 年總報酬由 +52% 變 +101%）：持股現價高於成本、且收盤在 60 日線之上，就算有分數更高的候選股也不要換掉，動作填「不動」；只有收盤跌破停損價或跌破 60 日線才賣。請先查每檔持股的 60 日線，「不動」的理由寫出「賺 x%、在 60 日線上」。" : ""}
 - 以候選股為主，也可加其他台股，但要一句話說明理由。
 - 4～8 檔、至少 3 個產業、單檔不超過總資金 25%；股數用「股」（可零股）。

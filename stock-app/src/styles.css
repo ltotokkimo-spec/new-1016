@@ -218,6 +218,11 @@ table.cand td:first-child { white-space: normal; }
 /* 12/20 候選股一覽：股名下面自己一列（橫跨整張表）放個股熱度與題材標籤，只排一行；太長時這一列可左右滑，不撐寬表格、右邊數字和股名同一行（使用者 12/20） */
 table.cand tr.cand-sub td { border-top: 0; padding: 0 4px 6px; text-align: left; }
 table.cand tr.cand-sub:has(.cand-theme:empty) { display: none; }
+.cand-flags:empty { display: none; }
+.cand-flags { white-space: normal; line-height: 1.7; margin-left: 4px; padding-bottom: 3px; }
+.cand-flags .dt-flag { margin-left: 0; margin-right: 6px; }
+.cand-watch { display: inline-block; margin-left: 5px; padding: 0 5px; border-radius: 6px; border: 1px solid var(--muted); color: var(--muted); font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.cand-why { display: inline-block; font-size: 11px; color: var(--muted); }
 .cand-theme { width: 0; min-width: 100%; overflow-x: auto; white-space: nowrap; scrollbar-width: none; line-height: 1.6; }
 .cand-theme::-webkit-scrollbar { display: none; }
 .cand-theme .ttag:first-child { margin-left: 4px; }

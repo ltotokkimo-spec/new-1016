@@ -13,6 +13,7 @@ import { runActiveTrack } from "../src/engine/activeTrack";
 import { tiltDays, type TiltCount } from "../src/lib/activeEtf";
 import { runQuad } from "../src/engine/quad";
 import { buildMaGap } from "../src/engine/maGap";
+import { buildCandFile } from "../src/engine/candFile";
 import { knownYm, parseRevHtml, prevYm, revTable, type RevEntry, type RevTable } from "../src/engine/revHist";
 import { adjustedSeries, indicators } from "../src/engine/turning";
 import { addDays, taipeiToday, usLatestSession, weekdaysBack } from "../src/lib/dates";
@@ -24,7 +25,7 @@ import { appendPicks, applyFinal, baselineOf, type BaseStat, type PickH, assertA
 import { UsLoader } from "../src/data/usLoader";
 import type { KV } from "../src/lib/kv";
 
-const [cacheDir = ".bt-cache", outFile = "backtest.json", factorsFile = "factors.json", compareFile = "scorecompare.json", steadyFile = "steady.json", watchFile = "n5.json", wideFile = "wide.json", regimeFile = "regime.json", leadFile = "lead.json", aiFile = "ai.json", realFile = "real.json", turnFile = "turn.json", dualFile = "dual.json", quadFile = "quad.json", dualPlusFile = "dualplus.json", consFile = "consensus.json", momFile = "mom.json", activeHistFile = "active-etf-hist.json", activeTrackFile = "active-track.json", fiiFile = "fii.json", bigFile = "big.json", realKeepFile = "realkeep.json", turnPlusFile = "turnplus.json", turnV2File = "turnv2.json", turnRevFile = "turnrev.json", turnPlusRevFile = "turnplusrev.json", maGapFile = "magap.json"] = process.argv.slice(2);
+const [cacheDir = ".bt-cache", outFile = "backtest.json", factorsFile = "factors.json", compareFile = "scorecompare.json", steadyFile = "steady.json", watchFile = "n5.json", wideFile = "wide.json", regimeFile = "regime.json", leadFile = "lead.json", aiFile = "ai.json", realFile = "real.json", turnFile = "turn.json", dualFile = "dual.json", quadFile = "quad.json", dualPlusFile = "dualplus.json", consFile = "consensus.json", momFile = "mom.json", activeHistFile = "active-etf-hist.json", activeTrackFile = "active-track.json", fiiFile = "fii.json", bigFile = "big.json", realKeepFile = "realkeep.json", turnPlusFile = "turnplus.json", turnV2File = "turnv2.json", turnRevFile = "turnrev.json", turnPlusRevFile = "turnplusrev.json", maGapFile = "magap.json", candFile = "candidates.json"] = process.argv.slice(2);
 fs.mkdirSync(cacheDir, { recursive: true });
 
 const fileKV = (dir: string): KV => {
@@ -457,6 +458,12 @@ if (pickLogFile) {
     else if (d0.flows.length) {
       // 和 App 一樣：個股和 ETF 分開評分
       const all = adjustReturns(buildTwInputs({ latest: d0.quotes, week: days[5].quotes, month: days[m1!].quotes, quarter: days[m3!].quotes, flows: days.slice(0, 10).map((d) => d.flows), companies, tpexCodes: d0.tpexCodes }), exAll, { w1: days[5].date, m1: days[m1!].date, m3: days[m3!].date }, d0.date); // 和 App 一樣用還原除權息後的漲跌幅
+      // 候選股清單（使用者 12/23：放進 LINE 晨報）：和選股頁同一份評分，只有公開行情
+      try {
+        const c = buildCandFile(scoreStocks(all.filter((x) => !isEtf(x.code))).scored, d0.date);
+        fs.writeFileSync(candFile, JSON.stringify(c));
+        log(`候選股清單：${c.asOf} 收盤，成交金額門檻 ${(c.cut / 1e8).toFixed(2)} 億，買入 ${c.list.filter((x) => x.rating === "買入").length} 檔、觀望 ${c.list.filter((x) => x.rating === "觀望").length} 檔，前 5：${c.list.slice(0, 5).map((x) => `${x.name}${x.code} ${x.score}`).join("、")}`);
+      } catch (e) { log("候選股清單失敗（不影響推薦紀錄與回測）：", e); }
       const rec = (x: { code: string; name: string; close: number; score: number; reasons: string[] }) => ({ code: x.code, name: x.name, market: d0.tpexCodes.has(x.code) ? "TPEX" as const : "TWSE" as const, price: x.close, score: x.score, reasons: x.reasons.slice(0, 2), dataDate: d0.date });
       // 12/19 使用者同意：買入與剛轉強的每筆新推薦記下當時的標籤（模型票數、處置／注意、外資賣投信買、0050 在 40 日線上下、近 1 週漲幅），只記錄、不改評等
       const tagSrc: TagSources = {};

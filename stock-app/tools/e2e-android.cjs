@@ -424,8 +424,8 @@ function check(ok, name, detail = "") {
   // 切到 K 線圖（會記住，之後打開個股都是 K 線圖，下面的檢查照舊）
   await page.click('[data-testid="tab-k"]');
   await page.waitForFunction(() => document.querySelector("canvas.chart") || /走勢圖下載失敗|沒有走勢資料/.test(document.body.innerText), null, { timeout: 120000 });
-  const detail = await page.evaluate(() => ({ title: document.querySelector(".sheet h2")?.textContent, text: document.querySelector(".sheet .body").innerText.slice(0, 400), chart: !!document.querySelector("canvas.chart") }));
-  log("個股", JSON.stringify(detail));
+  const detail = await page.evaluate(() => ({ title: document.querySelector(".sheet h2")?.textContent, text: document.querySelector(".sheet .body").innerText.slice(0, 3000), chart: !!document.querySelector("canvas.chart") }));
+  log("個股", JSON.stringify(detail).slice(0, 900));
   check(detail.chart, "個股走勢圖有畫出來", detail.chart ? detail.title : `${detail.title}｜畫面：${detail.text.replace(/\s+/g, " ").slice(0, 200)}`);
   // K 線圖：K 線＋均線、成交量、KD／MACD／RSI 切換、縮放、點選當天
   const cd = async () => page.evaluate(() => ({ info: document.querySelector('[data-testid="candle-info"]')?.innerText.replace(/\s+/g, " ") || "", ma: document.querySelector('[data-testid="candle-ma"]')?.innerText.replace(/\s+/g, " ") || "", ind: document.querySelector('[data-testid="candle-ind"]')?.innerText.replace(/\s+/g, " ") || "" }));

@@ -2408,7 +2408,7 @@ function check(ok, name, detail = "") {
   const hrsOk = hrs.every((x) => {
     const stock = /^[1-9]\d{3}$/.test(x.code); if (!stock) return !x.t;
     const note = "僅供參考，不會自動賣出，也不下單", how = "(?:成本 −8%；(\\d+/\\d+) 加入後最高價 −12% 超過它就往上移|移動停損：(\\d+/\\d+) 加入後最高 ([\\d,.]+) −12%)";
-    const m = new RegExp(`^(?:參考停損 ([\\d,.]+)（現價離停損 [+-]\\d+\\.\\d%）・${how}，${note}|已跌破參考停損 ([\\d,.]+)（${how}・${note}）)$`).exec(x.t);
+    const m = new RegExp(`^(?:參考停損 ([\\d,.]+)（現價離停損 [+-]\\d+\\.\\d%）・${how}，${note}|已跌破參考停損 ([\\d,.]+)（${how}・${note}）(?:（背景檢查會推播通知）)?)$`).exec(x.t);
     if (!m) return false;
     const num = (t) => Number(String(t).replace(/,/g, ""));
     const v = num(m[1] || m[5]), day = m[2] || m[3] || m[6] || m[7], peak = m[4] || m[8];

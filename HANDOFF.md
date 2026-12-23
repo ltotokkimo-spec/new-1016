@@ -478,6 +478,13 @@
   - 手動新增成交檢查：`src/engine/tradeCheck.ts` 的 `checkTrade`，三本實單共用；賣出以現有紀錄為準，舊的錯誤紀錄也賣得掉。補登日期用 `insertTrades` 依日期插入，0050 對照價用 `benchCloseOn`；已記下的 nav 不重算。
   - 開盤前日期錯：證交所報價在開盤前日期已換成今天、價格仍是昨收，而舊程式在非輪詢時段一律標「收盤」。`twLive.ts` 的 `dropPreOpen` 在 09:00 前不收今天的非試搓報價，`liveStamp` 決定右上角文字。淨值紀錄一直用 `tw.asOf`，沒有受影響。
 
+- **12/23 持股同步到使用者私人庫（使用者同意）**：單向、手機 → 庫、預設關閉。
+  - 原生端 `HoldSyncPlugin.java` 負責存金鑰與上傳（`radar_holdsync` 私有儲存區；讀不回網頁端，錯誤只回代碼，不回例外訊息）；每次上傳前先確認庫的 `private` 是 true。
+  - `store.ts` 的 `scheduleSync`／`syncNow`：最後一次修改後 10 秒上傳；連線類失敗 1、5、15、60 分鐘後重試；金鑰或權限錯不重試，等下次修改或打開 App。設定頁 `ui/holdSync.tsx`。
+  - 檔案：庫根目錄 `holdings.json`，格式在 `engine/syncPayload.ts`：`{version:1, updatedAt(ISO, UTC), holdings:[{id,broker(pocket|yuanta),code,name,market(TWSE|TPEX|US),shares,cost,since,peak}], books:{real,dual,turn}}`；沒有的實單是 null。每本：`budget,cashReserve,flows[{id,date,amount}],trades[{id,date,code,name,side,shares,price,benchPrice,adj?,hidden?}],dividends,stops,effStops,nav(最近 60 筆)`。
+  - `syncKey` 決定有沒有改過：最高價、停損價、淨值自動變動**不會**觸發上傳，所以檔案裡這幾項是上次上傳當時的值，讀取端要看 `updatedAt`。
+  - CI 沒有真金鑰，只測得到「假金鑰會被 GitHub 拒絕並說明」與金鑰不外流；真正寫入成功要使用者在手機按「立即同步」確認。庫名與金鑰不可寫進這個公開庫。
+
 ### 停損回測結論（12/20，App 沒改；2025/6～2026/12，進場同剛轉強）
 | 出場方式 | 年化 | 夏普 | 最大回檔 |
 |---|---|---|---|

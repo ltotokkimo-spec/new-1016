@@ -20,6 +20,7 @@ import {
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
   addUsSymbol, removeUsSymbol, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
+import { HoldSyncCard } from "./holdSync";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
 import { BROKERS, brokerOf, mergeHoldings, usFacts, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
 import { type AiReport, askClaudePrompt, claudeAppPrompt, claudeAppUrl, client, explainError, holdingsAppPrompt, holdingsReviewPrompt, parseHoldingsReply, marketBrief, MODEL, type ImportedHolding } from "../ai/claude";
@@ -2546,6 +2547,8 @@ export function SettingsScreen() {
       </div>
       <div class="section-title"><span>持股警示推播</span></div>
       <AlertsCard />
+      <div class="section-title"><span>持股同步到私人庫</span></div>
+      <HoldSyncCard />
       <div class="section-title"><span>Claude 額度與花費</span></div>
       <SpendCard />
       <div class="section-title"><span>App 更新</span></div>

@@ -2955,6 +2955,37 @@ function check(ok, name, detail = "") {
   check(lineUi.token && lineUi.testDis === true && /User ID 格式不對/.test(lineUi.msg) && /長期權杖/.test(lineUi.note), "LINE 開關打開後可填權杖／User ID，格式檢查有效", JSON.stringify(lineUi));
   await page2.click('[data-testid="line-alerts-toggle"]');
   await sleep(300);
+  { // 12/23 持股同步到私人庫：預設關閉；用假金鑰實際連 GitHub，要回「金鑰不對」，而且金鑰不會出現在畫面或手機的網頁資料裡
+    const q = (id) => `[data-testid="${id}"]`;
+    const off = await page2.$eval(q("sync-toggle"), (e) => e.checked).catch(() => null);
+    await page2.click(q("sync-toggle"));
+    await page2.waitForSelector(q("sync-token"), { timeout: 5000 }).catch(() => {});
+    const dis = await page2.$eval(q("sync-now"), (e) => e.disabled).catch(() => null);
+    const msgAfter = async (id) => { await page2.click(q(id), { timeout: 5000 }).catch(() => {}); await page2.waitForSelector(q("sync-msg"), { timeout: 45000 }).catch(() => {}); return page2.$eval(q("sync-msg"), (e) => e.innerText).catch(() => ""); };
+    await page2.fill(q("sync-repo"), "not a repo");
+    const m1 = await msgAfter("sync-save");
+    const fake = ["github", "pat", "E2Efake" + "0".repeat(40)].join("_");
+    await page2.fill(q("sync-repo"), "octocat/no-such-private-repo"); await page2.fill(q("sync-token"), fake);
+    await page2.click(q("sync-save")); await page2.waitForSelector(q("sync-clear"), { timeout: 10000 }).catch(() => {});
+    const m2 = await page2.$eval(q("sync-msg"), (e) => e.innerText).catch(() => "");
+    const m3 = await msgAfter("sync-test");
+    const m4 = await msgAfter("sync-now");
+    const st = await page2.$eval(q("sync-status"), (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
+    const leak = await page2.evaluate(async (t) => {
+      const dbs = (await indexedDB.databases?.()) ?? []; let all = document.documentElement.outerHTML + JSON.stringify(localStorage) + [...document.querySelectorAll("input")].map((e) => e.value).join("|");
+      for (const d of dbs) await new Promise((ok) => { const r = indexedDB.open(d.name); r.onerror = ok; r.onsuccess = async () => { const db = r.result; for (const n of db.objectStoreNames) await new Promise((k) => { const g = db.transaction(n).objectStore(n).getAll(); g.onsuccess = () => { try { all += JSON.stringify(g.result); } catch { /* 略 */ } k(); }; g.onerror = k; }); db.close(); ok(); }; });
+      return { hit: all.includes(t), size: all.length, dbs: dbs.length };
+    }, fake);
+    await page2.evaluate(() => document.querySelector('[data-testid="sync-card"]')?.scrollIntoView({ block: "center" })); await sleep(300);
+    await shot("09-持股同步設定");
+    const m5 = await msgAfter("sync-clear"); await sleep(300);
+    const cleared = !(await page2.$(q("sync-clear")));
+    await page2.click(q("sync-toggle")); await sleep(300);
+    log("持股同步", JSON.stringify({ off, dis, m1, m2, m3, m4, st, leak, m5, cleared }));
+    check(off === false && dis === true && /庫名格式不對/.test(m1) && /已儲存/.test(m2), "設定有「持股同步到私人庫」開關（預設關閉），格式檢查有效", JSON.stringify({ off, dis, m1, m2 }));
+    check(/金鑰不對或已過期/.test(m3) && /金鑰不對或已過期/.test(m4) && /還沒有成功上傳過/.test(st), "持股同步：假金鑰實際連 GitHub，測試連線與立即同步都說明金鑰不對，沒有誤報成功", JSON.stringify({ m3, m4, st }));
+    check(!leak.hit && leak.dbs > 0 && /已清除金鑰/.test(m5) && cleared, "持股同步：金鑰不在畫面與網頁資料裡，按清除後就沒有了", JSON.stringify({ leak, m5, cleared }));
+  }
   const setDis = await page2.$eval('[data-testid="settings-disclaimer"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(!gate2 && /不是投資建議/.test(setDis) && /授權/.test(setDis), "重開 App 不再顯示免責聲明，設定頁看得到免責聲明與授權全文", setDis.slice(0, 100));
   // 設定頁的「立即更新全部資料」：按下去要有回應（更新中→完成），並列出各來源的資料日（之前看起來沒反應）

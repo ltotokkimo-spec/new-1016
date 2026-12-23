@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "preact/hooks";
-import { autoRefresh, etfAlertsNow, findScored, init, refreshEsb, refreshMacro, refreshNews, refreshTw, refreshUs, useStore, type AiJob, type Market } from "./store";
+import { autoRefresh, resumeSync, etfAlertsNow, findScored, init, refreshEsb, refreshMacro, refreshNews, refreshTw, refreshUs, useStore, type AiJob, type Market } from "./store";
 import type { Scored } from "./engine/score";
 import { pretty, taipeiToday } from "./lib/dates";
 import { liveStamp } from "./data/twLive";
@@ -59,7 +59,7 @@ export function App() {
   useEffect(() => { init(); startDtRank(); }, []); // 當沖排行 App 一開就在背景抓（不用等切到當沖分頁）
   // 從背景切回 App 時，資料過時就自動更新（例如傍晚 4:30 後有當天評分）
   useEffect(() => {
-    const onShow = () => { if (document.visibilityState === "visible") autoRefresh(); };
+    const onShow = () => { if (document.visibilityState === "visible") { autoRefresh(); resumeSync(); } };
     document.addEventListener("visibilitychange", onShow);
     return () => document.removeEventListener("visibilitychange", onShow);
   }, []);

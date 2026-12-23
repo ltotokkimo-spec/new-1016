@@ -27,6 +27,7 @@ import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan 
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdown } from "./common";
 import { navStats } from "../engine/navStats";
+import { packBook } from "../engine/syncPayload";
 import { checkTrade } from "../engine/tradeCheck";
 import { compareGroups, realAsGroup, type GroupRow } from "../engine/compare";
 import { AiProgressView, AiReportView, BalanceHint, copyText } from "./screens";
@@ -1912,13 +1913,7 @@ function WeeklyView() {
 function ReviewExport() {
   const real = useStore((s) => s.aiEtf), dual = useStore((s) => s.dualReal), turn = useStore((s) => s.turnAcct);
   const [copied, setCopied] = useState<"" | "ok" | "fail">("");
-  // 12/12 使用者：stops 只有手動設定或移動停損拉高過的；另附 effStops＝每檔目前持股 App 實際用的停損價（剛轉強實單＝max(買進價 −8%, 移動停損)，另兩本＝stopOf），週檢視才看得到每一檔
-  const effStops = (e: AiEtf, turnBook: boolean) => Object.fromEntries(positions(e.trades).filter((p) => p.shares > 0).map((p) => [p.code, turnBook ? turnAcctStopNow(p.avgCost, e.stops, p.code) : stopOf(p, e.stops).stop]));
-  const pack = (e?: AiEtf, turnBook = false) => e && {
-    budget: e.budget, cashReserve: e.cashReserve, flows: e.flows?.map((f) => ({ date: f.date, amount: f.amount })),
-    trades: e.trades.map((t) => [t.date, t.code, t.name, t.side, t.shares, t.price, t.benchPrice]), // 隱藏的仍計入持股，一起匯出
-    dividends: e.dividends, stops: e.stops, effStops: effStops(e, turnBook), nav: e.nav.slice(-60),
-  };
+  const pack = (e?: AiEtf, turnBook = false) => e && packBook(e, turnBook);
   const text = () => `【金雷達實單匯出・給週檢視】${new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 16).replace("T", " ")}（台北）\n請用這份資料做「我的實單」「雙引擎實單」「剛轉強實單」三本實單週檢視。trades 欄位：日期、代號、名稱、買賣、股數、成交價、當時 0050 價；effStops＝每檔持股目前實際停損價。\n` + JSON.stringify({ v: 2, real: pack(real), dual: pack(dual), turn: pack(turn, true) });
   return (
     <div class="row" style={{ gap: "8px", alignItems: "center", flexWrap: "wrap", margin: "0 0 10px" }}>

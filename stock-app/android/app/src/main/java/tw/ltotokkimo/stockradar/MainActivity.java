@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(TextOcrPlugin.class);
         registerPlugin(ClipPlugin.class);
         registerPlugin(AlertsPlugin.class);
+        registerPlugin(HoldSyncPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }

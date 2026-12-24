@@ -1238,7 +1238,10 @@ function check(ok, name, detail = "") {
   log("台指期", JSON.stringify(futCards));
   const futOk = (name) => futCards.some((m) => new RegExp(`^台指期 ${name} [\\d,]{5,} [+-]?\\d+（[+-]?\\d+\\.\\d\\d%）`).test(m));
   check(futOk("夜盤") || (nightGap && futOk("日盤")), "數據頁顯示台指期夜盤（價格、漲跌、漲跌幅）；日盤收盤到夜盤開盤的空檔例外", `${nightGap ? "空檔・" : ""}${JSON.stringify(futCards)}`);
-  check(!futOk("日盤") || (tpeMin >= 8 * 60 + 45 && tpeMin < 9 * 60 + 5) || macro.some((m) => /^基差（期貨−現貨） [+-]?\d+ 點 (正價差|逆價差|平價)（[+-]?\d+\.\d\d%）・期貨 [\d,]+／現貨 [\d,]+/.test(m)), "有日盤時數據頁顯示基差（期貨−現貨，正價差／逆價差；08:45～09:05 現貨還沒開盤、沒有基差，略過）", JSON.stringify(macro.filter((m) => /基差/.test(m))));
+  // 12/24 run 727：畫面是 08:57 讀的、跑到這裡已經 09:10，用「現在幾點」判斷會誤報 → 也看期貨報價自己的時間（日期不是今天的會寫「收盤」，不會有 08:xx）
+  const futT = /・(\d\d):(\d\d)・/.exec(futCards.find((m) => /日盤/.test(m)) || ""), futMin = futT ? +futT[1] * 60 + +futT[2] : tpeMin;
+  const beforeSpot = (x) => x >= 8 * 60 + 45 && x < 9 * 60 + 5;
+  check(!futOk("日盤") || beforeSpot(tpeMin) || beforeSpot(futMin) || macro.some((m) => /^基差（期貨−現貨） [+-]?\d+ 點 (正價差|逆價差|平價)（[+-]?\d+\.\d\d%）・期貨 [\d,]+／現貨 [\d,]+/.test(m)), "有日盤時數據頁顯示基差（期貨−現貨，正價差／逆價差；08:45～09:05 現貨還沒開盤、沒有基差，略過）", JSON.stringify(macro.filter((m) => /基差/.test(m))));
   // 日盤開盤前（台灣時間 05:00～08:45，夜盤收完到日盤開盤）期交所只有昨結算價：App 會顯示「日盤 N 昨結算價」，這也算正確
   const settleOnly = futCards.some((m) => /^台指期 日盤 [\d,]{5,} 昨結算價/.test(m));
   // 週六、週日、週一開盤前（台灣時間）期交所沒有日盤，只剩週五夜盤的收盤資料：App 只顯示夜盤才是對的（12/20 週日晚上實測發現）

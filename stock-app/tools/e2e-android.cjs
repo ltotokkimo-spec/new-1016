@@ -2739,7 +2739,7 @@ function check(ok, name, detail = "") {
     const yRaw = await page.evaluate(() => window.__srOcrLast || []).catch(() => []);
     log("元大深色庫存辨識", JSON.stringify({ yRows, yErr, yRaw }).slice(0, 8000));
     await shot("06c3-元大深色庫存辨識");
-    check(["00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => yRows.includes(x)) && yRows.includes("0050|15|"), "元大深色「庫存」畫面（兩層表頭、名稱換行、現股列）辨識出 4 檔的代號、股數、均價；均價「--」的 0050 也列出來、均價留空", JSON.stringify({ yRows, yErr }).slice(0, 400));
+    check(["00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => yRows.includes(x)) && yRows.some((x) => /^(0050)?\|15\|$/.test(x)), "元大深色「庫存」畫面（兩層表頭、名稱換行、現股列）辨識出 4 檔的代號、股數、均價；均價「--」的那檔也列出來、均價留空（名稱讀錯就讓使用者補代號）", JSON.stringify({ yRows, yErr }).slice(0, 400));
     if (yRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     // 12/2 使用者：台股、美股要分開截圖，一次只能選一張太麻煩 → 截圖匯入可一次選多張，各張辨識後合併成同一份確認清單
     const multiAttr = await page.$eval('[data-testid="ocr-input"]', (e) => e.multiple).catch(() => false);

@@ -451,7 +451,7 @@
 - 回補來源：證交所 `MI_QFIIS`、櫃買 `dailyQuotes` 的「發行股數」。**坑：和 MIS 日期不同步，每檔不同**（0050 同一天、00406A 的 MIS 慢一天、部分債券 ETF 快一天），所以要 c 與 c−d 都精確對上且答案唯一才用，否則「累積中」；自己存的滿 5 個交易日後就全部用自己的。
 - 分割：證交所 TWTCAU／TWTC9U、櫃買 etfSplitRslt／etfRvsRslt；公告日前後 10 天內、倍數接近才還原。0053 12/7 一拆八已用真實資料驗證。
 
-**1.0.730（12/24 使用者要求「都做」）**
+**1.0.731（12/24 使用者要求「都做」）**
 - **截圖匯入檢查代號**：`src/engine/codeCheck.ts`（`resolveCode` 唯一對得到才校正、`likelySame` 同股數同均價）、`src/engine/importRows.ts`（每列的疑問、預設勾選、能不能存）、`store.codeBook()`（上市＋上櫃＋興櫃都下載好才 ready，不然不說「查無此代號」）。原因是代號從整塊文字接起來找，「0050」下一行黏到「89」變 005089；已改成一行一行找。`parseOcrHoldings(…, partial=true)` 會把少均價／股數的也列出來（`miss`），我的實單對帳仍用原本的（不列）。
 - **私人庫帶入持股變更**：原生 `HoldSync.pending()` 讀同一個私人庫根目錄的 `holdings-pending.json`（只讀，先確認庫是私人的；404 回 `none`、不顯示）；`src/engine/holdPending.ts`（解析、檢查、套用）、`src/ui/holdPending.tsx`（確認頁＋持股頁的提示鈕）。打開 App、回前景、按「立即同步」時讀。格式：`{version:1,updatedAt,changes:[{id,action:"set"|"remove",broker,code,name,market,shares,cost,costUnknown,expectShares,note}]}`，shares／cost 是最終值。處理結果寫在 `holdings.json` 的 `pendingDone:[{id,result:"applied"|"skipped",at}]`（最近 100 筆）；持股多了選填的 `costUnknown`。這個檔由模型對話寫，App 不寫它。
 - 測不到的：真的金鑰讀真的私人庫（模擬器只用假資料走畫面與套用），要等使用者手機第一次實際使用確認。

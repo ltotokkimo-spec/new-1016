@@ -165,9 +165,10 @@ function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | un
     const name = stripBadge(blk.filter((l) => !CODE_RE.test(stripBadge(l.text)) || /[一-鿿]/.test(l.text)).map((l) => stripBadge(l.text)).join("")).replace(CODE_RE, "");
     const code = codeM?.[1] ?? codeOfName(name) ?? "";
     if (!(shares! > 0) || !(cost! > 0)) {
-      // 少均價或股數：確定是一檔股票（有代號行，或名稱對得到代號）才列出來讓使用者補，不要默默漏掉
-      if (!code || !(codeAnchors.length || codeOfName(name))) return;
-      const sh = shares! > 0 ? Math.round(shares!) : 0;
+      // 少均價或股數：確定是一檔股票才列出來讓使用者補，不要默默漏掉：有代號行、名稱對得到代號，
+      // 或名稱也讀錯（實測：元大台灣50 → LAA50）但股數讀得到、旁邊還有兩個以上的數字（市價、損益…；頁尾的合計列不會這樣）
+      const sh = shares! > 0 && Number.isInteger(shares) ? shares! : 0;
+      if (!(code && (codeAnchors.length || codeOfName(name))) && !(name && !HEAD_WORD.test(name) && sh && nums.filter((n) => Number.isFinite(n.v)).length >= 3)) return;
       out.push({ code, name: name || code, market: "TW", shares: sh, cost: sh && cost! > 0 ? cost! : 0, miss: sh ? "cost" : "shares", y: blk[0].y });
       return;
     }

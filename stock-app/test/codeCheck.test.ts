@@ -1,10 +1,11 @@
+import dash from "./ocrDash.json";
 import { describe, expect, it } from "vitest";
 import { likelySame, resolveCode, type CodeBook } from "../src/engine/codeCheck";
 import { onShot, prepareRows, rowBlock, rowIssues, rowKeep, type ImportIn } from "../src/engine/importRows";
 import { nameLookup, parseOcrHoldings, soldByOmission, type OcrLine } from "../src/engine/ocrHoldings";
 
 // 股數與均價都是虛構的
-const names = { "0050": "元大台灣50", "006208": "富邦台50", "00406A": "主動中信台灣收益", "00981A": "主動統一台股增長", "2330": "台積電", "2317": "鴻海", "1101": "台泥" };
+const names = { "0050": "元大台灣50", "006208": "富邦台50", "00406A": "主動中信台灣收益", "00981A": "主動統一台股增長", "2330": "台積電", "2317": "鴻海", "1101": "台泥", "0056": "元大高股息", "2603": "長榮" };
 const book: CodeBook = { ready: true, names };
 const R = (code: string, name: string, shares = 100, cost = 50, market: "TW" | "US" = "TW"): ImportIn => ({ code, name, market, shares, cost });
 const M = (code: string, shares: number, cost: number) => ({ id: code, code, name: (names as any)[code] ?? code, shares, cost });
@@ -73,6 +74,11 @@ describe("截圖辨識：黏字與沒有均價", () => {
     expect(parseOcrHoldings(ls, lk).map((h) => h.code)).toEqual(["2330"]);
     // 「--」整格沒讀到：股數一樣要在股數、均價留空
     expect(parseOcrHoldings(ls.filter((l) => l.text !== "--"), lk, true).map((h) => [h.code, h.shares, h.cost, h.miss])).toEqual([["0050", 40, 0, "cost"], ["2330", 3, 900, undefined]]);
+  });
+  it("模擬器 ML Kit 實際讀到的（元大深色）：0050 的名稱讀成 LAA50、均價「--」沒讀到，也要列出來讓使用者補", () => {
+    const t = (dash as string[]).map((r) => { const [text, p] = r.split("@"); const [x, y, w] = p.split(",").map(Number); return L(text, x, y, w, 40); });
+    expect(parseOcrHoldings(t, lk, true).map((h) => [h.code, h.shares, h.cost])).toEqual([["00981A", 3000, 25.1], ["0056", 5000, 36.2], ["", 15, 0], ["1101", 2000, 25.5], ["2603", 1000, 210]]);
+    expect(parseOcrHoldings(t, lk)).toHaveLength(4);
   });
   it("元大版面（均價在下層）是「--」也列得出來", () => {
     const y = (y0: number, name: string, px: string, cost: string, sh: string) => [L(name, 45, y0, 78, 40), L(px, 285, y0, 123), L(sh, 558, y0, 42), L("20", 750, y0, 65), L("現股", 45, y0 + 75, 78, 40), L(cost, 285, y0 + 75, 123), L(sh, 558, y0 + 75, 42), L("--", 710, y0 + 75, 105)];

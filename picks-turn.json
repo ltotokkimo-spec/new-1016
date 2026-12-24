@@ -1678,6 +1678,96 @@
    "date": "20261223",
    "stop": 113.16,
    "source": "剛轉強"
+  },
+  {
+   "code": "8112",
+   "name": "至上",
+   "market": "TWSE",
+   "price": 79.2,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 2.4%、RSI 55、MACD 翻正 4 天",
+    "外資＋投信近 5 日 買超 2,710 張"
+   ],
+   "dataDate": "20261224",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0339,
+    "asOf": {
+     "model": "20261223",
+     "disposal": "20261223",
+     "flow": "20261223"
+    }
+   },
+   "id": "20261224-8112",
+   "date": "20261224",
+   "stop": 72.86,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2501",
+   "name": "國建",
+   "market": "TWSE",
+   "price": 22.55,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 3.1%、RSI 60、MACD 翻正 3 天",
+    "外資＋投信近 5 日 買超 1,204 張"
+   ],
+   "dataDate": "20261224",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.0537,
+    "asOf": {
+     "model": "20261223",
+     "disposal": "20261223",
+     "flow": "20261223"
+    }
+   },
+   "id": "20261224-2501",
+   "date": "20261224",
+   "stop": 20.75,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2211",
+   "name": "長榮鋼",
+   "market": "TWSE",
+   "price": 78.5,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 4.0%、RSI 58、MACD 翻正 4 天",
+    "外資＋投信近 5 日 買超 482 張"
+   ],
+   "dataDate": "20261224",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0329,
+    "asOf": {
+     "model": "20261223",
+     "disposal": "20261223",
+     "flow": "20261223"
+    }
+   },
+   "id": "20261224-2211",
+   "date": "20261224",
+   "stop": 72.22,
+   "source": "剛轉強"
   }
  ]
 }

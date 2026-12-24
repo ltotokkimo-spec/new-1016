@@ -1486,7 +1486,7 @@ function ImportReview({ data, onDone, broker }: { data: { rows: ImportedHolding[
   // 股數、成本用字串存（打小數點時 "25." 不能被轉成數字吃掉），存檔時才轉成數字檢查
   const [rows, setRows] = useState<ImportRow[]>(() => prepareRows(data.rows, all, book));
   const [err, setErr] = useState("");
-  const upd = (i: number, patch: Partial<ImportRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const upd = (i: number, patch: Partial<ImportRow>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const issues = rows.map((_, i) => rowIssues(rows, i, all, book));
   const keep = rows.map((r, i) => rowKeep(r, issues[i]));
   // 12/24：一開始就有任何一列無效或存疑，「截圖上沒有 → 視為已賣出」就不預設勾選（可能只是那一列讀錯）
@@ -1542,7 +1542,7 @@ function ImportReview({ data, onDone, broker }: { data: { rows: ImportedHolding[
           {doubt && <div class="row-warn">這次有幾檔讀不清楚，所以預設不勾選。確定賣掉的再自己勾。</div>}
           {gone.map((g) => (
             <label class="check" style={{ justifyContent: "space-between", width: "100%" }} data-testid="import-sold-row">
-              <span><input type="checkbox" checked={isDrop(g.id)} onChange={(e) => setDrop({ ...drop, [g.id]: (e.target as HTMLInputElement).checked })} /> {g.name} <span class="muted num">{g.code}</span> {g.shares.toLocaleString()} 股</span>
+              <span><input type="checkbox" checked={isDrop(g.id)} onChange={(e) => { const c = (e.target as HTMLInputElement).checked; setDrop((d) => ({ ...d, [g.id]: c })); }} /> {g.name} <span class="muted num">{g.code}</span> {g.shares.toLocaleString()} 股</span>
               <span class={`num ${cls(g.pnl ?? 0)}`}>{g.pnl !== undefined ? `${g.pnl > 0 ? "+" : ""}${Math.round(g.pnl).toLocaleString()} 元` : "—"}</span>
             </label>
           ))}

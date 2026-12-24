@@ -35,7 +35,7 @@ export function PendingSheet() {
             const rm = x.action === "remove", usd = x.market === "US" ? "$" : "";
             return (
               <label class={`import-row pending-row${rm ? " pending-rm" : ""}`} data-testid="pending-row" data-id={x.id}>
-                <span class="check"><input type="checkbox" checked={on(x, i)} onChange={(e) => setSel({ ...sel, [keyOf(x, i)]: (e.target as HTMLInputElement).checked })} />
+                <span class="check"><input type="checkbox" checked={on(x, i)} onChange={(e) => { const c = (e.target as HTMLInputElement).checked; setSel((s) => ({ ...s, [keyOf(x, i)]: c })); }} />
                   <b>{x.name}</b> <span class="muted num">{x.code}</span><span class="muted" style={{ marginLeft: "auto", fontSize: "13px" }}>{BROKERS.find((b) => b.key === x.broker)?.label ?? "券商不明"}</span></span>
                 <span class="num pending-body">
                   {rm ? <b class="pending-del">移除這檔持股{x.cur ? `（原本 ${n(x.cur.shares)} 股）` : ""}</b> : <>

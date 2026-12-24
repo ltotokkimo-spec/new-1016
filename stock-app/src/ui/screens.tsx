@@ -954,6 +954,8 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   // 持股即時價：台股用證交所、美股用 CNBC（盤中每 30 秒更新）
   const hs = useStore((s) => s.holdings);
   useEffect(() => { void refreshModelViews(); void refreshSizing(); }, []);
+  const hasEtf = hs.some((h) => h.market !== "US" && isEtf(h.code));
+  useEffect(() => { if (hasEtf) { void refreshEtfUnits(); void refreshEtfNav(); } }, [hasEtf]);
   const sizing = useStore((s) => s.sizing?.data);
   const twCodes = hs.filter((h) => h.market !== "US").map((h) => h.code);
   // 12/15 持股移動停損：持股或即時價變動時，更新每檔加入後的最高價（只升不降）
@@ -1396,6 +1398,8 @@ function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s:
         {"ext" in v && v.ext && <div class={`c num ${cls(v.ext.chg)}`} data-testid="hold-ext"><span class="lbl">{v.ext.label}</span>{fmtPrice(v.ext.price, v.market)} {fmtPct(v.ext.chg)}</div>}
       </div>
       <RatingPill rating={v.rating} rebound={v.scored?.rebound} />
+      {/* 12/24 使用者：持股頁的 ETF 也加單位數 */}
+      {v.market !== "US" && isEtf(v.code) && <EtfUnitsLine code={v.code} />}
     </button>
   );
 }

@@ -2416,6 +2416,13 @@ function check(ok, name, detail = "") {
   check(/元大台灣50/.test(row("0050")) && /參考/.test(row("0050")) && !/(買入|觀望|離場)/.test(row("0050").replace(/模型：(買進|觀望|不看好)/g, "")) /* 12/15：「模型：觀望」是研究對話的模型標籤（只顯示、不是 App 評等），不算 */ && hasPrice(row("0050")), "0050 顯示現價、損益，只當參考不給買賣評等", row("0050"));
   check(hasPrice(row("00406A")) && !/無資料/.test(row("00406A")), "00406A 顯示現價與損益", row("00406A"));
   check(esbRe.test(row(ESB.code)) && /無評等/.test(row(ESB.code)) && /興櫃/.test(row(ESB.code)) && hasPrice(row(ESB.code)), `興櫃 ${ESB.code} 顯示現價與損益、不評等`, row(ESB.code));
+  // 12/24 使用者：持股頁的 ETF 也有單位數，一般股票與興櫃沒有
+  await page.waitForFunction(() => [...document.querySelectorAll('.list .item [data-testid="etf-units"]')].some((e) => /億/.test(e.textContent)), null, { timeout: 30000 }).catch(() => {});
+  const hu = await page.$$eval('[data-testid="hold-row"]', (xs) => xs.map((e) => { const u = e.querySelector('[data-testid="etf-units"]'), it = e.getBoundingClientRect(); return { code: /\b(\d{4,6}[A-Z]?)\b/.exec(e.querySelector(".name")?.innerText || "")?.[1] || "", t: (u?.textContent || "").replace(/\s+/g, " ").trim(), vis: !u || [...u.querySelectorAll(":scope > div > span")].every((x) => x.getBoundingClientRect().right <= it.right + 1) }; }));
+  log("持股單位數", JSON.stringify(hu));
+  check(["0050", "00406A"].every((c) => /^單位數 \d+\.\d億 (0\.00%|[▲▼]\d+\.\d\d%).*5日 (累積中|0\.00%|[▲▼]\d+\.\d\d%)$/.test(hu.find((h) => h.code === c)?.t || "")) && hu.every((h) => h.vis && (/^00/.test(h.code) || !h.t)), "持股頁 ETF 有單位數一行（整個看得到），一般股票沒有", JSON.stringify(hu));
+  await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-row"]')].find((e) => /00406A/.test(e.innerText))?.scrollIntoView({ block: "center" }));
+  await shot("05b-持股ETF單位數");
   // 興櫃個股詳情：點進去有報價（櫃買中心每分鐘行情）、日 K 走勢、我的均價線與損益
   await page.evaluate((c) => [...document.querySelectorAll(".list .item")].find((e) => e.innerText.includes(c))?.click(), ESB.code);
   await page.waitForSelector('[data-testid="esb-price"]', { timeout: 15000 });

@@ -443,7 +443,15 @@
 **這個對話學到的坑**：股市資訊的大盤與三大法人合計約 15:30 就有，但 `get_twse_institutional_investors_summary` 的個股排行要到 16:15～16:30，不帶 date 會回前一天，要帶 `date=今天` 確認；`get_realtime_quote` 參數是 `stock_nos` 陣列；台股 `market` 型別是 TWSE／TPEX／US，判斷台股用 `!== "US"`；處置名單在這個雲端環境抓不到（櫃買會斷線），要看 CI 紀錄的「當沖標示」；等 CI 的背景腳本在 scratchpad `waitci.sh`（用 HEAD 的 head_sha 找 "Stock App" run，每 10 秒印進度）。
 
 ## 9h. 2026-12-14～12-23 這個對話（「金雷達1205」）做的事（新接手先看這段）
-**目前線上版本 1.0.725**（b01a7a5，12/24 發布，CI #725 第 2 台偶發「免責聲明按鈕找不到」重跑後四台都過；前一版 1.0.724：503d6b2，12/23 發布，CI #724 四台都通過；1.0.723 也在同天發布，720～722 沒發布、內容併入 723）。`candidates.json` 已上線，已通知模型對話接 LINE 晨報。單元測試 802 過、1 略過。
+**目前線上版本 1.0.728**（12/24 發布，CI #728 四台都過；#727 因基差檢查的時間差誤報沒發布，已修測試）。
+
+**ETF 單位數（12/24 使用者要求）**：選股 ETF 清單、ETF 個股頁、持股頁各一行 `EtfUnitsLine`（`src/ui/etfUnits.tsx`），計算全在 `src/lib/etfUnits.ts`（有測試）。
+- 今日／較前日＝MIS `all_etf.txt` 的 `c`／`d`（單位：個）；單日% ＝ d ÷（c−d）。盤中與一早換日期的不採用（`closedOnly`），要收盤後才算當天。
+- 每日累積：`tools/etfUnits.ts`＋`stock-etf-units.yml`（由 stock-backtest.yml 每天呼叫），Releases 的 `etf-units-hist.json`（累積，別刪）與 `etf-units.json`（App 用，最近 16 個交易日）。
+- 回補來源：證交所 `MI_QFIIS`、櫃買 `dailyQuotes` 的「發行股數」。**坑：和 MIS 日期不同步，每檔不同**（0050 同一天、00406A 的 MIS 慢一天、部分債券 ETF 快一天），所以要 c 與 c−d 都精確對上且答案唯一才用，否則「累積中」；自己存的滿 5 個交易日後就全部用自己的。
+- 分割：證交所 TWTCAU／TWTC9U、櫃買 etfSplitRslt／etfRvsRslt；公告日前後 10 天內、倍數接近才還原。0053 12/7 一拆八已用真實資料驗證。
+
+前一版 1.0.725（b01a7a5，12/24 發布，CI #725 第 2 台偶發「免責聲明按鈕找不到」重跑後四台都過；前一版 1.0.724：503d6b2，12/23 發布，CI #724 四台都通過；1.0.723 也在同天發布，720～722 沒發布、內容併入 723）。`candidates.json` 已上線，已通知模型對話接 LINE 晨報。單元測試 802 過、1 略過。
 
 ### 排程轉移（12/23 早已完成；四個都綁新對話 `session_01JrEEmddgqwsx17fW9ZjEmH`）
 | 排程 | 新 id（啟用中） | 舊 id（已停用） | 時間（台北） |

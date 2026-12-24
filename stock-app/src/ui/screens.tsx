@@ -18,7 +18,7 @@ import {
   LIVE_MS,
   findScored, unscoredStock, getFetcher, getKv, getState, holdingViews, syncHoldPeaks, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
-  addUsSymbol, removeUsSymbol, adoptChart, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
+  addUsSymbol, removeUsSymbol, adoptChart, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshEtfUnits, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { HoldSyncCard } from "./holdSync";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
@@ -62,6 +62,7 @@ import type { TurnPick } from "../engine/turning";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, lots, Markdown, Progress, RatingPill, Sheet } from "./common";
 import { limitFromChg } from "../lib/limit";
 import { StockHeat, ThemeHeatTab, ThemeTags } from "./themeTags";
+import { EtfUnitsLine } from "./etfUnits";
 import { StockNewsPanel } from "./stockNews";
 
 // 盤前提示（11/24 使用者：早上參考美股走勢與夜盤台指期）：選股名單仍以台股收盤資料為準（美股影響開盤就反映了），
@@ -136,6 +137,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
   // 模型票數（12/10 研究對話）：只台股；顯示用，篩選／排序不影響買賣規則。記在手機裡
   const mvData = useStore((s) => (market !== "US" ? s.modelViews?.data : undefined));
   useEffect(() => { if (market !== "US") void refreshModelViews(); }, [market]);
+  useEffect(() => { if (market === "ETF") { void refreshEtfUnits(); void refreshEtfNav(); } }, [market]);
   const [mvSel, setMvSelS] = useState<"全部" | "buy" | "watch" | "sell" | "none">("全部");
   const [mvSort, setMvSortS] = useState(() => { try { return localStorage.getItem("picksMvSort") === "1"; } catch { return false; } });
   const setMvSort = (v: boolean) => { setMvSortS(v); try { localStorage.setItem("picksMvSort", v ? "1" : "0"); } catch { /* 不記也沒關係 */ } };
@@ -350,6 +352,8 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
         <RatingPill rating={s.market === "US" ? "觀察" : s.refOnly ? "參考" : s.rating} rebound={s.market === "US" ? false : s.rebound} />
         {s.market === "US" ? null : quad ? <div class="score num" data-testid="quad-rank" style={{ textAlign: "right", lineHeight: 1.5, marginTop: "4px" }}><b>四因子 第 {quad.rank} 名</b><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>四因子評分 {Math.round(quad.score * 100)}</div><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>買入評分 {s.score}</div></div> : <div class="score num">分數 {s.score}</div>}
       </div>
+      {/* 12/24 使用者：ETF 加一行單位數（橫跨整列，不擠原本的欄位；放不下時 5 日折到第二行） */}
+      {s.market !== "US" && isEtf(s.code) && <EtfUnitsLine code={s.code} />}
       {/* 12/24 使用者縮短題材標籤：橫跨整列（原本擠在左欄，常折成三行） */}
       {s.market !== "US" && !isEtf(s.code) && <div class="ttline tt-wide"><ThemeTags code={s.code} /><StockHeat code={s.code} /></div>}
       {s.market !== "US" && !isEtf(s.code) && <StockNoteLine s={s} />}
@@ -643,7 +647,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
         const q = getState().live[s.code];
         if (marketOpen() && (!q || quoteAge(q).state === "stale")) loadIntraday(getFetcher(), s.code, s.market, 50_000).then((d) => adoptChart(s.code, d)).catch(() => {});
       });
-      if (etf) refreshEtfNav();
+      if (etf) { void refreshEtfNav(); void refreshEtfUnits(); }
     };
     pull();
     const t = setInterval(() => { if (s.market === "US" || livePolling()) pull(); }, LIVE_MS);
@@ -721,6 +725,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
         )}
       </div>
 
+      {etf && <EtfUnitsLine code={s.code} />}
       {etf && <EtfDividend code={s.code} price={price} />}
       {s.market === "US" && <UsOvernight code={s.code} close={s.close} />}
 

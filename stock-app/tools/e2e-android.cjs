@@ -721,6 +721,26 @@ function check(ok, name, detail = "") {
       check(ev.length >= 5 && ev.some((x) => x.n !== undefined) && !bad.length && /不影響參考分數與排序/.test(cav), "ETF 每列顯示模型票數（和資料一致、整個看得到），不在模型池的標「模型未評」，並註明只供參考", JSON.stringify(bad.slice(0, 5)));
     }
   } catch (e) { check(false, "ETF 票數", String(e).slice(0, 200)); }
+  // 12/24 使用者：ETF 小卡一行「單位數 306.2億 ▲0.75%｜5日 ▲x.xx%」。用每日單位數檔自己重算（今日、前日＝今日−較前日增減），和畫面比
+  try {
+    const getJ = (u, n = 0) => new Promise((res) => require("https").get(u, (r) => { if (r.statusCode >= 300 && r.statusCode < 400 && n < 5) { r.resume(); return res(getJ(r.headers.location, n + 1)); } let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));
+    const uf = await getJ("https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/etf-units.json?t=" + Date.now());
+    await page.waitForFunction(() => [...document.querySelectorAll('.list .item [data-testid="etf-units"]')].some((e) => /億/.test(e.textContent)), null, { timeout: 30000 }).catch(() => {});
+    const ur = await page.$$eval(".list .item", (es) => es.slice(0, 60).map((e) => { const t = e.querySelector('[data-testid="etf-units"]'), sp = [...(t?.querySelectorAll(":scope > div > span") || [])], it = e.getBoundingClientRect(); return { code: /\b(00\d{2,4}[A-Z]?)\b/.exec(e.querySelector(".name")?.textContent || "")?.[1] || "", t: (t?.textContent || "").replace(/\s+/g, " ").trim(), vis: !!sp.length && sp.every((x) => x.getBoundingClientRect().right <= it.right + 1), red: !!t?.querySelector("b.up"), green: !!t?.querySelector("b.down") }; }));
+    const re = /^單位數 (?:—|(<?\d+\.\d)億 (—|0\.00%|[▲▼]\d+\.\d\d%)(?:（(\d+)\/(\d+)）)?5日 (累積中|0\.00%|[▲▼]\d+\.\d\d%))$/;
+    const bad = [], cmp = [];
+    for (const x of ur) {
+      const m = re.exec(x.t);
+      if (!m || !x.vis || /▲/.test(x.t) !== x.red || /▼/.test(x.t) !== x.green) { bad.push(x); continue; }
+      const rows = uf?.mis?.[x.code], dt = rows && Object.keys(rows).sort().pop();
+      if (!dt || !m[1] || !m[3] || `${+dt.slice(4, 6)}/${+dt.slice(6)}` !== `${m[3]}/${m[4]}` || (uf.splits || []).some((s) => s.code === x.code)) continue; // 畫面是手機剛抓到的當天資料：日期和檔案不同就不比
+      const [c, d] = rows[dt], pct = (d / (c - d)) * 100, w = d === 0 ? "0.00%" : `${d > 0 ? "▲" : "▼"}${Math.abs(pct).toFixed(2)}%`;
+      const u = c / 1e8 < 0.05 ? "<0.1" : (c / 1e8).toFixed(1);
+      cmp.push(x.code); if (u !== m[1] || w !== m[2]) bad.push({ ...x, want: `${u} ${w}` });
+    }
+    log("ETF 單位數", JSON.stringify({ days: uf?.days?.slice(-7), n: ur.length, cmp: cmp.length, d5: ur.filter((x) => /5日 (?!累積中)/.test(x.t)).length, rows: ur.slice(0, 15).map((x) => x.code + " " + x.t) }));
+    check(ur.length >= 5 && ur.filter((x) => /億/.test(x.t)).length >= ur.length * 0.7 && !bad.length, "ETF 小卡有單位數（億、單日增減、5日），和來源重算一致、不超出卡片", JSON.stringify(bad.slice(0, 5)));
+  } catch (e) { check(false, "ETF 單位數", String(e).slice(0, 200)); }
   await shot("02b-選股-ETF");
   // ETF 排序切換：參考分數（由高到低），再切回成交量
   if (await page.$('[data-testid="etf-sort-score"]')) {
@@ -752,6 +772,7 @@ function check(ok, name, detail = "") {
   log("ETF 詳情", JSON.stringify({ note: etfDetail.note, prem: /折溢價（即時）[^]{0,80}/.exec(etfDetail.sheet)?.[0] }));
   check((/^(盤中 \d\d:\d\d|收盤|最後報價[^）]*）|試搓（[^）]*）|試搓舊價[^）]*）)( ⚠ 報價已 \d+ 分鐘沒更新)? [+-]?\d+\.\d%/.test(etfDetail.note) && !/昨收/.test(etfDetail.note)) || /^收盤價 \d+\/\d+/.test(etfDetail.note), "詳情頁大字旁標明盤中／收盤與漲跌（不顯示昨收價）或收盤價日期", etfDetail.note);
   check(/折溢價（即時）(?: ›)? [+-]?\d+\.\d\d% 預估淨值 [\d.]+(?!・\d\d:\d\d)/.test(etfDetail.sheet), "ETF 詳情頁有即時折溢價（預估淨值，不顯示時間；市價已在最上方現價）", /折溢價（即時）[^]{0,80}/.exec(etfDetail.sheet)?.[0] || "沒有折溢價");
+  check(/單位數 (—|<?\d+\.\d億 .{0,24}5日 (累積中|0\.00%|[▲▼]\d+\.\d\d%))/.test(etfDetail.sheet), "ETF 詳情頁有單位數一行", /單位數[^]{0,60}/.exec(etfDetail.sheet)?.[0] || "沒有");
   await page.click('button[aria-label="返回"]');
   // 主動式 ETF 詳情頁：看得到買賣的成份（買進／賣出）與目前持股
   const aItem = (await page.$$(".item")).length ? await page.evaluateHandle(() => [...document.querySelectorAll(".item")].find((e) => /\b00\d{3}A\b/.test(e.innerText))) : null;

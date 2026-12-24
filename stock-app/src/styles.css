@@ -377,3 +377,11 @@ table.calc tr.sel td { background: var(--hold-bg); font-weight: 700; }
 /* 報價太久沒更新：變灰，不要讓人當成現價 */
 .px-stale, .px-stale .up, .px-stale .down, .px-stale .limit-px { color: var(--muted) !important; }
 .px-old { font-size: 12px; font-weight: 600; color: var(--warn, #b45309); line-height: 1.6; }
+
+/* ETF 單位數（12/24）：放不下時「5日」整段折到第二行；第二段前面的「｜」折行後會被左邊裁掉，不會留在行首 */
+.eunits { grid-column: 1 / -1; overflow: hidden; font-size: 12.5px; line-height: 1.6; text-align: left; }
+.item > .eunits { margin-top: -4px; }
+.sheet .eunits { margin-top: 10px; font-size: 14px; }
+.eunits > div { display: flex; flex-wrap: wrap; margin-left: -1.1em; }
+.eunits > div > span { position: relative; padding-left: 1.1em; white-space: nowrap; }
+.eunits .u5::before { content: "|"; position: absolute; left: 0.42em; color: var(--muted); }

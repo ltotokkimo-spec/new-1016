@@ -33,8 +33,10 @@ const seen: Record<string, Set<string>> = { t: new Set(), o: new Set() };
 const isOtc = new Set(h.otc ?? []);
 for (const [c, m] of Object.entries(h.off)) for (const d of Object.keys(m)) seen[isOtc.has(c) ? "o" : "t"].add(d);
 const pull = async (k: "t" | "o") => {
-  for (const d of want) {
+  const t0 = Date.now();
+  for (const d of [...want].reverse()) { // 從最近的補起；櫃買常很慢，最多補 10 分鐘，剩下的明天再補
     if (seen[k].has(d)) continue;
+    if (Date.now() - t0 > 600_000) { console.log(k === "t" ? "證交所" : "櫃買", "時間到，剩下的下次再補，從", d); break; }
     const j = await json(k === "t" ? `https://www.twse.com.tw/rwd/zh/fund/MI_QFIIS?date=${d}&selectType=ALLBUT0999&response=json` : `https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${encodeURIComponent(slash(d))}&response=json`);
     const got = parseOfficialUnits(j, d), n = Object.keys(got).length;
     for (const [c, v] of Object.entries(got)) { (h.off[c] ??= {})[d] = v; if (k === "o") isOtc.add(c); }

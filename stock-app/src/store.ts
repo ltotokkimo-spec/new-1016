@@ -28,6 +28,7 @@ import { parseUsLive, usLiveUrl } from "./data/usLive";
 import * as upd from "./lib/update";
 import type { BacktestResult } from "./engine/backtest";
 import type { VirtualEtf } from "./engine/virtualEtf";
+import { closedOnly, parseMisUnits, UNITS_URL, type EtfUnitsFile, type LiveUnit } from "./lib/etfUnits";
 import { mergeLive, parseMoneyDjHoldings, type ActiveEtfData } from "./lib/activeEtf";
 import type { ActiveTrack } from "./engine/activeTrack";
 import { marketOpen, dropPreOpen, liveUrl, parseLive, preOpen, type LiveQuote } from "./data/twLive";
@@ -152,6 +153,8 @@ export interface State {
   twIndexLive: Record<string, IndexLive>; // 台股指數盤中即時（證交所 MIS）
   etfNav: Record<string, EtfNav>; // ETF 即時預估淨值與折溢價（證交所，詳情頁用）
   etfNavAt?: number;
+  etfUnitsLive?: Record<string, LiveUnit>; // 收盤後的 ETF 單位數（同一份 all_etf.txt）
+  etfUnits?: { data: EtfUnitsFile; fetchedAt: number }; // 每日單位數（GitHub 每天收盤後整理）
   twTurnover?: { date: string; value: number; at: number }; // 最新交易日大盤成交金額（元，證交所「每日市場成交資訊」官方數字）
   twTurnoverLive?: { date: string; time: string; value: number; at: number }; // 盤中即時累計成交金額（元，證交所每 5 秒委託成交統計，上市）
   futures: { day?: FutQuote; night?: FutQuote; at?: number }; // 台指期近月日盤與夜盤（期交所 MIS）
@@ -308,6 +311,8 @@ async function initInner() {
   if (ld) set({ lead: ld });
   const ae = await kv.get<State["activeEtf"]>("activeEtf");
   if (ae) set({ activeEtf: ae });
+  const eu = await kv.get<State["etfUnits"]>("etfUnits");
+  if (eu) set({ etfUnits: eu });
   const ai0 = await kv.get<State["ai"]>("ai");
   if (ai0) set({ ai: ai0 });
   const rule0 = await kv.get<State["rule"]>("rule");
@@ -556,9 +561,25 @@ export async function refreshTwIndex() {
 export async function refreshEtfNav() {
   if (state.etfNavAt && Date.now() - state.etfNavAt < 20_000) return;
   try {
-    const got = parseEtfNav(await fetcher(ETF_NAV_URL));
+    const raw = await fetcher(ETF_NAV_URL), got = parseEtfNav(raw);
+    const units = closedOnly(parseMisUnits(raw), taipeiToday(), new Date(Date.now() + 8 * 3600_000).toISOString().slice(11, 16));
+    if (Object.keys(units).length) set({ etfUnitsLive: units });
     if (Object.keys(got).length) set({ etfNav: got, etfNavAt: Date.now() });
   } catch { /* 折溢價只是輔助 */ }
+}
+
+/** ETF 每日單位數（算 5 日增減用）：30 分鐘內不重抓，失敗就沿用上次的 */
+let unitsBusy = false;
+export async function refreshEtfUnits() {
+  if (unitsBusy || (state.etfUnits && Date.now() - state.etfUnits.fetchedAt < 30 * 60_000)) return;
+  unitsBusy = true;
+  try {
+    const data = (await fetchData(UNITS_URL)) as EtfUnitsFile;
+    if (data?.version !== 1 || !Array.isArray(data.days) || !data.mis || !data.off || !Array.isArray(data.splits)) return;
+    const v = { data, fetchedAt: Date.now() };
+    set({ etfUnits: v });
+    await kv.set("etfUnits", v);
+  } catch { /* 沒有就顯示「—」或「累積中」 */ } finally { unitsBusy = false; }
 }
 
 /** 大盤成交金額：證交所每日市場成交資訊（本月，月初還沒有資料就看上個月）；5 分鐘內不重複抓 */

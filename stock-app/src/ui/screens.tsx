@@ -16,11 +16,14 @@ import { holdingDetailText, ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNo
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   LIVE_MS,
-  findScored, unscoredStock, getFetcher, getKv, getState, holdingViews, syncHoldPeaks, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
+  codeBook, twMarketOf, findScored, unscoredStock, getFetcher, getKv, getState, holdingViews, syncHoldPeaks, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
   addUsSymbol, removeUsSymbol, adoptChart, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshEtfUnits, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { HoldSyncCard } from "./holdSync";
+import { PendingBanner } from "./holdPending";
+import { resolveCode } from "../engine/codeCheck";
+import { isUs, onShot, prepareRows, rowBlock, rowIssues, rowKeep, type ImportRow } from "../engine/importRows";
 import { alertStatus, setLine, lineTest, type LineInfo } from "../lib/alerts";
 import { BROKERS, brokerOf, mergeHoldings, usFacts, type Broker, type Holding, type Rating, type Scored, type SectorStat } from "../engine/score";
 import { type AiReport, askClaudePrompt, claudeAppPrompt, claudeAppUrl, client, explainError, holdingsAppPrompt, holdingsReviewPrompt, parseHoldingsReply, marketBrief, MODEL, type ImportedHolding } from "../ai/claude";
@@ -1031,7 +1034,7 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const ocrToHoldings = (shots: OcrLine[][]) => {
     const st = getState();
     const lookup = nameLookup([...st.holdings, ...st.tw.scored, ...st.etf.scored, ...Object.entries(st.prices).map(([code, p]) => ({ code, name: p?.name ?? "" }))]);
-    const { rows, empty } = parseOcrShots(shots, lookup);
+    const { rows, empty } = parseOcrShots(shots, lookup, true); // 少均價的也列出來，讓使用者補
     if (!rows.length) {
       const lines = shots.flat();
       setOcrSeen([...lines].sort((a, b) => a.y - b.y || a.x - b.x).filter((l) => l.text.trim()).map((l) => `${l.text.trim()}@${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.w)}`));
@@ -1109,6 +1112,7 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
           <button role="tab" aria-pressed={tab === k} onClick={() => setTab(k)} data-testid={`hold-tab-${k}`}>{l}</button>
         ))}
       </div>
+      <PendingBanner />
       {tab === "stats" && <BrokerStats byBroker={byBroker} merged={views} fx={fx} />}
       <div class="summary">
         <div class="card"><div class="muted" style={{ fontSize: "12px" }}>{tab === "stats" ? "合計" : brokerLabel}台股市值</div>{tw.cost ? <><div class="big num">{fmtMoney(tw.value)}</div><div class="muted num" style={{ fontSize: "12px" }} data-testid="tw-cost">買進成本 {fmtMoney(tw.cost)}</div><div class={`num ${cls(tw.pnl)}`} style={{ fontSize: "13px" }} data-testid="tw-pnl">累計損益 {fmtMoney(tw.pnl)}（{fmtPct(tw.pnl / tw.pcost)}）</div>{tw.missing > 0 && <div class="muted" style={{ fontSize: "11.5px" }} data-testid="tw-missing">{tw.missing} 檔還沒抓到價格，市值和損益暫時不含</div>}{tw.hasDay && <div class={`num ${cls(tw.day)}`} style={{ fontSize: "12px" }} data-testid="tw-day">今日損益 {fmtMoney(tw.day)}（{fmtPct(tw.dayPct)}）</div>}</> : <div class="big muted">—</div>}</div>
@@ -1364,6 +1368,7 @@ function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s:
         {v.market !== "US" && <div class="ttline hold-tags" data-testid="hold-tags"><DisposalTag code={v.code} />{!isEtf(v.code) && <><ThemeTags code={v.code} /><StockHeat code={v.code} /></>}</div>}
         <div class={`num ${cls(v.pnl)}`} style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px" }} data-testid="hold-pnl"><span class="lbl" style={{ fontFamily: "var(--font)", fontSize: "11px", fontWeight: 400, color: "var(--muted)", marginRight: "4px" }}>累計損益</span>{v.market === "US" && fx ? fmtNtd(v.pnl, fx) : fmtSigned(v.pnl, v.market)}<span style={{ whiteSpace: "nowrap" }}>（{fmtPct(v.pnlPct)}）</span></div>
         <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
+        {v.costUnknown && <div class="muted" style={{ fontSize: "12px" }} data-testid="hold-costunknown">成本未知，從起算價計算</div>}
         {w !== undefined && (() => {
           const p1 = (x: number) => `${(x * 100).toFixed(1)}%`;
           const gap = rec !== undefined ? w - rec : 0;
@@ -1421,7 +1426,7 @@ function HoldingsEditor({ broker }: { broker: Broker }) {
 function marketOf(code: string, hint?: string): Holding["market"] {
   if (hint === "US" || /^[A-Z][A-Z.]*$/.test(code)) return "US";
   const s = findScored(code, "TW");
-  return s?.market === "TPEX" ? "TPEX" : "TWSE";
+  return s?.market === "TPEX" || (!s && twMarketOf(code) === "TPEX") ? "TPEX" : "TWSE";
 }
 
 function HoldingForm({ initial, onDone, broker = initial?.broker ?? "pocket" }: { initial?: Partial<Holding>; onDone: () => void; broker?: Broker }) {
@@ -1430,16 +1435,24 @@ function HoldingForm({ initial, onDone, broker = initial?.broker ?? "pocket" }: 
   const [shares, setShares] = useState(String(initial?.shares ?? ""));
   const [cost, setCost] = useState(String(initial?.cost ?? ""));
   const [err, setErr] = useState("");
+  const [force, setForce] = useState("");
+  useStore((s) => [s.prices, s.esb]); // 行情下載完就能檢查代號
   const isEdit = !!initial?.id;
+  const typed = code.trim().toUpperCase();
+  const chk = typed.length >= 4 || /[一-鿿]{2}/.test(typed) ? resolveCode(typed, typed, codeBook()) : undefined; // 還在打字（不到 4 碼）先不提示
+  const badCode = chk?.status === "unknown" || chk?.status === "fixed";
   const save = async () => {
     const c = code.trim().toUpperCase();
     const sh = Number(shares), co = Number(cost);
     if (!c) return setErr("請輸入股票代號");
+    const ck = resolveCode(c, c, codeBook());
+    if (ck.status === "fixed") return setErr(`代號要填數字，「${c}」的代號是 ${ck.code}`);
+    if (ck.status === "unknown" && force !== c) return setErr("查無此代號。請檢查有沒有打錯；確定沒錯（例如剛上市）請先勾選上面的確認");
     if (!(sh > 0)) return setErr("股數要大於 0（1 張 = 1000 股）");
     if (!(co > 0)) return setErr("成本要大於 0");
     const market = marketOf(c, initial?.market === "US" ? "US" : undefined);
     const name = findScored(c, market === "US" ? "US" : "TW")?.name ?? getState().prices[c]?.name ?? initial?.name ?? c;
-    const h: Holding = { id: initial?.id ?? `${Date.now()}-${c}`, code: c, name, market, shares: sh, cost: co, broker };
+    const h: Holding = { id: initial?.id ?? `${Date.now()}-${c}`, code: c, name, market, shares: sh, cost: co, broker, ...(initial?.costUnknown && co === initial.cost ? { costUnknown: true } : {}) };
     // 同一家券商的同代號會被覆蓋；另一家的同代號不動
     await saveHoldings(isEdit ? holdings.map((x) => (x.id === h.id ? h : x)) : [...holdings.filter((x) => x.code !== c || brokerOf(x) !== broker), h]);
     if (market === "US" && !findScored(c, "US")) addUsSymbol(c); // 不在清單裡的美股持股，自動下載
@@ -1450,6 +1463,8 @@ function HoldingForm({ initial, onDone, broker = initial?.broker ?? "pocket" }: 
     <Sheet title={isEdit ? `編輯 ${initial?.name}（${BROKERS.find((b) => b.key === broker)!.label}）` : `新增${BROKERS.find((b) => b.key === broker)!.label}持股`} onClose={onDone}>
       <div class="stack">
         <label class="field">股票代號<input value={code} onInput={(e) => setCode((e.target as HTMLInputElement).value)} placeholder="例如 2330 或 AAPL" autocapitalize="characters" id="h-code" /></label>
+        {badCode && chk && <div data-testid="code-unknown"><div class="row-bad">{chk.status === "fixed" ? `代號要填數字：${chk.name} 是 ${chk.code}` : "查無此代號"}</div>
+          {chk.status === "unknown" && <label class="check" style={{ fontSize: "13px" }}><input type="checkbox" checked={force === typed} onChange={(e) => setForce((e.target as HTMLInputElement).checked ? typed : "")} data-testid="code-force" /> 代號沒錯（例如剛上市），仍要儲存</label>}</div>}
         <div class="formgrid">
           <label class="field">股數<input inputMode="numeric" value={shares} onInput={(e) => setShares((e.target as HTMLInputElement).value)} id="h-shares" /></label>
           <label class="field">每股平均成本<input inputMode="decimal" value={cost} onInput={(e) => setCost((e.target as HTMLInputElement).value)} id="h-cost" /></label>
@@ -1465,27 +1480,35 @@ function HoldingForm({ initial, onDone, broker = initial?.broker ?? "pocket" }: 
 
 function ImportReview({ data, onDone, broker }: { data: { rows: ImportedHolding[]; note: string }; onDone: () => void; broker: Broker }) {
   const holdings = useStore((s) => s.holdings);
+  useStore((s) => [s.prices, s.esb]);
+  const book = codeBook();
+  const all = holdings.filter((h) => brokerOf(h) === broker);
   // 股數、成本用字串存（打小數點時 "25." 不能被轉成數字吃掉），存檔時才轉成數字檢查
-  const [rows, setRows] = useState(data.rows.map((r) => ({ ...r, sharesText: String(r.shares ?? ""), costText: String(r.cost ?? ""), keep: !!r.code && r.shares > 0 })));
+  const [rows, setRows] = useState<ImportRow[]>(() => prepareRows(data.rows, all, book));
   const [err, setErr] = useState("");
-  const upd = (i: number, patch: Partial<(typeof rows)[number]>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const upd = (i: number, patch: Partial<ImportRow>) => setRows(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  const issues = rows.map((_, i) => rowIssues(rows, i, all, book));
+  const keep = rows.map((r, i) => rowKeep(r, issues[i]));
+  // 12/24：一開始就有任何一列無效或存疑，「截圖上沒有 → 視為已賣出」就不預設勾選（可能只是那一列讀錯）
+  const [doubt] = useState(() => issues.some((x) => x.length > 0) || rows.some((r) => r.fixedFrom));
   // 這家券商原本有、截圖上沒有的持股：預設視為已賣出（11/12 使用者），用最新價估算已實現損益；不想移除可取消勾選
   // 12/2 使用者：台股、美股分開截圖。這次截圖只有台股，美股持股就不能被當成「截圖上沒有＝已賣出」（反之亦然）→ 只比對這次截圖有涵蓋到的市場
-  const shotMk = new Set(rows.filter((r) => r.keep).map((r) => (r.market ?? marketOf(r.code.trim().toUpperCase(), r.market)) === "US" ? "US" : "TW"));
-  const mine = holdings.filter((h) => brokerOf(h) === broker && shotMk.has(h.market === "US" ? "US" : "TW"));
-  const gone = soldByOmission(mine, rows.filter((r) => r.keep), (c) => getState().live[c]?.price ?? getState().prices[c]?.close ?? findScored(c)?.close);
-  const [drop, setDrop] = useState<Record<string, boolean>>(() => Object.fromEntries(gone.map((g) => [g.id, true])));
-  const dropped = gone.filter((g) => drop[g.id] !== false);
+  const shotMk = new Set(rows.map((r) => (isUs(r) ? "US" : "TW")));
+  const mine = all.filter((h) => shotMk.has(h.market === "US" ? "US" : "TW"));
+  const gone = soldByOmission(mine, onShot(rows, all), (c) => getState().live[c]?.price ?? getState().prices[c]?.close ?? findScored(c)?.close);
+  const [drop, setDrop] = useState<Record<string, boolean>>({});
+  const isDrop = (id: string) => drop[id] ?? !doubt;
+  const dropped = gone.filter((g) => isDrop(g.id));
   const goneSum = dropped.reduce((a, g) => a + (g.pnl ?? 0), 0);
+  const picked = rows.map((r, i) => ({ r, iss: issues[i] })).filter((_, i) => keep[i]);
   const save = async () => {
-    const picked = rows.filter((r) => r.keep && r.code).map((r) => ({ r, shares: Number(r.sharesText), cost: Number(r.costText) }));
-    const bad = picked.find((x) => !(x.shares > 0) || !(x.cost > 0));
-    if (bad) return setErr(`「${bad.r.name || bad.r.code}」的股數或每股成本不正確（要大於 0），請改好再加入，或取消勾選這一檔`);
+    const bad = picked.find((x) => rowBlock(x.r, x.iss));
+    if (bad) return setErr(`「${bad.r.name || bad.r.code || "未辨識名稱"}」：${rowBlock(bad.r, bad.iss)}。請改好再加入，或取消勾選這一檔`);
     setErr("");
-    const add: Holding[] = picked.map(({ r, shares, cost }) => {
+    const add: Holding[] = picked.map(({ r }) => {
       const code = r.code.trim().toUpperCase();
       const market = marketOf(code, r.market);
-      return { id: `${Date.now()}-${code}`, code, name: findScored(code, market === "US" ? "US" : "TW")?.name ?? getState().prices[code]?.name ?? r.name, market, shares, cost, broker };
+      return { id: `${Date.now()}-${code}`, code, name: findScored(code, market === "US" ? "US" : "TW")?.name ?? getState().prices[code]?.name ?? r.name, market, shares: Number(r.sharesText), cost: Number(r.costText), broker, ...(r.costUnknown ? { costUnknown: true } : {}) };
     });
     const codes = new Set(add.map((h) => h.code));
     const dropIds = new Set(dropped.map((g) => g.id));
@@ -1497,23 +1520,29 @@ function ImportReview({ data, onDone, broker }: { data: { rows: ImportedHolding[
       <div class="notice">會加入「{BROKERS.find((b) => b.key === broker)!.label}持股」。請核對辨識的內容，數字不對可以直接改。這家券商同代號的持股會被覆蓋。{data.note && <><br />備註：{data.note}</>}</div>
       <div class="list" style={{ marginTop: "12px" }}>
         {rows.map((r, i) => (
-          <div class="import-row">
+          <div class="import-row" data-code={r.code}>
             <label class="check">
-              <input type="checkbox" checked={r.keep} onChange={(e) => upd(i, { keep: (e.target as HTMLInputElement).checked })} />
+              <input type="checkbox" checked={keep[i]} onChange={(e) => upd(i, { pick: (e.target as HTMLInputElement).checked })} />
               <b>{r.name || "（未辨識名稱）"}</b>
             </label>
-            <label class="field">代號<input value={r.code} onInput={(e) => upd(i, { code: (e.target as HTMLInputElement).value })} /></label>
+            <label class="field">代號<input value={r.code} onInput={(e) => upd(i, { code: (e.target as HTMLInputElement).value, fixedFrom: undefined, force: false, pick: undefined, name: book.names[(e.target as HTMLInputElement).value.trim().toUpperCase()] ?? r.name })} /></label>
             <label class="field">股數<input inputMode="numeric" value={r.sharesText} onInput={(e) => upd(i, { sharesText: (e.target as HTMLInputElement).value })} /></label>
-            <label class="field" style={{ gridColumn: "1 / -1" }}>每股成本<input inputMode="decimal" value={r.costText} onInput={(e) => upd(i, { costText: (e.target as HTMLInputElement).value })} /></label>
+            <label class="field" style={{ gridColumn: "1 / -1" }}>{r.costUnknown ? "起算價（券商沒有均價）" : "每股成本"}<input inputMode="decimal" value={r.costText} onInput={(e) => upd(i, { costText: (e.target as HTMLInputElement).value })} /></label>
+            {(r.fixedFrom || issues[i].length > 0) && <div class="import-notes">
+              {r.fixedFrom && <div class="row-warn" data-testid="import-fixed">已校正：原讀到 {r.fixedFrom}</div>}
+              {issues[i].map((x) => <div class={x.kind === "wait" ? "muted" : x.kind === "same" || x.kind === "cost" ? "row-warn" : "row-bad"} data-testid={`import-${x.kind}`}>{x.text}</div>)}
+              {r.code.trim() && issues[i].some((x) => x.kind === "code") && <label class="check" style={{ fontSize: "13px" }}><input type="checkbox" checked={!!r.force} onChange={(e) => { const on = (e.target as HTMLInputElement).checked; upd(i, { force: on, pick: on }); }} data-testid="import-force" /> 代號沒錯（例如剛上市），仍要加入</label>}
+            </div>}
           </div>
         ))}
       </div>
       {gone.length > 0 && (
         <div class="card stack" style={{ marginTop: "12px" }} data-testid="import-sold">
-          <b>截圖上沒有 → 視為已賣出（{dropped.length} 檔）</b>
+          <b>截圖上沒有 → 視為已賣出（勾選 {dropped.length}／{gone.length} 檔）</b>
+          {doubt && <div class="row-warn">這次有幾檔讀不清楚，所以預設不勾選。確定賣掉的再自己勾。</div>}
           {gone.map((g) => (
             <label class="check" style={{ justifyContent: "space-between", width: "100%" }} data-testid="import-sold-row">
-              <span><input type="checkbox" checked={drop[g.id] !== false} onChange={(e) => setDrop({ ...drop, [g.id]: (e.target as HTMLInputElement).checked })} /> {g.name} <span class="muted num">{g.code}</span> {g.shares.toLocaleString()} 股</span>
+              <span><input type="checkbox" checked={isDrop(g.id)} onChange={(e) => setDrop({ ...drop, [g.id]: (e.target as HTMLInputElement).checked })} /> {g.name} <span class="muted num">{g.code}</span> {g.shares.toLocaleString()} 股</span>
               <span class={`num ${cls(g.pnl ?? 0)}`}>{g.pnl !== undefined ? `${g.pnl > 0 ? "+" : ""}${Math.round(g.pnl).toLocaleString()} 元` : "—"}</span>
             </label>
           ))}
@@ -1521,7 +1550,7 @@ function ImportReview({ data, onDone, broker }: { data: { rows: ImportedHolding[
         </div>
       )}
       {err && <div class="error" style={{ marginTop: "12px" }}>{err}</div>}
-      <button class="btn block" style={{ marginTop: "14px" }} onClick={save}>加入 {rows.filter((r) => r.keep).length} 檔持股{dropped.length ? `、移除 ${dropped.length} 檔` : ""}</button>
+      <button class="btn block" style={{ marginTop: "14px" }} disabled={!picked.length && !dropped.length} onClick={save} data-testid="import-save">加入 {picked.length} 檔持股{dropped.length ? `、移除 ${dropped.length} 檔` : ""}</button>
     </Sheet>
   );
 }

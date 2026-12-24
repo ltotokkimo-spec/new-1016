@@ -2630,6 +2630,53 @@ function check(ok, name, detail = "") {
     await shot("06c2-持股匯入自動載入");
     await page.click('.sheet button[aria-label="返回"]').catch(() => {}); // 不加入
     await page.waitForTimeout(500);
+    { // 12/24 匯入檢查代號：少字尾英文／前面黏數字 → 校正並寫出原本讀到的；查無此代號、沒有均價 → 不預設勾選；有疑問時「已賣出」不預設勾選
+      await page.click('[data-testid="app-import-toggle"]').catch(() => {});
+      if (!(await page.$('[data-testid="app-import-text"]'))) await page.click('[data-testid="app-import-toggle"]').catch(() => {});
+      await page.fill('[data-testid="app-import-text"]', '{"holdings":[{"code":"2330","name":"台積電","market":"TW","shares":3,"cost":900},{"code":"00406","name":"6台灣收益","market":"TW","shares":7,"cost":11},{"code":"005089","name":"89元大台灣50","market":"TW","shares":5,"cost":61},{"code":"9998","name":"測試某某","market":"TW","shares":5,"cost":3},{"code":"2603","name":"長榮","market":"TW","shares":9,"cost":0}],"note":""}');
+      await page.click('[data-testid="app-import-load"]');
+      await page.waitForSelector(".import-row", { timeout: 5000 }).catch(() => {});
+      await page.waitForFunction(() => !document.querySelector('[data-testid="import-wait"]'), null, { timeout: 20000 }).catch(() => {});
+      const cc = await page.$$eval(".import-row", (rs) => rs.map((r) => ({ v: [...r.querySelectorAll("input:not([type=checkbox])")].map((i) => i.value).join("|"), on: r.querySelector("input[type=checkbox]").checked, note: r.querySelector(".import-notes")?.innerText.replace(/\s+/g, " ") || "" }))).catch(() => []);
+      await page.evaluate(() => document.querySelectorAll(".import-row")[1]?.scrollIntoView()); await sleep(300);
+      await shot("06c1b-匯入代號檢查");
+      log("匯入代號檢查", JSON.stringify(cc));
+      check(cc.length === 5 && cc[0].on && !cc[0].note && cc[1].v === "00406A|7|11" && cc[1].on && /原讀到 6台灣收益 00406/.test(cc[1].note) && cc[2].v === "0050|5|61" && /已校正/.test(cc[2].note) && !cc[3].on && /查無此代號/.test(cc[3].note) && !cc[4].on && /沒有均價/.test(cc[4].note),
+        "截圖匯入檢查代號：唯一對得到才校正並寫出原本讀到的；查無此代號、沒有均價的不預設勾選", JSON.stringify(cc));
+      await page.click('.sheet button[aria-label="返回"]').catch(() => {});
+      await page.waitForTimeout(500);
+    }
+    { // 12/24 私人庫帶入持股變更：用假資料走畫面與套用（原生讀取要真的金鑰，這裡不測），最後把持股還原
+      const mk = (changes) => JSON.stringify({ version: 1, updatedAt: new Date().toISOString(), changes });
+      const st0 = await page.evaluate((j) => window.__srPending(j), mk([]));
+      const p0 = st0.holdings.find((h) => h.code === "2330" && h.broker !== "yuanta");
+      const C = (id, o) => ({ id, action: "set", broker: "yuanta", code: "2603", name: "長榮", market: "TWSE", shares: 9, cost: 200, costUnknown: false, expectShares: 0, note: "自動測試", ...o });
+      const js = mk([C("e1", { costUnknown: true }), C("e2", { broker: "pocket", code: "2330", shares: p0.shares + 1, cost: 1999, expectShares: p0.shares }), C("e3", { broker: "pocket", code: "0050", shares: 1, expectShares: 12345 }), C("e4", { code: "9998" })]);
+      await page.evaluate((j) => window.__srPending(j), js);
+      await page.waitForSelector('[data-testid="pending-row"]', { timeout: 5000 }).catch(() => {});
+      const rows = await page.$$eval('[data-testid="pending-row"]', (rs) => rs.map((r) => ({ id: r.dataset.id, on: r.querySelector("input").checked, t: r.innerText.replace(/\s+/g, " ") }))).catch(() => []);
+      const untouched = await page.evaluate((j) => window.__srPending(j).holdings, js);
+      await shot("06c1c-持股變更確認");
+      await page.click('[data-testid="pending-apply"]'); await sleep(800);
+      const st1 = await page.evaluate((j) => window.__srPending(j), js);
+      await page.$$eval('[data-testid="pending-row"] input', (xs) => xs.forEach((x) => { if (!x.checked) x.click(); })); await sleep(300);
+      await page.click('[data-testid="pending-skip"]'); await sleep(500);
+      const gone = !(await page.$('[data-testid="pending-row"]')), st2 = await page.evaluate((j) => window.__srPending(j), js);
+      await sleep(300);
+      const unk = await page.$eval('[data-testid="hold-costunknown"]', (e) => e.innerText).catch(() => "");
+      await shot("06c1d-套用後持股");
+      const a = st1.holdings.find((h) => h.code === "2603" && h.broker === "yuanta"), b = st1.holdings.find((h) => h.code === "2330" && h.broker !== "yuanta"), e50 = (s) => JSON.stringify(s.find((h) => h.code === "0050"));
+      // 還原：移除 2603、2330 改回原本
+      await page.evaluate((j) => window.__srPending(j), mk([C("e5", { action: "remove", expectShares: 9 }), C("e6", { broker: "pocket", code: "2330", shares: p0.shares, cost: p0.cost, expectShares: p0.shares + 1 })]));
+      await page.waitForSelector('[data-testid="pending-apply"]', { timeout: 5000 }).catch(() => {});
+      await page.click('[data-testid="pending-apply"]').catch(() => {}); await sleep(800);
+      const st3 = await page.evaluate((j) => window.__srPending(j), mk([]));
+      log("私人庫持股變更", JSON.stringify({ ready: st0.ready, rows, a, b, gone, done: st2.done, unk, n: [st0.holdings.length, st1.holdings.length, st3.holdings.length] }));
+      check(rows.map((r) => r.on).join() === "true,true,false,false" && /手機資料已變動/.test(rows[2]?.t) && /查無此代號/.test(rows[3]?.t) && JSON.stringify(untouched) === JSON.stringify(st0.holdings), "持股變更確認：逐筆列出；手機已變動、查無此代號的不預設勾選；沒按套用持股不變", JSON.stringify(rows));
+      check(a?.shares === 9 && a.costUnknown && /成本未知/.test(unk) && b?.shares === p0.shares + 1 && b.since === p0.since && e50(st1.holdings) === e50(st0.holdings) && JSON.stringify(st1.books) === JSON.stringify(st0.books), "持股變更套用：只改勾選的那幾檔，保留加入日，三本實單不變；沒有均價的標「成本未知」", JSON.stringify({ a, b, unk }));
+      check(gone && st2.items === 0 && st2.done.map((d) => d.result).join() === "applied,applied,skipped,skipped", "持股變更處理過就不再顯示，並記下套用或略過", JSON.stringify({ gone, items: st2.items, done: st2.done }));
+      check(JSON.stringify(st3.holdings.map((h) => [h.code, h.broker, h.shares, h.cost])) === JSON.stringify(st0.holdings.map((h) => [h.code, h.broker, h.shares, h.cost])), "持股變更的移除只動指定的那一檔（測試後持股已還原）", JSON.stringify(st3.holdings.map((h) => [h.code, h.broker, h.shares])));
+    }
     // 手機內建辨識（ML Kit，離線免費，11/12）：畫一張券商庫存截圖送進同一套流程，辨識出代號、股數、均價
     const ocrB64 = await page.evaluate(() => {
       const c = document.createElement("canvas"); c.width = 1080; c.height = 900;
@@ -2656,7 +2703,7 @@ function check(ok, name, detail = "") {
     // 11/13 使用者：元大 App 深色「庫存」畫面辨識失敗。照同樣版面畫一張（股票、數字都是虛構的）用真的 ML Kit 辨識：
     // 上方有市值／總成本與按鈕列；表頭兩層「市價／均價」「股數／可下單數」；長名稱換兩行、第二列是「現股」
     const yB64 = await page.evaluate(() => {
-      const W = 1080, H = 1700, c = document.createElement("canvas"); c.width = W; c.height = H;
+      const W = 1080, H = 1900, c = document.createElement("canvas"); c.width = W; c.height = H;
       const g = c.getContext("2d"), k = W / 882;
       g.fillStyle = "#0a0f1a"; g.fillRect(0, 0, W, H);
       const t = (s, x, y, size, color = "#ffffff", align = "left") => { g.font = `${Math.round(size * k)}px sans-serif`; g.fillStyle = color; g.textAlign = align; g.fillText(s, x * k, y * k); };
@@ -2670,6 +2717,7 @@ function check(ok, name, detail = "") {
       const rows = [
         [["主動統一台股", "增長"], "24.02", "25.10", "3,000", "3,000", "-3,240", "-4.30%"],
         [["元大高股息"], "37.10", "36.20", "5,000", "5,000", "4,500", "+2.49%"],
+        [["元大台灣50"], "61.00", "--", "15", "15", "915", "--"], // 12/24：券商沒有均價，也要列出來
         [["台泥"], "24.00", "25.50", "2,000", "2,000", "-3,000", "-5.88%"],
         [["長榮"], "205.50", "210.00", "1,000", "1,000", "-4,500", "-2.14%"],
       ];
@@ -2691,7 +2739,7 @@ function check(ok, name, detail = "") {
     const yRaw = await page.evaluate(() => window.__srOcrLast || []).catch(() => []);
     log("元大深色庫存辨識", JSON.stringify({ yRows, yErr, yRaw }).slice(0, 8000));
     await shot("06c3-元大深色庫存辨識");
-    check(["00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => yRows.includes(x)), "元大深色「庫存」畫面（兩層表頭、名稱換行、現股列）辨識出 4 檔的代號、股數、均價", JSON.stringify({ yRows, yErr }).slice(0, 400));
+    check(["00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => yRows.includes(x)) && yRows.includes("0050|15|"), "元大深色「庫存」畫面（兩層表頭、名稱換行、現股列）辨識出 4 檔的代號、股數、均價；均價「--」的 0050 也列出來、均價留空", JSON.stringify({ yRows, yErr }).slice(0, 400));
     if (yRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     // 12/2 使用者：台股、美股要分開截圖，一次只能選一張太麻煩 → 截圖匯入可一次選多張，各張辨識後合併成同一份確認清單
     const multiAttr = await page.$eval('[data-testid="ocr-input"]', (e) => e.multiple).catch(() => false);
@@ -2702,7 +2750,7 @@ function check(ok, name, detail = "") {
     const mNote = await page.$eval(".sheet", (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
     log("多張截圖匯入", JSON.stringify({ multiAttr, mRows, mNote: mNote.slice(0, 300) }));
     await shot("06c4-多張截圖匯入");
-    check(multiAttr && ["2317|3000|198.5", "2603|2000|210", "2882|5000|61.2", "00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5"].every((x) => mRows.includes(x)) && !mRows.includes("2603|1000|210") && /2 張截圖合併辨識出 6 檔/.test(mNote),
+    check(multiAttr && ["2317|3000|198.5", "2603|2000|210", "2882|5000|61.2", "00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5"].every((x) => mRows.includes(x)) && !mRows.includes("2603|1000|210") && /2 張截圖合併辨識出 7 檔/.test(mNote),
       "截圖匯入可一次選多張：兩張庫存截圖合併成一份確認清單，重複的 2603 只留第一張的", JSON.stringify({ multiAttr, mRows, mNote: mNote.slice(0, 200) }));
     if (mRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     // 12/2 使用者：口袋「美股（台幣戶）庫存」讀不到。照同樣版面畫一張（代號在名稱上面、成交均價美元、市值總成本台幣、第二檔名稱是英文），用真的 ML Kit 辨識

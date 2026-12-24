@@ -68,7 +68,9 @@ export interface InsightsData {
 import type { ModelNote } from "./engine/aiEtf";
 import { insertTrades } from "./engine/tradeCheck";
 import { syncBackoff, syncError, syncKey, syncPayload } from "./engine/syncPayload";
-import { syncClear, syncConfigure, syncInfo, syncPush, syncTest } from "./lib/holdSync";
+import { syncClear, syncConfigure, syncInfo, syncPending, syncPush, syncTest } from "./lib/holdSync";
+import { addDone, applyPending, readPending, type PendingDone, type PendingItem } from "./engine/holdPending";
+import type { CodeBook } from "./engine/codeCheck";
 export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string; vol_pct?: number }
 export interface ModelViewsData { version: number; asOf: string; caveat?: string; views: Record<string, ModelView>; research_url?: string; research_title?: string }
 export const VIRTUAL_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/v-2wy3g7efad1c.json";
@@ -161,6 +163,9 @@ export interface State {
   holdings: Holding[];
   settings: Settings;
   reports: Record<string, AiReport>; // key: "stock:2330:20261016" / "brief:20261016"
+  holdPending?: { json: unknown; sig: string }; // 私人庫裡待確認的持股變更（只放記憶體，不存手機）
+  pendingOpen?: boolean;
+  pendingDone: PendingDone[]; // 已套用／略過的（最近 100 筆）
   holdSync?: { on: boolean; key?: string; okAt?: number; err?: string; errAt?: number }; // 同步到私人庫的開關與上次結果（金鑰在原生端，不在這裡）
   prices: Record<string, { name: string; close: number; market?: "TWSE" | "TPEX"; sector?: string }>;
   update: {
@@ -229,7 +234,7 @@ const starting = (): MarketState => ({ status: "loading", scored: [], sectors: [
 
 let state: State = {
   tw: starting(), etf: starting(), us: starting(), esb: {}, twIndices: [], usSectorEtfs: [],
-  macro: { status: "idle", quotes: [] }, news: { items: [] }, twIndexLive: {}, futures: {}, etfNav: {}, holdings: [], settings: { apiKey: "" }, reports: {}, prices: {}, spend: [], update: { status: "idle" }, usExtra: [], usPending: [], usNotFound: [], aiJobs: {}, aiEtf: emptyEtf(), live: {}, picksPerf: {}, loaded: false,
+  macro: { status: "idle", quotes: [] }, news: { items: [] }, twIndexLive: {}, futures: {}, etfNav: {}, pendingDone: [], holdings: [], settings: { apiKey: "" }, reports: {}, prices: {}, spend: [], update: { status: "idle" }, usExtra: [], usPending: [], usNotFound: [], aiJobs: {}, aiEtf: emptyEtf(), live: {}, picksPerf: {}, loaded: false,
 };
 const listeners = new Set<() => void>();
 
@@ -350,6 +355,8 @@ async function initInner() {
   if (quad0) set({ quad: quad0 });
   const hsy0 = await kv.get<State["holdSync"]>("holdSync");
   if (hsy0) set({ holdSync: hsy0 });
+  const pd0 = await kv.get<PendingDone[]>("pendingDone");
+  if (pd0) set({ pendingDone: pd0 });
   const dr0 = await kv.get<AiEtf>("dualReal");
   if (dr0) set({ dualReal: dr0 });
   const ta0 = await kv.get<AiEtf>("turnAcct");
@@ -1583,29 +1590,86 @@ async function saveSync(p: Partial<NonNullable<State["holdSync"]>>) { const v = 
 /** 連續修改合併成一次：最後一次修改後過一段時間才傳 */
 function scheduleSync(ms: number) { clearTimeout(syncTimer); syncTimer = setTimeout(() => { void syncNow(); }, ms); }
 /** 打開 App、回到前景：上次沒傳成功的補傳（沒有變動不會傳） */
-export function resumeSync() { if (state.loaded && state.holdSync?.on) scheduleSync(3000); }
-export async function setSyncOn(on: boolean) { clearTimeout(syncTimer); syncFails = 0; await saveSync({ on, ...(on ? {} : { err: undefined, errAt: undefined }) }); if (on) scheduleSync(3000); }
+export function resumeSync() { if (state.loaded && state.holdSync?.on) { scheduleSync(3000); void checkPending(); } }
+
+/** 查代號用的清單：上市、上櫃、興櫃。兩個市場都有夠多檔才算下載好（只有一部分時，不能說「查無此代號」） */
+export function codeBook(): CodeBook {
+  const names: Record<string, string> = {};
+  let twse = 0, tpex = 0;
+  for (const [c, p] of Object.entries(state.prices)) { names[c] = p.name; if (p.market === "TWSE") twse++; else if (p.market === "TPEX") tpex++; }
+  for (const x of [...state.tw.scored, ...state.etf.scored]) names[x.code] ??= x.name;
+  return { ready: twse > 700 && tpex > 500 && Object.keys(state.esb).length > 100, names };
+}
+export const twMarketOf = (code: string) => state.prices[code]?.market;
+
+// ---------- 私人庫帶入持股變更（12/24）：只讀，使用者按「套用」才改我的持股 ----------
+let pendingBusy = false, pendingAt = 0;
+export const pendingView = () => (state.holdPending ? readPending(state.holdPending.json, state.pendingDone, state.holdings, codeBook(), twMarketOf) : { items: [] as PendingItem[] });
+/** 有新的待確認內容才跳出來；按過「稍後再說」的同一份，要等下次重開 App 或內容有變 */
+export function setPending(text: string) {
+  let json: unknown;
+  try { json = JSON.parse(text); } catch { json = null; }
+  if (state.holdPending?.sig === text) return;
+  set({ holdPending: { json, sig: text } });
+  const v = pendingView();
+  set({ pendingOpen: v.items.length > 0 || !!v.err });
+}
+export async function checkPending(force = false): Promise<string> {
+  if (pendingBusy || !state.loaded || !state.holdSync?.on || (!force && Date.now() - pendingAt < 30_000)) return "";
+  pendingBusy = true;
+  try {
+    const inf = await syncInfo();
+    if (!inf?.tokenSet || !inf.repo) return "";
+    const r = await syncPending();
+    if (r.code === "ok" && r.json !== undefined) {
+      pendingAt = Date.now();
+      if (force && state.holdPending?.sig === r.json) set({ pendingOpen: pendingView().items.length > 0 });
+      setPending(r.json);
+      const v = pendingView();
+      return v.err ?? (v.items.length ? `有 ${v.items.length} 筆持股變更待確認` : "");
+    }
+    if (r.code === "none") { pendingAt = Date.now(); set({ holdPending: undefined, pendingOpen: false }); }
+    return ""; // 離線或連線失敗：不打擾，下次再讀
+  } finally { pendingBusy = false; }
+}
+/** 只處理畫面上勾選的；不能套用的只能略過 */
+export async function resolvePending(items: PendingItem[], result: PendingDone["result"]) {
+  // 以現在的持股重新判斷：畫面開著時持股可能已經改過
+  const ids = new Set(items.map((x) => x.id)), now = pendingView().items.filter((x) => ids.has(x.id));
+  const use = result === "applied" ? now.filter((x) => !x.bad && items.find((y) => y.id === x.id)?.cur?.shares === x.cur?.shares) : now;
+  if (!use.length) return 0;
+  if (result === "applied") await saveHoldings(applyPending(state.holdings, use));
+  const pendingDone = addDone(state.pendingDone, use.map((x) => x.id), result);
+  set({ pendingDone });
+  await kv.set("pendingDone", pendingDone);
+  if (!pendingView().items.length) set({ pendingOpen: false });
+  if (state.holdSync?.on) void syncNow(true);
+  return use.length;
+}
+export const openPending = (on: boolean) => set({ pendingOpen: on });
+if (typeof window !== "undefined") (window as any).__srPending = (json: string) => { setPending(json); return { items: pendingView().items.length, ready: codeBook().ready, holdings: state.holdings, done: state.pendingDone, books: [state.aiEtf, state.dualReal, state.turnAcct] }; }; // 自動測試用：畫面與套用流程（讀取在原生端）
+export async function setSyncOn(on: boolean) { clearTimeout(syncTimer); syncFails = 0; await saveSync({ on, ...(on ? {} : { err: undefined, errAt: undefined }) }); if (on) scheduleSync(3000); else set({ holdPending: undefined, pendingOpen: false }); }
 export async function saveSyncConfig(o: { token?: string; repo?: string }) {
   const r = await syncConfigure(o);
-  if (r) { syncFails = 0; await saveSync({ key: undefined, err: undefined, errAt: undefined }); } // 換庫或換金鑰：下次一定重傳
+  if (r) { syncFails = 0; pendingAt = 0; set({ holdPending: undefined, pendingOpen: false }); await saveSync({ key: undefined, err: undefined, errAt: undefined }); } // 換庫或換金鑰：下次一定重傳
   return r;
 }
-export async function clearSyncKey() { clearTimeout(syncTimer); const r = await syncClear(); await saveSync({ key: undefined, err: undefined, errAt: undefined }); return r; }
+export async function clearSyncKey() { clearTimeout(syncTimer); const r = await syncClear(); set({ holdPending: undefined, pendingOpen: false }); await saveSync({ key: undefined, err: undefined, errAt: undefined }); return r; }
 export async function testSync(): Promise<string> { const c = await syncTest(); return c === "ok" ? "連線成功，而且這個庫是私人的。按「立即同步」上傳一次，確認能寫入" : `連線失敗：${syncError(c).text.replace("，稍後自動重試", "")}`; }
 export async function syncNow(force = false): Promise<string> {
   while (syncRun) { const last = await syncRun; if (!force) return last; }
   if (!state.loaded || !state.holdSync?.on) return "";
   syncRun = (async () => {
     clearTimeout(syncTimer);
-    const key = syncKey(state.holdings, syncBooks());
+    const key = syncKey(state.holdings, syncBooks(), state.pendingDone);
     if (!force && key === state.holdSync?.key) return "";
     const inf = await syncInfo();
     if (!inf?.tokenSet || !inf.repo) return "還沒填金鑰或庫名"; // 剛打開開關、還沒設定好：不算失敗
-    const code = await syncPush(JSON.stringify(syncPayload(state.holdings, syncBooks()), null, 1));
+    const code = await syncPush(JSON.stringify(syncPayload(state.holdings, syncBooks(), Date.now(), state.pendingDone), null, 1));
     if (code === "ok") {
       syncFails = 0;
       await saveSync({ key, okAt: Date.now(), err: undefined, errAt: undefined });
-      if (syncKey(state.holdings, syncBooks()) !== key) scheduleSync(10_000); // 上傳途中又改了
+      if (syncKey(state.holdings, syncBooks(), state.pendingDone) !== key) scheduleSync(10_000); // 上傳途中又改了
       return "已上傳最新的持股與三本實單";
     }
     const e = syncError(code);

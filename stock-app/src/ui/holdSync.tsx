@@ -1,6 +1,6 @@
-// 設定頁：持股自動同步到私人庫（12/23 使用者同意）。預設關閉；單向，手機 → 庫。
+// 設定頁：持股自動同步到私人庫（12/23 使用者同意）。預設關閉。12/24：同一個庫的待確認變更會讀回來，使用者按「套用」才改。
 import { useEffect, useState } from "preact/hooks";
-import { clearSyncKey, saveSyncConfig, setSyncOn, syncNow, testSync, useStore } from "../store";
+import { checkPending, clearSyncKey, saveSyncConfig, setSyncOn, syncNow, testSync, useStore } from "../store";
 import { syncInfo, type SyncInfo } from "../lib/holdSync";
 
 const at = (t?: number) => (t ? new Date(t + 8 * 3600_000).toISOString().slice(5, 16).replace("T", " ").replace("-", "/") : "");
@@ -29,7 +29,7 @@ export function HoldSyncCard() {
         <input type="checkbox" checked={!!st?.on} onChange={(e) => void setSyncOn((e.target as HTMLInputElement).checked)} data-testid="sync-toggle" style={{ width: "22px", height: "22px" }} />
       </label>
       <div class="muted" style={{ fontSize: "12.5px", lineHeight: 1.6 }}>
-        打開後，「我的持股」和三本實單有新增、修改或刪除時，會自動上傳到你的私人庫（檔名 holdings.json）；沒有變動就不傳。只會從手機傳出去，不會讀回來改手機的資料。每次上傳前都會先確認庫是私人的，不是就停止。
+        打開後，「我的持股」和三本實單有新增、修改或刪除時，會自動上傳到你的私人庫（檔名 holdings.json）；沒有變動就不傳。每次都會先確認庫是私人的，不是就停止。庫裡如果有「待確認的持股變更」，會列出來讓你逐筆確認，按「套用」才會改手機的持股。
       </div>
       {st?.on && <>
         <label class="field">私人庫（帳號/庫名）<input value={repo} onInput={(e) => setRepo((e.target as HTMLInputElement).value)} placeholder="例如 myname/my-private-repo" autocomplete="off" autocapitalize="off" data-testid="sync-repo" /></label>
@@ -41,7 +41,7 @@ export function HoldSyncCard() {
         <div class="row" style={{ gap: "8px", flexWrap: "wrap" }}>
           <button class="btn" onClick={save} disabled={!!busy || (!tok.trim() && !repo.trim())} data-testid="sync-save">儲存</button>
           <button class="btn secondary" onClick={() => run("test", testSync)} disabled={!!busy || !ready} data-testid="sync-test">{busy === "test" ? "測試中…" : "測試連線"}</button>
-          <button class="btn secondary" onClick={() => run("now", () => syncNow(true))} disabled={!!busy || !ready} data-testid="sync-now">{busy === "now" ? "上傳中…" : "立即同步"}</button>
+          <button class="btn secondary" onClick={() => run("now", async () => [await syncNow(true), await checkPending(true)].filter(Boolean).join("。"))} disabled={!!busy || !ready} data-testid="sync-now">{busy === "now" ? "上傳中…" : "立即同步"}</button>
           {info?.tokenSet && <button class="btn secondary" onClick={() => run("clear", async () => { setInfo(await clearSyncKey()); setTok(""); return "已清除金鑰，不會再上傳"; })} disabled={!!busy} data-testid="sync-clear">清除金鑰</button>}
         </div>
         {msg && <div class="notice" data-testid="sync-msg">{msg}</div>}

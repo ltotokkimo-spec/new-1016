@@ -6,7 +6,8 @@
 // 結果一定先進確認畫面讓使用者核對。
 
 export interface OcrLine { text: string; x: number; y: number; w: number; h: number }
-export interface OcrHolding { code: string; name: string; market: "TW" | "US"; shares: number; cost: number }
+/** miss：讀到這檔、但少了均價（券商顯示「--」）或股數；只有 partial 模式才會回傳，缺的那個是 0 */
+export interface OcrHolding { code: string; name: string; market: "TW" | "US"; shares: number; cost: number; miss?: "cost" | "shares" }
 
 // 「價」常被認錯（e2e 實測：成本均價 → 成本均債），所以「成本均／成交均／持有均／買進均」後面接任一字也算均價欄
 const COST_KEY = /(成交均.|成本均.|平均成本|持有均.|買進均.|均價|成本價|^均[^\d\s]$)/; // 「^均.$」：元大表頭只有「均價」兩字，「價」被認錯（均債、均償）也要認得
@@ -87,6 +88,10 @@ export function splitLines(lines: OcrLine[]): OcrLine[] {
 
 type Row = OcrHolding & { y: number };
 
+/** 券商沒有數字的格子（均價「--」）：照位置佔一格，不然下一層的股數會被當成均價 */
+const DASH = /^[-–—―ー一]{1,4}$/;
+const cellsIn = (l: OcrLine) => (DASH.test(norm(l.text)) ? [{ v: NaN, x: cx(l), x0: l.x, x1: l.x + l.w, y: cy(l) }] : numbersIn(l));
+
 /** 欄位法：找表頭的欄位，數字依左右位置歸欄 */
 function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | undefined): Row[] {
   const hd = findHeader(ls);
@@ -119,7 +124,7 @@ function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | un
       else if (isAnchor(a)) blocks.push([a]);
     }
   }
-  const allNums = body.flatMap(numbersIn).filter((n) => n.x > firstNumX - mh * 3);
+  const allNums = body.flatMap(cellsIn).filter((n) => n.x > firstNumX - mh * 3);
   const groups = [...new Set(hd.cols.map((c) => c.g))].map((gi) => { const cs = hd.cols.filter((c) => c.g === gi); return { g: gi, x: cs.reduce((a, c) => a + c.x, 0) / cs.length, x0: Math.min(...cs.map((c) => c.x0)), x1: Math.max(...cs.map((c) => c.x1)) }; });
   // 數字歸到「左右範圍和表頭範圍重疊或最近」的那一欄；範圍距離一樣（例如都重疊）再比中心點
   const nearestGroup = (n: { x: number; x0: number; x1: number }) => {
@@ -131,10 +136,17 @@ function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | un
     const top = blk[0].y - mh * 0.6;
     const bottom = i + 1 < blocks.length ? blocks[i + 1][0].y - mh * 0.6 : Infinity;
     const nums = allNums.filter((n) => n.y >= top && n.y < bottom);
+    const colNums = (g: number) => nums.filter((n) => nearestGroup(n) === g).sort((a, b) => a.y - b.y);
+    // 「--」常常整格沒讀到，兩層的欄位只剩一個數字：用旁邊讀到兩層的欄位比高度，判斷它是上層還是下層
+    const pair = groups.map((g) => colNums(g.g)).find((x) => x.length === 2 && x[1].y - x[0].y > mh * 0.6);
     const pick = (key: Col["key"]) => {
       const col = hd.cols.find((c) => c.key === key);
       if (!col) return undefined;
-      const mine = nums.filter((n) => nearestGroup(n) === col.g).sort((a, b) => a.y - b.y);
+      const mine = colNums(col.g);
+      if (mine.length === 1 && pair && hd.cols.filter((c) => c.g === col.g).length > 1) {
+        const lv = Math.abs(mine[0].y - pair[1].y) < Math.abs(mine[0].y - pair[0].y) ? 1 : 0;
+        return lv === col.level ? mine[0].v : undefined;
+      }
       return mine[col.level]?.v ?? (col.level === 1 ? undefined : mine[0]?.v);
     };
     const lots = pick("lots");
@@ -147,11 +159,18 @@ function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | un
       out.push({ code: ticker, name: uname || ticker, market: "US", shares: Math.round(shares!), cost: cost!, y: blk[0].y });
       return;
     }
-    const text = blk.map((l) => stripBadge(l.text)).join(" ");
-    const codeM = norm(text).match(CODE_RE);
+    // 12/24：代號一行一行找，不能把整塊接起來找——「0050」下一行名稱前面多讀到「89」會接成 005089，「00406A」接「6」會變成 00406
+    const texts = blk.map((l) => stripBadge(l.text));
+    const codeM = [...texts.filter((t) => CODE_ONLY.test(t)), ...texts].map((t) => t.match(CODE_RE)).find(Boolean);
     const name = stripBadge(blk.filter((l) => !CODE_RE.test(stripBadge(l.text)) || /[一-鿿]/.test(l.text)).map((l) => stripBadge(l.text)).join("")).replace(CODE_RE, "");
     const code = codeM?.[1] ?? codeOfName(name) ?? "";
-    if (!(shares! > 0) || !(cost! > 0)) return;
+    if (!(shares! > 0) || !(cost! > 0)) {
+      // 少均價或股數：確定是一檔股票（有代號行，或名稱對得到代號）才列出來讓使用者補，不要默默漏掉
+      if (!code || !(codeAnchors.length || codeOfName(name))) return;
+      const sh = shares! > 0 ? Math.round(shares!) : 0;
+      out.push({ code, name: name || code, market: "TW", shares: sh, cost: sh && cost! > 0 ? cost! : 0, miss: sh ? "cost" : "shares", y: blk[0].y });
+      return;
+    }
     out.push({ code, name: name || code, market: "TW", shares: Math.round(shares!), cost: cost!, y: blk[0].y });
   });
   return out;
@@ -266,21 +285,23 @@ function parseBySemanticsUs(ls: OcrLine[]): Row[] {
   return out;
 }
 
-export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) => string | undefined = () => undefined): OcrHolding[] {
+export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) => string | undefined = () => undefined, partial = false): OcrHolding[] {
   const ls = splitLines(lines.filter((l) => l.text.trim()));
-  const byCol = parseByColumns(ls, codeOfName);
+  const all = parseByColumns(ls, codeOfName), byCol = all.filter((h) => !h.miss);
   const bySem = [...parseBySemantics(ls, codeOfName), ...parseBySemanticsUs(ls)];
-  // 欄位法優先；欄位法讀不到的代號，用算術備援補上
-  const rows: Row[] = [...byCol, ...bySem.filter((h) => !byCol.some((x) => (x.code && x.code === h.code) || (!x.code && x.name === h.name)))].sort((a, b) => a.y - b.y);
+  // 欄位法優先；欄位法讀不到的代號，用算術備援補上（同一個位置的就是同一檔，代號讀得不一樣也不能變成兩檔）
+  const same = (x: Row, h: Row) => (x.code && x.code === h.code) || (!x.code && x.name === h.name) || Math.abs(x.y - h.y) < 2;
+  const full = [...byCol, ...bySem.filter((h) => !byCol.some((x) => same(x, h)))];
+  const rows: Row[] = [...full, ...(partial ? all.filter((h) => h.miss && !full.some((x) => same(x, h))) : [])].sort((a, b) => a.y - b.y);
   const seen = new Set<string>();
   return rows.filter((h) => { const k = h.code || h.name; if (seen.has(k)) return false; seen.add(k); return true; }).map(({ y: _y, ...h }) => h);
 }
 
 /** 多張截圖（例如台股一張、美股一張）：每張各自辨識再合併；同一檔出現在多張（捲動截圖重疊）只留第一張的。empty＝沒辨識到持股的是第幾張（從 1 起） */
-export function parseOcrShots(shots: OcrLine[][], codeOfName: (name: string) => string | undefined = () => undefined): { rows: OcrHolding[]; empty: number[] } {
+export function parseOcrShots(shots: OcrLine[][], codeOfName: (name: string) => string | undefined = () => undefined, partial = false): { rows: OcrHolding[]; empty: number[] } {
   const rows: OcrHolding[] = [], seen = new Set<string>(), empty: number[] = [];
   shots.forEach((lines, i) => {
-    const got = parseOcrHoldings(lines, codeOfName);
+    const got = parseOcrHoldings(lines, codeOfName, partial);
     if (!got.length) empty.push(i + 1);
     for (const h of got) { const k = `${h.market}:${h.code || h.name}`; if (seen.has(k)) continue; seen.add(k); rows.push(h); }
   });

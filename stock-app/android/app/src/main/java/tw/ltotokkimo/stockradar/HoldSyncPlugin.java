@@ -20,7 +20,8 @@ import java.util.regex.Pattern;
 import org.json.JSONObject;
 
 /**
- * 持股自動同步到使用者的私人庫（12/23 使用者同意）：單向，手機 → GitHub 私人庫的 holdings.json。
+ * 持股自動同步到使用者的私人庫（12/23 使用者同意）：手機 → GitHub 私人庫的 holdings.json。
+ * 12/24 使用者同意：另外讀同一個庫的 holdings-pending.json（待確認的持股變更），只讀不寫；要不要套用由使用者在畫面上決定。
  * 金鑰只存在這支手機的 App 私有儲存區：不傳回網頁端、不進備份匯出、不寫 log，錯誤只回代碼（例外訊息可能帶到標頭內容，所以不回傳）。
  * 每次上傳前都先確認庫是私人的，不是就不上傳。
  */
@@ -29,6 +30,7 @@ public class HoldSyncPlugin extends Plugin {
     static final String PREFS = "radar_holdsync";
     static final String API = "https://api.github.com/repos/";
     static final String FILE = "holdings.json";
+    static final String PENDING = "holdings-pending.json";
     static final Pattern REPO = Pattern.compile("[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}");
     static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_]{20,255}");
     private final ExecutorService pool = Executors.newSingleThreadExecutor(); // 一次只跑一個，不會兩次上傳互相蓋掉
@@ -71,6 +73,23 @@ public class HoldSyncPlugin extends Plugin {
     public void push(PluginCall call) {
         final String json = call.getString("json", "");
         pool.execute(() -> call.resolve(result(upload(json))));
+    }
+
+    /** 沒有待確認檔回 none；內容只交給畫面顯示，不寫 log */
+    @PluginMethod
+    public void pending(PluginCall call) {
+        pool.execute(() -> {
+            String c = checkRepo();
+            if (!"ok".equals(c)) { call.resolve(result(c)); return; }
+            try {
+                Res r = call("GET", "/contents/" + PENDING, null);
+                if (r.code != 200) { call.resolve(result(r.code == 404 ? "none" : codeOf(r))); return; }
+                JSObject o = result("ok");
+                o.put("json", new String(Base64.decode(r.body.getString("content"), Base64.DEFAULT), "UTF-8"));
+                call.resolve(o);
+            } catch (org.json.JSONException | IllegalArgumentException e) { call.resolve(result("bad_data")); }
+            catch (Exception e) { call.resolve(result("net")); }
+        });
     }
 
     private static JSObject result(String code) {

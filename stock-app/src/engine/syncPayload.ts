@@ -2,6 +2,7 @@
 import { positions, stopOf, type AiEtf } from "./aiEtf";
 import { turnAcctStopNow } from "./turnRealAcct";
 import { brokerOf, type Holding } from "./score";
+import type { PendingDone } from "./holdPending";
 
 export const SYNC_FILE = "holdings.json";
 export interface SyncBooks { real?: AiEtf; dual?: AiEtf; turn?: AiEtf }
@@ -23,17 +24,18 @@ const syncBook = (e: AiEtf | undefined, turnBook: boolean) => (e ? {
   trades: e.trades.map((t) => ({ id: t.id, date: t.date, code: t.code, name: t.name, side: t.side, shares: t.shares, price: t.price, benchPrice: Number.isFinite(t.benchPrice) ? t.benchPrice : null, ...(t.adj ? { adj: true } : {}), ...(t.hidden ? { hidden: true } : {}) })),
 } : null);
 
-export const syncPayload = (hs: Holding[], b: SyncBooks, now = Date.now()) => ({
+export const syncPayload = (hs: Holding[], b: SyncBooks, now = Date.now(), done: PendingDone[] = []) => ({
   version: 1,
   updatedAt: new Date(now).toISOString(),
-  holdings: hs.map((h) => ({ id: h.id, broker: brokerOf(h), code: h.code, name: h.name, market: h.market, shares: h.shares, cost: h.cost, since: h.since ?? null, peak: h.peak ?? null })),
+  holdings: hs.map((h) => ({ id: h.id, broker: brokerOf(h), code: h.code, name: h.name, market: h.market, shares: h.shares, cost: h.cost, since: h.since ?? null, peak: h.peak ?? null, ...(h.costUnknown ? { costUnknown: true } : {}) })),
   books: { real: syncBook(b.real, false), dual: syncBook(b.dual, false), turn: syncBook(b.turn, true) },
+  pendingDone: done.slice(-100), // 12/24：研究對話寫的待確認變更處理結果（最近 100 筆），看到後就能把那幾筆從待確認檔清掉
 });
 
 /** 使用者有沒有改過：只看持股、成交、存提款、起始資金與保留現金。最高價、停損價、淨值每天自動會變，不算修改（免得天天上傳） */
-export function syncKey(hs: Holding[], b: SyncBooks): string {
+export function syncKey(hs: Holding[], b: SyncBooks, done: PendingDone[] = []): string {
   const bk = (e?: AiEtf) => e && [e.budget, e.cashReserve ?? 0, e.flows?.map((f) => [f.id, f.date, f.amount]) ?? [], e.trades.map((t) => [t.id, t.date, t.code, t.side, t.shares, t.price, !!t.hidden]), e.dividends?.map((d) => d.id) ?? []];
-  const s = JSON.stringify([hs.map((h) => [h.id, brokerOf(h), h.code, h.market, h.shares, h.cost]), bk(b.real), bk(b.dual), bk(b.turn)]);
+  const s = JSON.stringify([hs.map((h) => [h.id, brokerOf(h), h.code, h.market, h.shares, h.cost, ...(h.costUnknown ? [1] : [])]), bk(b.real), bk(b.dual), bk(b.turn), ...(done.length ? [done.map((d) => [d.id, d.result])] : [])]);
   let a = 5381, c = 52711;
   for (let i = 0; i < s.length; i++) { const x = s.charCodeAt(i); a = Math.imul(a, 33) ^ x; c = Math.imul(c, 31) + x | 0; }
   return `${s.length}-${(a >>> 0).toString(36)}-${(c >>> 0).toString(36)}`;

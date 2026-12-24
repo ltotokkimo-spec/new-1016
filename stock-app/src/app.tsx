@@ -11,6 +11,7 @@ import { ThemeSheetHost } from "./ui/themeTags";
 import { AiJobBanner, HoldingsScreen, MacroScreen, PicksScreen, SectorsScreen, SettingsScreen, StockDetail, UpdateBanner } from "./ui/screens";
 import { BlockedGate, DisclaimerGate } from "./ui/disclaimer";
 import { ToolsScreen } from "./ui/tools";
+import { PendingSheet } from "./ui/holdPending";
 import { FoldAll, useFolds } from "./ui/fold";
 
 type Tab = "picks" | "sectors" | "holdings" | "aietf" | "macro" | "etfrank" | "tools" | "settings";
@@ -127,6 +128,7 @@ export function App() {
       </nav>
       <ThemeSheetHost />
       {detail && <StockDetail key={`${detail.market}:${detail.code}`} s={detail} onClose={closeDetail} nav={nav} />}
+      <PendingSheet />
       <DisclaimerGate />
       <BlockedGate />
     </div>

@@ -240,6 +240,7 @@ export interface Holding {
   cost: number; // 平均成本（每股）
   broker?: Broker; // 哪一家券商（11/10 使用者：分口袋、元大；舊資料沒有這欄＝口袋）
   since?: string; // 12/15 使用者：加入持股那天（YYYYMMDD），移動停損從這天起算；舊資料第一次打開新版時記成當天
+  costUnknown?: boolean; // 12/24：券商沒有均價，cost 只是起算價，不是真正的成本
   peak?: number; // 加入後看過的最高價（收盤價與盤中即時價），只升不降；移動停損＝最高價 −12%
 }
 
@@ -257,7 +258,7 @@ export function mergeHoldings<T extends Holding>(hs: T[]): (T & { brokers: Broke
     // 12/15：加入日取較早的、最高價取較高的（移動停損用）
     const since = [prev.since, h.since].filter(Boolean).sort()[0];
     const peak = Math.max(prev.peak ?? 0, h.peak ?? 0) || undefined;
-    by.set(k, { ...prev, shares, cost: (prev.shares * prev.cost + h.shares * h.cost) / shares, brokers: [...new Set([...prev.brokers, brokerOf(h)])], ...(since ? { since } : {}), ...(peak ? { peak } : {}) });
+    by.set(k, { ...prev, shares, cost: (prev.shares * prev.cost + h.shares * h.cost) / shares, brokers: [...new Set([...prev.brokers, brokerOf(h)])], ...(since ? { since } : {}), ...(peak ? { peak } : {}), ...(prev.costUnknown || h.costUnknown ? { costUnknown: true } : {}) });
   }
   return [...by.values()];
 }

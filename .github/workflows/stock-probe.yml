@@ -17,7 +17,9 @@ jobs:
         with:
           node-version: '22'
       - name: 探測資料來源
-        run: for f in stock-app/tools/probe/*.mjs; do node "$f"; done 2>&1 | tee probe-out.txt
+        run: | # 12/24：各探測互不相依，同時跑再依序印出（原本一支接一支要 5 分鐘）
+          for f in stock-app/tools/probe/*.mjs; do node "$f" > "$(basename "$f").out" 2>&1 & done; wait
+          for f in stock-app/tools/probe/*.mjs; do cat "$(basename "$f").out"; done | tee probe-out.txt
       # 輸出另存成 Releases 的檔案（radar-data-vug13iw701），不用登入 GitHub 也能下載來看
       - name: 發布探測輸出
         if: always()

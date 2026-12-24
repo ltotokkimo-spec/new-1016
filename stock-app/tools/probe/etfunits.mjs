@@ -8,18 +8,21 @@ const M = {}; for (const g of mis?.a1 ?? []) for (const m of g.msgArray ?? []) M
 const codes = Object.keys(M); console.log("UNITS MIS", codes.length, "日期", JSON.stringify(codes.reduce((a, c) => { a[M[c].i] = (a[M[c].i] || 0) + 1; return a; }, {})), "k", JSON.stringify(codes.reduce((a, c) => { a[M[c].k] = (a[M[c].k] || 0) + 1; return a; }, {})), "d 非數字", codes.filter((c) => !Number.isFinite(M[c].d)).length, "c≤0", codes.filter((c) => !(M[c].c > 0)));
 const days = ["20261211","20261214","20261215","20261216","20261217","20261218","20261221","20261222","20261223"];
 const T = {}, O = {};
-for (const d of days) {
-  const q = js(await get(`https://www.twse.com.tw/rwd/zh/fund/MI_QFIIS?date=${d}&selectType=ALLBUT0999&response=json`));
-  if (d === days.at(-1)) console.log("QFII 欄位", JSON.stringify(q?.fields), q?.stat, q?.data?.length);
-  T[d] = {}; const ix = (q?.fields ?? []).findIndex((f) => /發行股數/.test(f)); for (const r of q?.data ?? []) T[d][String(r[0]).trim()] = n(r[ix]);
-  await new Promise((r) => setTimeout(r, 2500));
-  const s = `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6)}`;
-  const o = js(await get(`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${encodeURIComponent(s)}&response=json`));
-  if (d === days.at(-1)) console.log("櫃買欄位", JSON.stringify(o?.tables?.map((t) => [t.title, t.fields, t.data?.length])).slice(0, 700));
-  O[d] = {}; for (const t of o?.tables ?? []) { const j = (t.fields ?? []).findIndex((f) => /發行股數/.test(f)); if (j >= 0) for (const r of t.data ?? []) O[d][String(r[0]).trim()] = n(r[j]); }
-  console.log(d, "證交所", Object.keys(T[d]).filter((c) => /^00/.test(c)).length, "櫃買", Object.keys(O[d]).filter((c) => /^00/.test(c)).length);
-  await new Promise((r) => setTimeout(r, 2500));
-}
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const again = async (u, ok) => { for (let i = 0; i < 4; i++) { const r = await get(u); const j = js(r); if (ok(j)) return j; console.log("重試", u.slice(12, 90), r.s, r.t.slice(0, 80).replace(/\s+/g, " ")); await wait(4000); } return null; };
+await Promise.all([
+  (async () => { for (const d of days) {
+    const q = await again(`https://www.twse.com.tw/rwd/zh/fund/MI_QFIIS?date=${d}&selectType=ALLBUT0999&response=json`, (j) => j?.data?.length);
+    T[d] = {}; const ix = (q?.fields ?? []).findIndex((f) => /發行股數/.test(f)); for (const r of q?.data ?? []) T[d][String(r[0]).trim()] = n(r[ix]);
+    await wait(2500); } })(),
+  (async () => { for (const d of days) {
+    const s = `${d.slice(0, 4)}/${d.slice(4, 6)}/${d.slice(6)}`;
+    const o = await again(`https://www.tpex.org.tw/www/zh-tw/afterTrading/dailyQuotes?date=${encodeURIComponent(s)}&response=json`, (j) => j?.tables?.some((t) => t.data?.length));
+    if (d === days.at(-1)) console.log("櫃買欄位", JSON.stringify(o?.date), JSON.stringify(o?.tables?.map((t) => [t.title, t.fields, t.data?.length]) ?? null).slice(0, 700));
+    O[d] = {}; for (const t of o?.tables ?? []) { const j = (t.fields ?? []).findIndex((f) => /發行股數/.test(f)); if (j >= 0) for (const r of t.data ?? []) O[d][String(r[0]).trim()] = n(r[j]); }
+    await wait(2500); } })(),
+]);
+for (const d of days) console.log(d, "證交所", Object.keys(T[d]).filter((c) => /^00/.test(c)).length, "櫃買", Object.keys(O[d]).filter((c) => /^00/.test(c)).length);
 const st = {}; const ex = {};
 for (const c of codes) {
   const src = days.some((d) => T[d][c] > 0) ? T : days.some((d) => O[d][c] > 0) ? O : null;

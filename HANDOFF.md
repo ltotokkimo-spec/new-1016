@@ -1,5 +1,7 @@
 # 交接檔：金雷達（stock-app，10/27 由「掃雷專區」改名「掃金雷達」，10/28 再改「金雷達」）與周邊排程
 
+> **2026-12-29：選股 → ETF「買賣超」（使用者同意）**。`src/ui/etfFlow.tsx`＋`src/lib/activeEtf.ts` 的 `activeMoves`／`sortMoves`；算法、日期採用（公布過半，`pickDays`）、點開的 `WhoSheet` 都和「ETF排行」共用，兩邊第一名必須一致（e2e 會比對）。差別：這裡會列出沒有評分的股票（用收盤價表補）。持股更新的自動檢查抽成 `etfRank.tsx` 的 `useActiveFresh`。`stock-active-etf.yml` 加了 `workflow_dispatch`，給晚間補抓用（使用者 12/29 同意加晚間抓取；定時檔要放預設分支）。
+
 > **2026-12-28 晚：高勝率組合＋持有天數（使用者同意）**。(1) 選股頁台股 chip「高勝率組合」：`src/engine/highWin.ts`（格式檢查）、`src/ui/highWin.tsx`、store `refreshHighWin`，讀公開檔 `gold-radar-compute/main/app/high-win.json`（交易日約 21:30～22:00 更新）；只做顯示，不進評等／候選股／通知；提醒文字照 JSON 原文，`beatMedian` 一律寫「20 天後贏過一半股票的比例」，不可簡寫成勝率。(2) 持有天數：`src/engine/holdDays.ts`，持股多一欄 `buyDate`（YYYYMMDD，使用者填；沒填就用 `since` 寫「至少」）。**不要改 `since`**：移動停損最高價與停損通知都從它起算。`stampHoldings` 會在加碼、截圖匯入、待確認變更時帶回 `buyDate`（空字串＝清掉）；私人庫同步檔 holdings 有填才多 `buyDate`。
 
 > **2026-12-28：0050 對照價校正（使用者同意）**。`src/engine/benchFix.ts` 的 `fixBench`：三本實單每筆成交的 `benchPrice` 一律改成成交當天的 0050 收盤（休市日用前一交易日；當天收盤未出、或該月沒下載到就不動），並重算每天的對照淨值與存提款前一刻的對照；`store.ts` 的 `fixBenchAll` 在每次收盤資料更新後執行，重跑結果不變。另外 `snapshot*Nav` 改用 `asOfDay`：資料日還是前一天時，今天的成交不算進前一天的淨值；過去已被混入的紀錄，只有「那天收盤沒有持股」的會自動還原，其他日子的本人淨值沒有回頭重算。做週檢視時，本週起點淨值要用「上週五收盤前的成交」自行核對。

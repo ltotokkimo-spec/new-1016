@@ -13,8 +13,8 @@ import { taipeiHour, taipeiToday } from "../lib/dates";
 import { cls, fmtPct, fmtPrice, LimitPx, Sheet } from "./common";
 import { limitFromChg } from "../lib/limit";
 
-const lots = (shares: number) => `${shares > 0 ? "+" : ""}${Math.round(shares / 1000).toLocaleString("zh-TW")} 張`;
-const amt = (x: number) => {
+export const lots = (shares: number) => `${shares > 0 ? "+" : ""}${Math.round(shares / 1000).toLocaleString("zh-TW")} 張`;
+export const amt = (x: number) => {
   const a = Math.abs(x), sign = x > 0 ? "+" : "-";
   return a >= 1e8 ? `${sign}${(a / 1e8).toFixed(2)} 億` : `${sign}${Math.round(a / 1e4).toLocaleString("zh-TW")} 萬`;
 };
@@ -22,7 +22,7 @@ const ymdW = prettyW; // 持股資料日是 YYYYMMDD
 const AUTO_MS = 5 * 60_000; // 還有 ETF 沒公布時的自動檢查間隔
 const shortName = (n: string) => n.replace(/^主動/, "");
 
-interface Row { item: Scored; shares: number; amount: number; sub?: string }
+export interface Row { item: Scored; shares: number; amount: number; sub?: string }
 
 function RankList({ rows, side, open, live }: { rows: Row[]; side: "buy" | "sell"; open: (r: Row) => void; live: Record<string, LiveQuote> }) {
   if (!rows.length) return <div class="card empty">沒有{side === "buy" ? "買超" : "賣超"}的個股</div>;
@@ -56,7 +56,7 @@ function RankList({ rows, side, open, live }: { rows: Row[]; side: "buy" | "sell
 }
 
 /** 點進個股：這檔股票在選定期間是哪幾檔主動式 ETF 買賣（每檔增減、持有張數、每天明細）＋個股資訊 */
-function WhoSheet({ row, days, onClose, openDetail, live }: { row: Row; days: 1 | 5; onClose: () => void; openDetail: () => void; live: Record<string, LiveQuote> }) {
+export function WhoSheet({ row, days, onClose, openDetail, live }: { row: Row; days: 1 | 5; onClose: () => void; openDetail: () => void; live: Record<string, LiveQuote> }) {
   const active = useStore((s) => s.activeEtf);
   const { rows, used } = useMemo(() => etfBreakdown(active?.data, row.item.code, days), [active, row.item.code, days]);
   const s = row.item;
@@ -113,21 +113,15 @@ function WhoSheet({ row, days, onClose, openDetail, live }: { row: Row; days: 1 
   );
 }
 
-export function EtfRankScreen({ open }: { open: (s: Scored, list?: Scored[]) => void }) {
-  const tw = useStore((s) => s.tw);
-  const active = useStore((s) => s.activeEtf);
-  const [src, setSrc] = useState<"active" | "trust">("active");
-  const [days, setDays] = useState<1 | 5>(1);
-  // 排名方式（11/10）：金額（張數 × 收盤價）或加碼幅度；記住上次選的
-  const [sortBy, setSortRaw] = useState<RankSort>(() => { try { return localStorage.getItem("etfRankSort") === "pct" ? "pct" : "amount"; } catch { return "amount"; } });
-  const setSortBy = (x: RankSort) => { setSortRaw(x); try { localStorage.setItem("etfRankSort", x); } catch { /* 記不住沒關係 */ } };
-  const [who, setWho] = useState<Row | null>(null);
+/** 主動式 ETF 持股保持最新（ETF排行、選股頁「買賣超」共用） */
+export function useActiveFresh() {
   // GitHub 每天整理一次；另外打開時 App 自己向 MoneyDJ 檢查最新持股（10 分鐘內不重複）
   useEffect(() => {
     const old = (t?: number) => !t || Date.now() - t > 10 * 60_000;
     // 已經全部公布到應有的日期就不用再向 MoneyDJ 抓一輪（以前每次打開都重抓、畫面一直停在舊資料等更新）
     const live = () => { if (liveNeeded(getState().activeEtf?.data)) refreshActiveLive(); };
     if (old(getState().activeTrack?.fetchedAt)) void refreshActiveTrack();
+    const active = getState().activeEtf;
     if (!active || old(active.fetchedAt)) refreshActiveEtf().then(live);
     else if (old(active.liveAt)) live();
   }, []);
@@ -142,6 +136,18 @@ export function EtfRankScreen({ open }: { open: (s: Scored, list?: Scored[]) => 
     }, AUTO_MS);
     return () => clearInterval(t);
   }, []);
+}
+
+export function EtfRankScreen({ open }: { open: (s: Scored, list?: Scored[]) => void }) {
+  const tw = useStore((s) => s.tw);
+  const active = useStore((s) => s.activeEtf);
+  const [src, setSrc] = useState<"active" | "trust">("active");
+  const [days, setDays] = useState<1 | 5>(1);
+  // 排名方式（11/10）：金額（張數 × 收盤價）或加碼幅度；記住上次選的
+  const [sortBy, setSortRaw] = useState<RankSort>(() => { try { return localStorage.getItem("etfRankSort") === "pct" ? "pct" : "amount"; } catch { return "amount"; } });
+  const setSortBy = (x: RankSort) => { setSortRaw(x); try { localStorage.setItem("etfRankSort", x); } catch { /* 記不住沒關係 */ } };
+  const [who, setWho] = useState<Row | null>(null);
+  useActiveFresh();
   const cover = useMemo(() => activeCoverage(active?.data), [active]);
   const live = useStore((s) => s.live);
   const byCode = useMemo(() => new Map(tw.scored.map((s) => [s.code, s])), [tw.scored]);

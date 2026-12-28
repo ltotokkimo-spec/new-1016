@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeRank, byPct, addSnap, buildActiveData, buildActiveDays, mergeLive, parseMoneyDjHoldings, etfBreakdown, etfHoldings, pickDays, activeCoverage, expectedHoldingDate, liveNeeded, type ActiveHist } from "../src/lib/activeEtf";
+import { activeMoves, activeRank, sortMoves, byPct, addSnap, buildActiveData, buildActiveDays, mergeLive, parseMoneyDjHoldings, etfBreakdown, etfHoldings, pickDays, activeCoverage, expectedHoldingDate, liveNeeded, type ActiveHist } from "../src/lib/activeEtf";
 
 // MoneyDJ「全部持股」頁的實際結構（10/27 從 GitHub Actions 探測取得，節錄）
 const html = `<div>首頁 / ETF介紹 / 個別ETF-全部持股</div><h3>主動統一台股增長(00981A.TW)-全部持股</h3><div>資料日期：2026/10/22</div>
@@ -214,5 +214,36 @@ describe("打開 ETF 排行不要每次重抓", () => {
     expect(liveNeeded(gh, tpe("20261029", 10))).toBe(false); // 早上，10/28 已是最新
     expect(liveNeeded(mergeLive(gh, [fresh[0]]), tpe("20261029", 17))).toBe(true); // 只公布一檔
     expect(liveNeeded(undefined)).toBe(true);
+  });
+});
+
+describe("買賣超明細（12/29）", () => {
+  let h: ActiveHist = { version: 1, etfs: {} };
+  h = addSnap(h, "A1", "甲", { date: "20261224", shares: { "1111": 1000, "2222": 5000, "4444": 100 } });
+  h = addSnap(h, "A1", "甲", { date: "20261228", shares: { "1111": 3000, "3333": 2000, "4444": 200 } });
+  h = addSnap(h, "A2", "乙", { date: "20261224", shares: { "1111": 9000, "2222": 4000 } });
+  h = addSnap(h, "A2", "乙", { date: "20261228", shares: { "1111": 8000, "2222": 1000 } });
+  const px: Record<string, number> = { "1111": 100, "2222": 50, "3333": 10 };
+  const look = (c: string) => (px[c] ? { code: c, close: px[c] } : undefined);
+  it("分類、買賣家數與 ETF排行一致；查不到股價的算進 missing", () => {
+    const data = buildActiveData(h, "t"), r = activeMoves(data, 1, look), k = activeRank(data, 1, look);
+    expect(r.rows.map((x) => [x.item.code, x.kind, x.amount, x.nBuy, x.nSell])).toEqual([["1111", "加碼", 100000, 1, 1], ["3333", "新增", 20000, 1, 0], ["2222", "減碼", -400000, 0, 2]]);
+    expect(r.rows[0]).toMatchObject({ amount: k.buy[0].amount, pct: k.buy[0].pct });
+    expect(r.missing).toBe(1);
+  });
+  it("全部賣光才是清倉", () => {
+    const h2 = addSnap(h, "A2", "乙", { date: "20261228", shares: { "1111": 8000 } });
+    expect(activeMoves(buildActiveData(h2, "t"), 1, look).rows.find((x) => x.item.code === "2222")).toMatchObject({ kind: "清倉", pct: -1 });
+  });
+  it("沒有資料不會壞", () => { expect(activeMoves(undefined, 1, look)).toMatchObject({ rows: [], missing: 0 }); });
+  it("排序：新增幅度最大、沒數字排最後、只看賣出用絕對值", () => {
+    const rs = [{ n: "a", amount: 1, pct: 0.5, chg: undefined }, { n: "b", amount: 3, pct: Infinity, chg: 0.01 }, { n: "c", amount: -9, pct: -1, chg: -0.02 }];
+    const o = (...a: [any, boolean, boolean]) => sortMoves(rs, ...a).map((x) => x.n).join("");
+    expect(o("amount", true, false)).toBe("bac");
+    expect(o("amount", false, false)).toBe("cab");
+    expect(o("pct", true, false)).toBe("bac");
+    expect(o("chg", true, false)).toBe("bca");
+    expect(o("chg", false, false)).toBe("cba");
+    expect(sortMoves([{ n: "x", amount: -1, pct: -0.1 }, { n: "y", amount: -5, pct: -0.9 }], "amount", true, true)[0].n).toBe("y");
   });
 });

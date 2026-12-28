@@ -8,6 +8,7 @@ on:
     branches: [ 'claude/**' ]
     paths: [ 'stock-app/tools/activeEtf.ts', 'stock-app/src/lib/activeEtf.ts', 'stock-app/test/activeEtf.test.ts', '.github/workflows/stock-active-etf.yml' ]
   workflow_call:
+  workflow_dispatch: # 12/29 使用者同意：預設分支的 stock-active-etf-evening.yml 每個交易日晚上再叫一次（各投信晚上才公布齊）
 
 permissions:
   contents: write

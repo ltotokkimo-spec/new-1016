@@ -1352,6 +1352,42 @@ function check(ok, name, detail = "") {
   check(/\d+\/\d+（.） 已公布 \d+／\d+ 檔/.test(liveTxt) && !/NaN|undefined/.test(liveTxt), "ETF排行顯示持股公布進度（已公布幾檔／共幾檔）", liveTxt);
   check(+(/取得 (\d+) 檔/.exec(liveTxt)?.[1] || 0) >= 10, "App 自己向 MoneyDJ 抓到 10 檔以上主動式 ETF 的最新持股", liveTxt);
   await shot("05h-ETF排行主動式");
+  // 12/29：選股 → ETF「買賣超」：第一名和 ETF排行相同、檔數與篩選對得起來、排序可切換、點一列開同一張明細
+  if (!accum) try {
+    await page.click("nav.tabs button:nth-child(1)");
+    await page.click(".seg button:nth-child(2)");
+    await page.waitForSelector('[data-testid="etf-sort-flow"]', { timeout: 120000 });
+    await page.click('[data-testid="etf-sort-flow"]');
+    await page.waitForSelector('[data-testid="flow-item"]', { timeout: 60000 });
+    await sleep(3000);
+    const fl = () => page.evaluate(() => { const t = (k) => document.querySelector(`[data-testid="${k}"]`)?.innerText.replace(/\s+/g, " ") || ""; return {
+      asof: t("flow-asof"), partial: t("flow-partial"), buy: t("flow-top-buy"), sell: t("flow-top-sell"), note: t("flow-note"), count: +(/(\d+) 檔/.exec(t("flow-count"))?.[1] ?? -1),
+      chips: Object.fromEntries(["全部", "新增", "清倉", "加碼", "減碼"].map((k) => [k, +(/(\d+)$/.exec(t(`flow-kind-${k}`))?.[1] ?? -1)])),
+      rows: [...document.querySelectorAll('[data-testid="flow-item"]')].map((e) => ({ code: e.dataset.code, kind: e.dataset.kind, t: e.innerText.replace(/\s+/g, " ") })),
+      over: [...document.querySelectorAll(".flow-row > *, .flow-top > *")].filter((e) => !e.matches(".flow-nm") && e.scrollWidth > e.clientWidth + 1).length }; });
+    const f0 = await fl();
+    log("ETF 買賣超", JSON.stringify({ ...f0, rows: f0.rows.slice(0, 4) }));
+    await shot("02b3-選股-ETF-買賣超");
+    const same = (rk1, card) => { const m = /([+-][\d.,]+ [億萬])/.exec(rk1)?.[1]; return !!m && card.includes(m) && card.includes(` ${codeOf(rk1)} `); };
+    check(same(ra.buy[0] || "", f0.buy) && same(ra.sell[0] || "", f0.sell), "ETF「買賣超」的買超、賣超第一名與金額，和「ETF排行」一致", JSON.stringify({ rb: ra.buy[0], b: f0.buy, rs: ra.sell[0], s: f0.sell }));
+    const c = f0.chips, pub = /已公布 (\d+)／共 (\d+) 檔/.exec(f0.asof);
+    check(c["全部"] > 0 && c["全部"] === f0.count && c["新增"] + c["清倉"] + c["加碼"] + c["減碼"] === c["全部"] && Math.min(150, c["全部"]) === f0.rows.length, "買賣超篩選：四類加總＝全部檔數", JSON.stringify(c));
+    check(!!pub && +pub[1] * 2 >= +pub[2] && /不是買賣建議/.test(f0.note) && /申購、贖回/.test(f0.note) && !/NaN|undefined|Infinity/.test(JSON.stringify(f0)) && f0.over === 0, "買賣超寫明資料日與已公布檔數（過半才採用）、提醒文字，數字沒有超出欄位", JSON.stringify({ asof: f0.asof, over: f0.over }));
+    await page.click('[data-testid="flow-sort-pct"]'); await sleep(300); await page.click('[data-testid="flow-kind-減碼"]'); await sleep(300);
+    const f1 = await fl(), ps = f1.rows.map((r) => parseFloat(/(-?[\d.]+)%$/.exec(r.t)?.[1] ?? "NaN"));
+    await page.click('[data-testid="flow-sort-pct"]'); await sleep(300);
+    const f2 = await fl();
+    check(f1.rows.length === Math.min(150, c["減碼"]) && f1.rows.every((r) => r.kind === "減碼") && ps.every((x, i) => i === 0 || ps[i - 1] <= x) && (f1.rows.length < 2 || f2.rows[0].t.split(" ").at(-1) === f1.rows.at(-1).t.split(" ").at(-1)), "買賣超：只看減碼、依變動幅度排序，再點一次順序相反", JSON.stringify(ps.slice(0, 6)));
+    await page.click('[data-testid="flow-kind-全部"]'); await page.click('[data-testid="flow-d5"]'); await sleep(500);
+    const f5 = await fl();
+    check(f5.rows.length > 0 && /～/.test(f5.asof), "買賣超可切近 5 日", f5.asof.slice(0, 100));
+    await page.click('[data-testid="flow-item"]');
+    await page.waitForSelector('[data-testid="who-row"]', { timeout: 10000 });
+    await page.click('button[aria-label="返回"]'); await sleep(300);
+    await page.click('[data-testid="etf-sort-vol"]'); await page.click(".seg button:nth-child(1)");
+  } catch (e) { check(false, "選股頁 ETF「買賣超」", String(e).slice(0, 200)); }
+  await page.click("nav.tabs button:nth-child(6)");
+  await page.waitForSelector('[data-testid="etfrank-buy"] .item, [data-testid="etfrank-accum"]', { timeout: 60000 });
   // 點進個股：看是哪幾檔主動式 ETF 在買賣（每檔增減、持有張數），合計要和清單那一列一致
   if (!accum) {
     const rowTxt = await page.$eval('[data-testid="etfrank-buy"] .item', (e) => e.innerText.replace(/\s+/g, " "));

@@ -8,6 +8,7 @@ import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard, sendToClaude } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
 import { DisposalTag } from "./disposalTag";
+import { EtfFlowView } from "./etfFlow";
 import { HighWinInfo, HighWinView } from "./highWin";
 import { highWinCount, type HighWinStock } from "../engine/highWin";
 import { dashDate, holdDaysText, readBuyDate } from "../engine/holdDays";
@@ -140,8 +141,8 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
   const [q, setQ] = useState("");
   const hwOn = filter === "高勝率" && !q.trim(); // 有輸入搜尋字時照樣搜尋全部股票
   // ETF 清單排序：成交量（預設）或參考分數；記在手機裡，下次打開維持
-  const [etfSort, setEtfSortS] = useState<"vol" | "score">(() => { try { return localStorage.getItem("etfSort") === "score" ? "score" : "vol"; } catch { return "vol"; } });
-  const setEtfSort = (v: "vol" | "score") => { setEtfSortS(v); try { localStorage.setItem("etfSort", v); } catch { /* 不記也沒關係 */ } };
+  const [etfSort, setEtfSortS] = useState<"vol" | "score" | "flow">(() => { try { const v = localStorage.getItem("etfSort"); return v === "score" || v === "flow" ? v : "vol"; } catch { return "vol"; } });
+  const setEtfSort = (v: "vol" | "score" | "flow") => { setEtfSortS(v); try { localStorage.setItem("etfSort", v); } catch { /* 不記也沒關係 */ } };
   const live = useStore((s) => s.live);
   // 模型票數（12/10 研究對話）：只台股；顯示用，篩選／排序不影響買賣規則。記在手機裡
   const mvData = useStore((s) => (market !== "US" ? s.modelViews?.data : undefined));
@@ -178,7 +179,8 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
       .sort(market === "US" && !t ? (a, b) => (b.rsVsIndex3m ?? -1e9) - (a.rsVsIndex3m ?? -1e9) : market === "ETF" && etfSort === "vol" ? (a, b) => (b.volume ?? 0) - (a.volume ?? 0) : filter === "四因子" && !t ? (a, b) => (quadMap.get(a.code)?.rank ?? 1e9) - (quadMap.get(b.code)?.rank ?? 1e9) : () => 0);
   }, [ms.scored, filter, q, sector, turnMap, quadMap, market, etfSort, hasMv, mvSel, mvData]);
   const shownList = useMemo(() => (hasMv && mvSort ? list.map((x, i) => ({ x, i, v: voteOf(mvData, x.code)?.shown ?? -1 })).sort((a, b) => b.v - a.v || a.i - b.i).map((o) => o.x) : list), [list, hasMv, mvSort, mvData]);
-  const liveCodes = hwOn ? (highWin?.groups.flatMap((g) => g.stocks.map((x) => x.code)) ?? []).slice(0, 60) : list.slice(0, 60).map((x) => x.code);
+  const flowOn = market === "ETF" && etfSort === "flow" && !q.trim(); // 12/29：主動式 ETF 買賣超（即時價由它自己抓）
+  const liveCodes = flowOn ? [] : hwOn ? (highWin?.groups.flatMap((g) => g.stocks.map((x) => x.code)) ?? []).slice(0, 60) : list.slice(0, 60).map((x) => x.code);
   const liveKey = (dt ? "dt" : market) + liveCodes.join(",");
   useEffect(() => {
     if (!liveCodes.length || dt) return;
@@ -235,7 +237,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
       {filter === "四因子" && quad ? <QuadCard quad={quad} /> : filter === "剛轉強" && turn ? <TurnCard turn={turn} /> : usObs ? null : <BacktestCard market={market} />}
       {filter === "買入10" && <div class="notice" style={{ marginTop: "10px", fontSize: "12.5px", lineHeight: 1.6 }} data-testid="buy10-note"><b>試驗中、只比較不取代</b>：「買入（10% 版）」的條件和現行「買入」完全相同，另外排除「推薦日收盤比 5 個交易日前收盤（還原除權息）漲 10% 以上」的股票。被排除的股票列在清單最下面「被排除組」，繼續追蹤。現行「買入」評等不變；等前瞻資料夠了（被排除組 20 日已結算 ≥ 100 筆、累計 ≥ 60 個交易日）再依固定標準判讀。</div>}
       {filter === "買入10" && <Buy10Card />}
-      {filter !== "剛轉強" && filter !== "四因子" && filter !== "買入10" && <PicksPerfCard book={market} open={open} />}
+      {!flowOn && filter !== "剛轉強" && filter !== "四因子" && filter !== "買入10" && <PicksPerfCard book={market} open={open} />}
       {filter === "剛轉強" && turn && <PicksPerfCard book="TURN" open={open} />}
       {ms.error && <div class="error" style={{ marginTop: "10px" }}>{ms.error}</div>}
       {ms.warning && <div class="notice" style={{ marginTop: "10px" }}>{ms.warning}</div>}
@@ -243,16 +245,19 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
       {ms.status === "error" && <div class="empty">資料下載失敗，請檢查網路後按右上角重新整理</div>}
       {ms.status === "ready" && (
         <>
-          <div class="section-title">
+          {!flowOn && <div class="section-title">
             <span>{q.trim() ? `搜尋「${q.trim()}」・全部評等` : <>{sector ? `${sector}・` : ""}{filter === "全部" ? (market === "ETF" ? "全部 ETF" : usObs ? "美股觀察清單" : "全部股票") : filter === "剛轉強" ? "剛轉強" : filter === "四因子" ? "四因子名單（依四因子分數排序）" : filter === "買入10" ? "買入（10% 版）" : `評等「${filter}」`}・{market === "ETF" ? (etfSort === "vol" ? `依成交量排序${ms.asOf ? `（${prettyW(ms.asOf)}）` : ""}` : "依參考分數排序") : usObs ? "依近 3 月相對 SPY 強弱排序" : "依分數排序"}</>}</span>
             <span>{list.length} 檔</span>
-          </div>
+          </div>}
           {market === "ETF" && (
             <div class="seg" role="group" aria-label="ETF 排序" style={{ marginBottom: "8px" }}>
               <button aria-pressed={etfSort === "vol"} onClick={() => setEtfSort("vol")} data-testid="etf-sort-vol">成交量</button>
               <button aria-pressed={etfSort === "score"} onClick={() => setEtfSort("score")} data-testid="etf-sort-score">參考分數</button>
+              <button aria-pressed={etfSort === "flow"} onClick={() => setEtfSort("flow")} data-testid="etf-sort-flow">買賣超</button>
             </div>
           )}
+          {flowOn && <EtfFlowView open={open} />}
+          {!flowOn && <>
           {market === "TW" && hasMv && (
             <div style={{ marginBottom: "8px" }} data-testid="vote-controls">
               <div class="chips" role="group" aria-label="模型票數篩選">
@@ -304,6 +309,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
               ? "分數 = 動能 40%（近1週/1月/3月漲幅排名）＋ 外資籌碼 40%（5 日買超佔成交比重、連買天數、投信）＋ 族群強弱 20%。只列當日成交金額 5 千萬以上的股票。"
               : "美股只列事實，不給評等：「站上／跌破200日線」看收盤是否在 200 日均線之上；「3月強於／弱於大盤」是近 3 個月報酬減 S&P 500（SPY）同期報酬。美股沒有外資資料。"}
           </p>
+          </>}
         </>
       )}
       </>}

@@ -182,6 +182,33 @@ export function activeRank<T extends { close: number }>(data: ActiveEtfData | un
   };
 }
 
+export type MoveKind = "新增" | "清倉" | "加碼" | "減碼";
+export interface ActiveMove<T> extends ActiveRankRow<T> { kind: MoveKind; nBuy: number; nSell: number }
+/** 12/29 選股頁 ETF「買賣超」：和 ETF排行同一個算法（activeRank），全部列出並分類。
+ * 新增＝期間前全部主動式 ETF 都沒有持股；清倉＝期間後全部賣光；其餘依合計增減分加碼／減碼。missing＝沒有股價、沒辦法列出的檔數 */
+export function activeMoves<T extends { close: number }>(data: ActiveEtfData | undefined, days: number, lookup: (code: string) => T | undefined): { rows: ActiveMove<T>[]; used: ActiveDay[]; partial?: { date: string; n: number; of: number }; missing: number } {
+  const r = activeRank(data, days, lookup, Infinity);
+  const net = new Map<string, number>();
+  for (const d of r.used) for (const [c, f] of Object.entries(d.flows)) net.set(c, (net.get(c) ?? 0) + f.s);
+  const rows = [...r.buy, ...r.sell].map((x): ActiveMove<T> => ({
+    ...x, nBuy: x.buyers.filter(([, v]) => v > 0).length, nSell: x.buyers.filter(([, v]) => v < 0).length,
+    kind: x.shares > 0 ? (x.before === 0 ? "新增" : "加碼") : x.before !== undefined && x.before + x.shares <= 0 ? "清倉" : "減碼",
+  }));
+  return { rows, used: r.used, partial: r.partial, missing: [...net.values()].filter((v) => v !== 0).length - rows.length };
+}
+
+export type MoveSort = "chg" | "amount" | "pct";
+/** 排序：只看減碼／清倉時，金額與幅度用絕對值比（由大到小＝賣最多的在前）；新增沒有幅度，視為最大；沒有數字的排最後 */
+export function sortMoves<R extends { amount: number; pct?: number; chg?: number }>(rows: R[], by: MoveSort, desc: boolean, sellOnly: boolean): R[] {
+  const v = (r: R) => { const x = by === "chg" ? r.chg : by === "amount" ? r.amount : r.pct; return x === undefined || Number.isNaN(x) ? undefined : sellOnly && by !== "chg" ? -x : x; };
+  return [...rows].sort((a, b) => {
+    const x = v(a), y = v(b);
+    if (x === undefined || y === undefined) return x === y ? 0 : x === undefined ? 1 : -1;
+    if (x !== y) return desc ? (y > x ? 1 : -1) : y > x ? -1 : 1;
+    return Math.abs(b.amount) - Math.abs(a.amount);
+  });
+}
+
 export interface EtfWho { etf: string; name: string; delta: number; before: number; after: number; perDay: [string, number][] }
 
 /** 某檔股票在最近 days 天，是哪幾檔主動式 ETF 買賣：每檔合計增減、持股前後（股）與每天明細，依增減大小排序 */

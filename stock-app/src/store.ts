@@ -1,4 +1,5 @@
 import type { DisposalWatchData } from "./engine/disposalWatch";
+import { parseHighWin, type HighWinData } from "./engine/highWin";
 import type { FlowTagsData, IndexPosData } from "./engine/refTags";
 import { validThemeTags, type ThemeTagsData } from "./engine/themeTags";
 import { BOOK_INFO, type PickBook, type PickPerfFile } from "./engine/pickLog";
@@ -53,6 +54,8 @@ export const INDEX_POS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/
 export const THEME_TAGS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/theme-tags.json"; // 12/19 題材標籤（試驗 62，只做顯示）
 export const FLOW_TAGS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/flow-tags.json";
 export const DISPOSAL_WATCH_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/disposal-watch.json";
+/** 12/28：研究對話每個交易日晚上算好的「高勝率組合」名單（選股頁，只做顯示） */
+export const HIGH_WIN_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/high-win.json";
 /** 12/8：研究對話每晚算好的「大盤提醒」與逐檔 SHAP 原因（整個模型池，不含實單資料）；只當參考顯示，不接任何下單或換股規則 */
 export const INSIGHTS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/insights.json";
 export interface InsightsData {
@@ -179,6 +182,7 @@ export interface State {
   sizing?: { data: SizingData; fetchedAt: number };
   modelViews?: { data: ModelViewsData; fetchedAt: number };
   disposalWatch?: { data: DisposalWatchData; fetchedAt: number };
+  highWin?: { data: HighWinData; fetchedAt: number };
   indexPos?: { data: IndexPosData; fetchedAt: number }; // 12/18 大盤位置（只是參考）
   themeTags?: { data: ThemeTagsData; fetchedAt: number }; // 12/19 題材標籤與相關股（只做顯示）
   themeOpen?: string; // 正在看哪個題材的相關股清單（點小卡上的題材標籤打開）
@@ -980,6 +984,17 @@ export async function refreshModelViews() {
     if (data?.version !== 1 || !data.views || typeof data.views !== "object") throw new Error("格式不對");
     set({ modelViews: { data, fetchedAt: Date.now() } });
   } catch { /* 沒有檔案或格式不對：不顯示 */ }
+}
+
+/** 下載「高勝率組合」；10 分鐘內不重抓，失敗就沿用上次的。回傳有沒有名單可顯示 */
+export async function refreshHighWin(force = false): Promise<boolean> {
+  if (!force && state.highWin && Date.now() - state.highWin.fetchedAt < 9 * 60_000) return true;
+  try {
+    const data = parseHighWin(await fetchData(HIGH_WIN_URL));
+    if (!data) throw new Error("格式不對");
+    set({ highWin: { data, fetchedAt: Date.now() } });
+  } catch { /* 沿用上次的 */ }
+  return !!state.highWin;
 }
 
 /** 下載處置倒數；10 分鐘內不重抓，失敗就沿用上次的（沒有就只用交易所名單） */

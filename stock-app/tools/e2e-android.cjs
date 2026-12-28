@@ -1691,6 +1691,26 @@ function check(ok, name, detail = "") {
   const quadStamp = await page.$eval('[data-testid="stamp-quad"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
   check(/資料日/.test(quadStamp) && (/下次更新：約 .*17:00～18:00/.test(quadStamp) || /比平常晚|可能不會更新/.test(quadStamp)), "四因子卡片顯示資料日與下次更新時間", quadStamp.slice(0, 160));
   await shot("02q-四因子名單");
+  // 12/28：高勝率組合（研究對話每晚算的名單，只做顯示）：檔數與公開檔一致、提醒文字原文照列、兩組都在、不會出現 NaN
+  {
+    const src = await page.evaluate(async () => {
+      const r = await window.Capacitor.Plugins.CapacitorHttp.get({ url: "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/high-win.json", connectTimeout: 20000, readTimeout: 30000 });
+      const j = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
+      return { asOf: j.asOf, caveat: j.caveat, n: Object.fromEntries(j.groups.map((g) => [g.key, g.stocks.map((x) => x.code)])) };
+    }).catch((e) => ({ err: String(e).slice(0, 120) }));
+    await page.click('[data-testid="highwin-chip"]');
+    await page.waitForSelector('[data-testid="highwin"]', { timeout: 40000 }).catch(() => {});
+    await sleep(4000); // 等即時價
+    const ui = await page.evaluate(() => {
+      const box = document.querySelector('[data-testid="highwin"]'), g = (k) => { const e = document.querySelector(`[data-testid="highwin-${k}"]`); return e ? { n: e.querySelectorAll(".item").length, codes: [...e.querySelectorAll(".item .name")].map((x) => x.textContent), txt: e.innerText.replace(/\s+/g, " ") } : null; };
+      return { chip: document.querySelector('[data-testid="highwin-chip"]')?.textContent ?? "", head: document.querySelector('[data-testid="highwin-head"]')?.innerText.replace(/\s+/g, " ") ?? "", caveat: document.querySelector('[data-testid="highwin-caveat"]')?.innerText.trim() ?? "", four: g("four"), three: g("three"), all: box?.innerText ?? "" };
+    });
+    log("高勝率組合", JSON.stringify({ src, chip: ui.chip, head: ui.head, four: ui.four?.txt.slice(0, 400), three: ui.three?.txt.slice(0, 400) }));
+    const okG = (g, codes) => !!g && !!codes && g.n === codes.length && codes.every((c, i) => g.codes[i].includes(c)) && (codes.length > 0 || /今天沒有符合的股票/.test(g.txt)) && /20 天後贏過一半股票的比例/.test(g.txt);
+    check(!src.err && okG(ui.four, src.n.four) && okG(ui.three, src.n.three) && ui.chip.includes(`${src.n.four.length + src.n.three.length} 檔`), "選股頁「高勝率組合」兩組名單和公開檔一致", JSON.stringify({ src, chip: ui.chip, four: ui.four?.codes, three: ui.three?.codes }).slice(0, 600));
+    check(!src.err && ui.caveat === src.caveat && ui.head.includes(`${+src.asOf.slice(4, 6)}/${+src.asOf.slice(6, 8)} 收盤`) && !/NaN|undefined/.test(ui.all), "高勝率組合固定顯示資料日期與提醒原文，沒有 NaN", ui.head.slice(0, 200));
+    await shot("02r-高勝率組合");
+  }
   const buyChip1 = await page.$$eval(".chips .chip", (cs) => cs.map((c) => c.textContent).find((t) => /^買入/.test(t)) || "");
   check(!!buyChip0 && buyChip0 === buyChip1, "現有「買入」評等的檔數不受四因子影響", `${buyChip0}｜${buyChip1}`);
   // 12/4：觀望清單每列標出沒過的買入條件
@@ -2389,6 +2409,25 @@ function check(ok, name, detail = "") {
   const twHold = await page.$eval(".list .item", (e) => ({ label: e.querySelector('[data-testid="hold-label"]')?.innerText.trim() || "", avg: e.querySelector('[data-testid="hold-avg"]')?.innerText.replace(/\s+/g, " ").trim() || "", px: e.querySelector(".px")?.innerText.replace(/\s+/g, " ") || "" }));
   check(/^(盤中|收盤|試搓)$/.test(twHold.label) && !/\d\d:\d\d/.test(twHold.px), "台股持股現價標盤中／收盤（不顯示時間）", `${twHold.label} | ${twHold.px}`);
   check(/^[\d,]+ 股・均價 2,000$/.test(twHold.avg), "台股持股顯示股數與均價（輸入成本 2,000）", twHold.avg);
+  // 12/28：持有天數。新增預設今天買；編輯改成 10 天前就要寫「持有 10 天」，股數、均價不變
+  {
+    const days = () => page.$eval('[data-testid="hold-days"]', (e) => e.innerText.trim()).catch(() => "");
+    const d0 = await days();
+    const past = new Date(Date.now() + 8 * 3600_000 - 10 * 86_400_000).toISOString().slice(0, 10);
+    await page.$$eval(".chips .chip", (cs) => { const c = cs.find((x) => /✎/.test(x.textContent)); if (c) c.click(); });
+    await page.waitForSelector('[data-testid="hold-buydate"]', { timeout: 5000 });
+    await page.fill('[data-testid="hold-buydate"]', past);
+    await shot("05c2-買進日期");
+    await page.click('[data-testid="hold-save"]');
+    await sleep(800);
+    const d1 = await days();
+    const avg = await page.$eval('[data-testid="hold-avg"]', (e) => e.innerText.replace(/\s+/g, " ").trim()).catch(() => "");
+    const md = `${+past.slice(5, 7)}/${+past.slice(8, 10)}`;
+    log("持有天數", JSON.stringify({ d0, d1, avg }));
+    check(d0 === "今天買" && d1.startsWith("持有 10 天（") && d1.endsWith(`${md} 買）`) && avg === twHold.avg, "持股卡片顯示持有天數，改買進日期後跟著變、股數均價不變", JSON.stringify({ d0, d1, avg }));
+    await page.$eval('[data-testid="hold-days"]', (e) => e.scrollIntoView({ block: "center" })).catch(() => {});
+    await shot("05c3-持有天數");
+  }
   const dayTxt = await page.waitForFunction(() => document.querySelector('[data-testid="hold-day"]')?.innerText, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => "");
   log("持股今日漲跌", dayTxt);
   check(/今日\s*[+-]?\d/.test(dayTxt), "持股顯示今日漲跌", dayTxt);

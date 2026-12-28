@@ -8,6 +8,9 @@ import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard, sendToClaude } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
 import { DisposalTag } from "./disposalTag";
+import { HighWinInfo, HighWinView } from "./highWin";
+import { highWinCount, type HighWinStock } from "../engine/highWin";
+import { dashDate, holdDaysText, readBuyDate } from "../engine/holdDays";
 import { StockNoteLine } from "./stockNote";
 import { holdRefStop } from "../engine/holdStop";
 import { holdWeights, recommendedWeight } from "../engine/holdWeight";
@@ -18,7 +21,7 @@ import {
   LIVE_MS,
   codeBook, twMarketOf, findScored, unscoredStock, getFetcher, getKv, getState, holdingViews, syncHoldPeaks, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
-  addUsSymbol, removeUsSymbol, adoptChart, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshEtfUnits, refreshQuad, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
+  addUsSymbol, removeUsSymbol, adoptChart, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshEtfUnits, refreshQuad, refreshHighWin, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { HoldSyncCard } from "./holdSync";
 import { PendingBanner } from "./holdPending";
@@ -115,7 +118,9 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
   market: Market; setMarket: (m: Market) => void; sector: string; setSector: (s: string) => void; open: (s: Scored, list?: Scored[]) => void;
 }) {
   const ms = useStore((s) => (market === "TW" ? s.tw : market === "ETF" ? s.etf : s.us));
-  const [filter0, setFilter] = useState<Rating | "全部" | "剛轉強" | "四因子" | "買入10">("買入");
+  const [filter0, setFilter] = useState<Rating | "全部" | "剛轉強" | "四因子" | "買入10" | "高勝率">("買入");
+  const highWin = useStore((s) => s.highWin?.data);
+  useEffect(() => { if (market === "TW") void refreshHighWin(); }, [market]);
   // 四因子（11/15）：追蹤中的候選名單，雲端每天算好；只有台股。不是正式評等，現有買入／觀望／離場不變
   const quad = useStore((s) => (market === "TW" ? s.quad?.data : undefined));
   const quadMap = useMemo(() => new Map((quad?.picks ?? []).map((p) => [p.code, p])), [quad]);
@@ -131,8 +136,9 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
   const refOnly = market === "ETF";
   // 12/19 使用者決定（研究對話試驗）：美股模型回測未通過，美股頁不給買入／觀望／離場，改成觀察清單，只顯示事實標籤；推薦績效照常追蹤（只看不推薦）
   const usObs = market === "US";
-  const filter = refOnly || usObs ? "全部" : (filter0 === "剛轉強" && !turn) || (filter0 === "四因子" && !quad) || (filter0 === "買入10" && market !== "TW") ? "買入" : filter0; // ETF 不分評等；美股沒有「剛轉強」，從台股切過來時改回「買入」
+  const filter = refOnly || usObs ? "全部" : (filter0 === "剛轉強" && !turn) || (filter0 === "四因子" && !quad) || ((filter0 === "買入10" || filter0 === "高勝率") && market !== "TW") ? "買入" : filter0; // ETF 不分評等；美股沒有「剛轉強」，從台股切過來時改回「買入」
   const [q, setQ] = useState("");
+  const hwOn = filter === "高勝率" && !q.trim(); // 有輸入搜尋字時照樣搜尋全部股票
   // ETF 清單排序：成交量（預設）或參考分數；記在手機裡，下次打開維持
   const [etfSort, setEtfSortS] = useState<"vol" | "score">(() => { try { return localStorage.getItem("etfSort") === "score" ? "score" : "vol"; } catch { return "vol"; } });
   const setEtfSort = (v: "vol" | "score") => { setEtfSortS(v); try { localStorage.setItem("etfSort", v); } catch { /* 不記也沒關係 */ } };
@@ -172,7 +178,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
       .sort(market === "US" && !t ? (a, b) => (b.rsVsIndex3m ?? -1e9) - (a.rsVsIndex3m ?? -1e9) : market === "ETF" && etfSort === "vol" ? (a, b) => (b.volume ?? 0) - (a.volume ?? 0) : filter === "四因子" && !t ? (a, b) => (quadMap.get(a.code)?.rank ?? 1e9) - (quadMap.get(b.code)?.rank ?? 1e9) : () => 0);
   }, [ms.scored, filter, q, sector, turnMap, quadMap, market, etfSort, hasMv, mvSel, mvData]);
   const shownList = useMemo(() => (hasMv && mvSort ? list.map((x, i) => ({ x, i, v: voteOf(mvData, x.code)?.shown ?? -1 })).sort((a, b) => b.v - a.v || a.i - b.i).map((o) => o.x) : list), [list, hasMv, mvSort, mvData]);
-  const liveCodes = list.slice(0, 60).map((x) => x.code);
+  const liveCodes = hwOn ? (highWin?.groups.flatMap((g) => g.stocks.map((x) => x.code)) ?? []).slice(0, 60) : list.slice(0, 60).map((x) => x.code);
   const liveKey = (dt ? "dt" : market) + liveCodes.join(",");
   useEffect(() => {
     if (!liveCodes.length || dt) return;
@@ -208,8 +214,8 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
       <div class="chips rate-chips" style={{ marginTop: "10px" }} role="group" aria-label="評等篩選">
         {refOnly || usObs
           ? <button class="chip" aria-pressed="true" data-testid={usObs ? "us-watch-chip" : undefined}>{usObs ? "觀察清單" : "全部"} {counts["全部"]} 檔</button>
-          : (["買入", ...(market === "TW" ? ["買入10"] as const : []), ...(quad ? ["四因子"] as const : []), ...(turn ? ["剛轉強"] as const : []), "觀望", "離場", "全部"] as const).map((f) => (
-            <button class="chip" aria-pressed={filter === f} onClick={() => setFilter(f)} data-testid={f === "剛轉強" ? "turn-chip" : f === "四因子" ? "quad-chip" : f === "買入10" ? "buy10-chip" : undefined}>{f === "買入10" ? "買入（10% 版）" : f} {counts[f] ?? 0} 檔</button>
+          : (["買入", ...(market === "TW" ? ["買入10"] as const : []), ...(quad ? ["四因子"] as const : []), ...(turn ? ["剛轉強"] as const : []), ...(market === "TW" ? ["高勝率"] as const : []), "觀望", "離場", "全部"] as const).map((f) => (
+            <button class="chip" aria-pressed={filter === f} onClick={() => setFilter(f)} data-testid={f === "剛轉強" ? "turn-chip" : f === "四因子" ? "quad-chip" : f === "買入10" ? "buy10-chip" : f === "高勝率" ? "highwin-chip" : undefined}>{f === "買入10" ? "買入（10% 版）" : f === "高勝率" ? "高勝率組合" : f} {f === "高勝率" ? (highWin ? highWinCount(highWin) : "—") : counts[f] ?? 0} 檔</button>
           ))}
       </div>
       {sector && (
@@ -219,6 +225,13 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
         </div>
       )}
       {usObs && <div class="notice" style={{ marginTop: "10px", fontSize: "12.5px", lineHeight: 1.6 }} data-testid="us-no-rating">美股模型回測未通過（試驗，2026-12），不給買入評等：這裡只是觀察清單，標出站上／跌破 200 日線、近 3 個月比 S&P 500（SPY）強或弱等事實，依近 3 月相對 SPY 強弱排序，不是買賣建議。下面的推薦績效照常追蹤原本會評「買入」的美股（只看不推薦）。</div>}
+      {hwOn && <HighWinView row={(x: HighWinStock) => {
+        const all = highWin?.groups.flatMap((g) => g.stocks) ?? [];
+        const find = (y: HighWinStock) => findScored(y.code, "TW") ?? unscoredStock(y.code, y.name, y.close ?? NaN);
+        const s = find(x);
+        return s ? <StockRow s={s} q={freshLive(s)} hw={x} onClick={() => open(s, all.map(find).filter((y): y is Scored => !!y))} /> : null;
+      }} />}
+      {!hwOn && <>
       {filter === "四因子" && quad ? <QuadCard quad={quad} /> : filter === "剛轉強" && turn ? <TurnCard turn={turn} /> : usObs ? null : <BacktestCard market={market} />}
       {filter === "買入10" && <div class="notice" style={{ marginTop: "10px", fontSize: "12.5px", lineHeight: 1.6 }} data-testid="buy10-note"><b>試驗中、只比較不取代</b>：「買入（10% 版）」的條件和現行「買入」完全相同，另外排除「推薦日收盤比 5 個交易日前收盤（還原除權息）漲 10% 以上」的股票。被排除的股票列在清單最下面「被排除組」，繼續追蹤。現行「買入」評等不變；等前瞻資料夠了（被排除組 20 日已結算 ≥ 100 筆、累計 ≥ 60 個交易日）再依固定標準判讀。</div>}
       {filter === "買入10" && <Buy10Card />}
@@ -294,6 +307,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
         </>
       )}
       </>}
+      </>}
     </div>
   );
 }
@@ -316,7 +330,7 @@ function MarketSeg({ market, setMarket, dt, setDt }: { market: Market; setMarket
   );
 }
 
-function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; turn?: TurnPick; quad?: QuadPick; onClick: () => void }) {
+function StockRow({ s, q, turn, quad, hw, onClick }: { s: Scored; q?: LiveQuote; turn?: TurnPick; quad?: QuadPick; hw?: HighWinStock; onClick: () => void }) {
   const price = q?.price ?? s.close;
   const chg = q && Number.isFinite(q.prevClose) ? q.price / q.prevClose - 1 : s.chg1d;
   const intraday = !!q && !q.final && (s.market === "US" || q.date === taipeiToday());
@@ -328,9 +342,9 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
         {s.market !== "US" && isEtf(s.code) && <div class="ttline etf-vote"><VoteTag code={s.code} /></div>}
         {s.market === "US" && <div class="ttline"><UsFactTags s={s} /></div>}
         <div class="sub" style={{ whiteSpace: "normal" }}>
-          {s.sector}
+          {hw && s.sector === "—" ? "" : s.sector}
           {isEtf(s.code) && s.volume ? <>・量 <b class="num">{Math.round(s.volume / 1000).toLocaleString("zh-TW")}</b> 張</> : null}
-          {s.market !== "US" ? <>・外資5日 <span class={cls(s.foreign5)}>{lots(s.foreign5)}</span><DisposalTag code={s.code} /></> : <>・相對大盤 <span class={cls(s.rsVsIndex1m)}>{fmtPct(s.rsVsIndex1m)}</span></>}
+          {hw ? <DisposalTag code={s.code} /> : s.market !== "US" ? <>・外資5日 <span class={cls(s.foreign5)}>{lots(s.foreign5)}</span><DisposalTag code={s.code} /></> : <>・相對大盤 <span class={cls(s.rsVsIndex1m)}>{fmtPct(s.rsVsIndex1m)}</span></>}
         </div>
         {s.blocked?.length && !s.refOnly && s.market !== "US" ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)" }} data-testid="blocked-why">未列買入：{s.blocked.join("、")}</div> : null}
         {quad && <div class="sub" style={{ whiteSpace: "normal", display: "flex", flexWrap: "wrap", gap: "1px 10px" }} data-testid="quad-info">
@@ -340,6 +354,7 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
           <span style={{ whiteSpace: "nowrap" }}>波動 {(quad.vol60 * 100).toFixed(1)}%</span>
           <span style={{ whiteSpace: "nowrap" }}>營收年增 <span class={cls(quad.yoy3)}>{fmtPct(quad.yoy3, 0)}</span></span>
         </div>}
+        {hw && <HighWinInfo x={hw} />}
         {turn && <>
           <div class="sub" style={{ whiteSpace: "normal" }} data-testid="turn-info">離20日線 {fmtPct(turn.gap20)}・MACD {turn.turnedAgo ? `${turn.turnedAgo} 天前` : "今天"}翻正</div>
           <div class="sub" style={{ whiteSpace: "normal" }} data-testid="turn-stop">停損參考 <b class="num">{fmtPrice(turn.stop, s.market)}</b></div>
@@ -349,11 +364,11 @@ function StockRow({ s, q, turn, quad, onClick }: { s: Scored; q?: LiveQuote; tur
         <div class="p num"><span class="lbl">{q?.trial ? `${trialLabel()} ${q.time.slice(0, 5)}` : intraday ? `現價 ${q!.time.slice(0, 5)}` : "收盤"}</span><LimitPx s={s.market !== "US" ? q?.limit ?? limitFromChg(price, chg, isEtf(s.code)) : undefined}>{fmtPrice(price, s.market)}</LimitPx></div>
         {chg !== undefined && Number.isFinite(chg) && <div class={`c num ${cls(chg)}`} data-testid="pick-day"><span class="lbl">今日</span>{fmtPct(chg)}</div>}
         {q?.ext && <div class={`c num ${cls(q.ext.chg)}`} data-testid="pick-ext"><span class="lbl">{q.ext.label} {q.ext.time}</span>{fmtPrice(q.ext.price, s.market)} {fmtPct(q.ext.chg)}</div>}
-        <div class={`c num ${cls(s.ret1m)}`}><span class="lbl">近1月</span>{fmtPct(s.ret1m)}</div>
+        {!(hw && !Number.isFinite(s.ret1m)) && <div class={`c num ${cls(s.ret1m)}`}><span class="lbl">近1月</span>{fmtPct(s.ret1m)}</div>}
       </div>
       <div>
-        <RatingPill rating={s.market === "US" ? "觀察" : s.refOnly ? "參考" : s.rating} rebound={s.market === "US" ? false : s.rebound} />
-        {s.market === "US" ? null : quad ? <div class="score num" data-testid="quad-rank" style={{ textAlign: "right", lineHeight: 1.5, marginTop: "4px" }}><b>四因子 第 {quad.rank} 名</b><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>四因子評分 {Math.round(quad.score * 100)}</div><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>買入評分 {s.score}</div></div> : <div class="score num">分數 {s.score}</div>}
+        <RatingPill rating={hw && !Number.isFinite(s.score) ? "無評等" : s.market === "US" ? "觀察" : s.refOnly ? "參考" : s.rating} rebound={s.market === "US" ? false : s.rebound} />
+        {s.market === "US" || (hw && !Number.isFinite(s.score)) ? null : quad ? <div class="score num" data-testid="quad-rank" style={{ textAlign: "right", lineHeight: 1.5, marginTop: "4px" }}><b>四因子 第 {quad.rank} 名</b><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>四因子評分 {Math.round(quad.score * 100)}</div><div class="muted" style={{ fontSize: "11.5px", whiteSpace: "nowrap" }}>買入評分 {s.score}</div></div> : <div class="score num">分數 {s.score}</div>}
       </div>
       {/* 12/24 使用者：ETF 加一行單位數（橫跨整列，不擠原本的欄位；放不下時 5 日折到第二行） */}
       {s.market !== "US" && isEtf(s.code) && <EtfUnitsLine code={s.code} />}
@@ -1368,6 +1383,7 @@ function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s:
         {v.market !== "US" && <div class="ttline hold-tags" data-testid="hold-tags"><DisposalTag code={v.code} />{!isEtf(v.code) && <><ThemeTags code={v.code} /><StockHeat code={v.code} /></>}</div>}
         <div class={`num ${cls(v.pnl)}`} style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px" }} data-testid="hold-pnl"><span class="lbl" style={{ fontFamily: "var(--font)", fontSize: "11px", fontWeight: 400, color: "var(--muted)", marginRight: "4px" }}>累計損益</span>{v.market === "US" && fx ? fmtNtd(v.pnl, fx) : fmtSigned(v.pnl, v.market)}<span style={{ whiteSpace: "nowrap" }}>（{fmtPct(v.pnlPct)}）</span></div>
         <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
+        {(() => { const d = holdDaysText(v, taipeiToday()); return d && <div class="muted num" style={{ fontSize: "12px" }} data-testid="hold-days" data-sure={d.sure ? "1" : undefined}>{d.text}</div>; })()}
         {v.costUnknown && <div class="muted" style={{ fontSize: "12px" }} data-testid="hold-costunknown">成本未知，從起算價計算</div>}
         {w !== undefined && (() => {
           const p1 = (x: number) => `${(x * 100).toFixed(1)}%`;
@@ -1415,6 +1431,7 @@ function HoldingsEditor({ broker }: { broker: Broker }) {
   return (
     <>
       <div class="section-title"><span>編輯持股</span></div>
+      <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6, marginBottom: "6px" }}>持有天數寫「至少」的，是還沒填買進日期：點股票名稱就能填。</div>
       <div class="chips" style={{ flexWrap: "wrap" }}>
         {holdings.map((h) => <button class="chip" onClick={() => setEditing(h)}>{h.name} ✎</button>)}
       </div>
@@ -1435,12 +1452,16 @@ function HoldingForm({ initial, onDone, broker = initial?.broker ?? "pocket" }: 
   const [shares, setShares] = useState(String(initial?.shares ?? ""));
   const [cost, setCost] = useState(String(initial?.cost ?? ""));
   const [err, setErr] = useState("");
+  const [buy, setBuy] = useState<string | undefined>(); // 沒動過＝undefined
   const [force, setForce] = useState("");
   useStore((s) => [s.prices, s.esb]); // 行情下載完就能檢查代號
   const isEdit = !!initial?.id;
   const typed = code.trim().toUpperCase();
   const chk = typed.length >= 4 || /[一-鿿]{2}/.test(typed) ? resolveCode(typed, typed, codeBook()) : undefined; // 還在打字（不到 4 碼）先不提示
   const badCode = chk?.status === "unknown" || chk?.status === "fixed";
+  // 買進日期（12/28）：編輯時帶原本填的；新增預設今天；同一家已經有這檔（加碼）就沿用原本的日期
+  const dup = isEdit ? undefined : holdings.find((x) => x.code === typed && brokerOf(x) === broker);
+  const buyShown = buy ?? dashDate(isEdit ? initial?.buyDate : dup ? dup.buyDate : taipeiToday());
   const save = async () => {
     const c = code.trim().toUpperCase();
     const sh = Number(shares), co = Number(cost);
@@ -1450,9 +1471,11 @@ function HoldingForm({ initial, onDone, broker = initial?.broker ?? "pocket" }: 
     if (ck.status === "unknown" && force !== c) return setErr("查無此代號。請檢查有沒有打錯；確定沒錯（例如剛上市）請先勾選上面的確認");
     if (!(sh > 0)) return setErr("股數要大於 0（1 張 = 1000 股）");
     if (!(co > 0)) return setErr("成本要大於 0");
+    const buyDate = readBuyDate(buyShown, taipeiToday());
+    if (buyDate === undefined) return setErr("買進日期不對：不能晚於今天");
     const market = marketOf(c, initial?.market === "US" ? "US" : undefined);
     const name = findScored(c, market === "US" ? "US" : "TW")?.name ?? getState().prices[c]?.name ?? initial?.name ?? c;
-    const h: Holding = { id: initial?.id ?? `${Date.now()}-${c}`, code: c, name, market, shares: sh, cost: co, broker, ...(initial?.costUnknown && co === initial.cost ? { costUnknown: true } : {}) };
+    const h: Holding = { id: initial?.id ?? `${Date.now()}-${c}`, code: c, name, market, shares: sh, cost: co, broker, buyDate, ...(initial?.costUnknown && co === initial.cost ? { costUnknown: true } : {}) };
     // 同一家券商的同代號會被覆蓋；另一家的同代號不動
     await saveHoldings(isEdit ? holdings.map((x) => (x.id === h.id ? h : x)) : [...holdings.filter((x) => x.code !== c || brokerOf(x) !== broker), h]);
     if (market === "US" && !findScored(c, "US")) addUsSymbol(c); // 不在清單裡的美股持股，自動下載
@@ -1470,6 +1493,8 @@ function HoldingForm({ initial, onDone, broker = initial?.broker ?? "pocket" }: 
           <label class="field">每股平均成本<input inputMode="decimal" value={cost} onInput={(e) => setCost((e.target as HTMLInputElement).value)} id="h-cost" /></label>
         </div>
         <div class="muted" style={{ fontSize: "12px" }}>台股 1 張 = 1000 股；零股直接填股數。</div>
+        <label class="field">買進日期<input type="date" max={dashDate(taipeiToday())} value={buyShown} onInput={(e) => setBuy((e.target as HTMLInputElement).value)} data-testid="hold-buydate" /></label>
+        <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>只用來算持有天數，不影響停損價。分批買的填第一次買的日期；不確定就留白，會寫「至少 N 天」。{(initial?.since ?? dup?.since) ? `這檔加入 App 的日期是 ${dashDate(initial?.since ?? dup?.since).replace(/-/g, "/")}。` : ""}</div>
         {err && <div class="error">{err}</div>}
         <button class="btn block" onClick={save} data-testid="hold-save">儲存</button>
         {isEdit && <button class="btn danger block" onClick={remove}>刪除這檔持股</button>}

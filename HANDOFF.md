@@ -1,5 +1,7 @@
 # 交接檔：金雷達（stock-app，10/27 由「掃雷專區」改名「掃金雷達」，10/28 再改「金雷達」）與周邊排程
 
+> **2026-12-28 晚：高勝率組合＋持有天數（使用者同意）**。(1) 選股頁台股 chip「高勝率組合」：`src/engine/highWin.ts`（格式檢查）、`src/ui/highWin.tsx`、store `refreshHighWin`，讀公開檔 `gold-radar-compute/main/app/high-win.json`（交易日約 21:30～22:00 更新）；只做顯示，不進評等／候選股／通知；提醒文字照 JSON 原文，`beatMedian` 一律寫「20 天後贏過一半股票的比例」，不可簡寫成勝率。(2) 持有天數：`src/engine/holdDays.ts`，持股多一欄 `buyDate`（YYYYMMDD，使用者填；沒填就用 `since` 寫「至少」）。**不要改 `since`**：移動停損最高價與停損通知都從它起算。`stampHoldings` 會在加碼、截圖匯入、待確認變更時帶回 `buyDate`（空字串＝清掉）；私人庫同步檔 holdings 有填才多 `buyDate`。
+
 > **2026-12-28：0050 對照價校正（使用者同意）**。`src/engine/benchFix.ts` 的 `fixBench`：三本實單每筆成交的 `benchPrice` 一律改成成交當天的 0050 收盤（休市日用前一交易日；當天收盤未出、或該月沒下載到就不動），並重算每天的對照淨值與存提款前一刻的對照；`store.ts` 的 `fixBenchAll` 在每次收盤資料更新後執行，重跑結果不變。另外 `snapshot*Nav` 改用 `asOfDay`：資料日還是前一天時，今天的成交不算進前一天的淨值；過去已被混入的紀錄，只有「那天收盤沒有持股」的會自動還原，其他日子的本人淨值沒有回頭重算。做週檢視時，本週起點淨值要用「上週五收盤前的成交」自行核對。
 
 > **2026-12-23 早（接續）：排程已轉到對話「金雷達排程轉移」`session_01JrEEmddgqwsx17fW9ZjEmH`（使用者同意）**：股市資訊 `trig_01RLayoHpUQnBtgA1cXzQdCy`（平日 15:30）、每日 `trig_01SJZggkbj62zcCrYkARby3K`（平日 16:40）、每週六 `trig_01Ssnr5cLkj5TAn9wP575VDN`（09:50）、1/5 四因子決定日 `trig_015SG2yTrZ2KMvRrT69MoCHh`（09:00）。舊對話「金雷達1205」`session_01JrEEmb22viUeb9vyvfWqSf` 的四個已停用。新接手先讀 §9h（12/14～12/23 做的事、未驗證、待辦），再讀 §9g。以下各段寫的排程 id 都已過期，以本段為準。

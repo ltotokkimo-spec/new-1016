@@ -20,12 +20,16 @@ export function holdRefStop(code: string, market: string | undefined, avgCost: n
 }
 
 /** 存持股時補上加入日與最高價：同券商同代號原本就有的沿用（改股數、截圖重新匯入都不會重算），新的記成 today */
-export function stampHoldings<T extends { code: string; broker?: string; since?: string; peak?: number }>(next: T[], prev: T[], today: string): T[] {
+export function stampHoldings<T extends { code: string; broker?: string; since?: string; peak?: number; buyDate?: string }>(next: T[], prev: T[], today: string): T[] {
   const key = (h: T) => `${h.broker ?? "pocket"}|${h.code}`;
   const old = new Map(prev.map((h) => [key(h), h]));
-  return next.map((h) => {
+  return next.map((h0) => {
+    const o = old.get(key(h0));
+    // 買進日（12/28）：沒帶就沿用原本填的（加碼、截圖重新匯入都不會不見）；空字串＝使用者清掉
+    let h = h0;
+    if (h0.buyDate === undefined && o?.buyDate) h = { ...h0, buyDate: o.buyDate };
+    else if (h0.buyDate === "") { const { buyDate: _b, ...rest } = h0; h = rest as T; }
     if (h.since) return h;
-    const o = old.get(key(h));
     return o?.since ? { ...h, since: o.since, ...(o.peak !== undefined ? { peak: o.peak } : {}) } : { ...h, since: today };
   });
 }

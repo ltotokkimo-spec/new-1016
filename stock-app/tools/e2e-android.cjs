@@ -943,6 +943,24 @@ function check(ok, name, detail = "") {
       await sleep(400);
     } else log("模型未評", "沒有票數資料，略過", JSON.stringify(un0));
   } catch (e) { check(false, "模型未評測試", String(e).slice(0, 200)); }
+  // 12/29：主動ETF加碼／減碼篩選：檔數、家數順序和卡片標籤一致，涵蓋全部評等，再按一次取消
+  try {
+    await page.waitForSelector('[data-testid="tilt-buy"]', { timeout: 60000 });
+    const before = await page.$$eval(".list .item", (e) => e.length);
+    for (const [k, w] of [["buy", "加碼"], ["sell", "減碼"]]) {
+      const id = `[data-testid="tilt-${k}"]`;
+      await page.click(id); await sleep(600);
+      const r = await page.evaluate((id) => ({ btn: document.querySelector(id).innerText, on: document.querySelector(id).getAttribute("aria-pressed"), note: document.querySelector('[data-testid="tilt-note"]').innerText.replace(/\s+/g, " "), title: document.querySelector(".section-title")?.innerText || "", empty: document.querySelector(".empty")?.innerText || "",
+        rows: [...document.querySelectorAll(".list .item")].map((it) => ({ name: it.querySelector(".name")?.textContent || "", tag: it.querySelector('[data-testid="active-tag"]')?.textContent || "", rate: it.querySelector(".pill:not([data-testid])")?.textContent || "" })) }), id);
+      const n = +(/（(\d+)）/.exec(r.btn)?.[1] ?? -1), ns = r.rows.map((x) => +(/(\d+) 家/.exec(x.tag)?.[1] ?? NaN));
+      log(`主動ETF${w}篩選`, JSON.stringify({ ...r, rows: r.rows.slice(0, 8) }));
+      check(r.on === "true" && n >= 0 && r.rows.length === Math.min(150, n) && r.rows.every((x) => x.tag.includes(w)) && ns.every((x, i) => x >= 2 && (i === 0 || ns[i - 1] >= x)) && (n > 0 || /今天沒有/.test(r.empty)), `主動ETF${w}篩選：檔數與卡片標籤一致、家數由多到少`, JSON.stringify({ n, rows: r.rows.length, ns: ns.slice(0, 10), empty: r.empty }));
+      check(/全部評等/.test(r.title) && /持股資料日 .*已公布 \d+／共 \d+ 檔/.test(r.note) && /不是買賣建議，尚未驗證有效/.test(r.note), `主動ETF${w}篩選寫明全部評等、資料日、公布檔數與提醒`, `${r.title}｜${r.note.slice(0, 160)}`);
+      if (k === "buy") await shot("02e2-主動ETF加碼篩選");
+      await page.click(id); await sleep(400);
+    }
+    check((await page.$$eval(".list .item", (e) => e.length)) === before, "主動ETF篩選再按一次取消，清單回到原樣");
+  } catch (e) { check(false, "主動ETF加碼／減碼篩選", String(e).slice(0, 200)); }
   // 族群
   await page.click("nav.tabs button:nth-child(2)");
   await page.waitForSelector("table.sectors tbody tr", { timeout: 10000 });
@@ -3217,7 +3235,7 @@ function check(ok, name, detail = "") {
     await page2.click(q("sync-save")); await page2.waitForSelector(q("sync-clear"), { timeout: 10000 }).catch(() => {});
     const m2 = await page2.$eval(q("sync-msg"), (e) => e.innerText).catch(() => "");
     // 12/28：測試機偶爾連不上 GitHub（「連不上 GitHub」）→ 隔 20 秒再試，最多 4 次；最後仍要真的收到「金鑰不對」才算過
-    const msgNet = async (id) => { let m = ""; for (let i = 0; i < 4; i++) { m = await msgAfter(id); if (!/連不上 GitHub/.test(m)) break; log("持股同步：測試機連不上 GitHub，20 秒後再試", id, i + 1); await sleep(20000); } return m; };
+    const msgNet = async (id) => { let m = ""; for (let i = 0; i < 4; i++) { m = await msgAfter(id); if (!/連不上 GitHub/.test(m)) break; log("持股同步：測試機連不上 GitHub，20 秒後再試", id, i + 1, String(await device.shell("logcat -d -s HoldSync:W | tail -1").catch(() => "")).trim()); await sleep(20000); } return m; };
     const m3 = await msgNet("sync-test");
     const m4 = await msgNet("sync-now");
     const st = await page2.$eval(q("sync-status"), (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");

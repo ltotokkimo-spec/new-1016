@@ -22,7 +22,7 @@ import org.json.JSONObject;
 /**
  * 持股自動同步到使用者的私人庫（12/23 使用者同意）：手機 → GitHub 私人庫的 holdings.json。
  * 12/24 使用者同意：另外讀同一個庫的 holdings-pending.json（待確認的持股變更），只讀不寫；要不要套用由使用者在畫面上決定。
- * 金鑰只存在這支手機的 App 私有儲存區：不傳回網頁端、不進備份匯出、不寫 log，錯誤只回代碼（例外訊息可能帶到標頭內容，所以不回傳）。
+ * 金鑰只存在這支手機的 App 私有儲存區：不傳回網頁端、不進備份匯出、不寫進 log（log 只有例外的類別名稱），錯誤只回代碼（例外訊息可能帶到標頭內容，所以不回傳）。
  * 每次上傳前都先確認庫是私人的，不是就不上傳。
  */
 @CapacitorPlugin(name = "HoldSync")
@@ -88,8 +88,15 @@ public class HoldSyncPlugin extends Plugin {
                 o.put("json", new String(Base64.decode(r.body.getString("content"), Base64.DEFAULT), "UTF-8"));
                 call.resolve(o);
             } catch (org.json.JSONException | IllegalArgumentException e) { call.resolve(result("bad_data")); }
-            catch (Exception e) { call.resolve(result("net")); }
+            catch (Exception e) { call.resolve(result(net(e))); }
         });
+    }
+
+    /** 連不上時只記例外的「類別名稱」（查原因用）；絕不記訊息內容，訊息可能帶到標頭 */
+    private static String net(Exception e) {
+        Throwable c = e.getCause();
+        android.util.Log.w("HoldSync", "net " + e.getClass().getSimpleName() + (c != null ? " / " + c.getClass().getSimpleName() : ""));
+        return "net";
     }
 
     private static JSObject result(String code) {
@@ -110,7 +117,7 @@ public class HoldSyncPlugin extends Plugin {
             if (r.code != 200) return codeOf(r);
             if (!r.body.optBoolean("private", false)) return "public"; // 沒有 private 欄位也當成公開，寧可不傳
             return "ok";
-        } catch (Exception e) { return "net"; }
+        } catch (Exception e) { return net(e); }
     }
 
     private String upload(String json) {
@@ -129,7 +136,7 @@ public class HoldSyncPlugin extends Plugin {
                 // 庫看得到、寫不進去：金鑰沒有 Contents 寫入權限（fine-grained 回 403 或 404）
                 return (r.code == 403 && !limited(r)) || r.code == 404 ? "no_write" : codeOf(r);
             }
-        } catch (Exception e) { return "net"; }
+        } catch (Exception e) { return net(e); }
     }
 
     private static boolean limited(Res r) { return r.body.optString("message", "").toLowerCase().contains("rate limit"); }

@@ -1,0 +1,29 @@
+name: Stock Active ETF Evening
+
+# 主動式 ETF 持股的晚間補抓（使用者 2026-12-29 同意）：各投信收盤後陸續公布，傍晚那次常常只有幾檔，
+# 晚上再抓一次，隔天早上打開 App 就看得到完整的前一天。
+# GitHub 只會在預設分支執行定時工作，所以這裡只負責觸發；程式在 App 的開發分支（stock-active-etf.yml）。
+# 定時工作偶爾會被漏掉，所以排兩次；3 小時內已成功抓過就跳過。不跑回測、不打包 App。
+on:
+  schedule:
+    - cron: '43 13 * * 1-5' # 週一到週五 台灣時間 21:43
+    - cron: '37 14 * * 1-5' # 22:37 備援
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: 觸發晚間抓取（3 小時內已抓過就跳過）
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          since=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          n=$(gh run list --repo "${{ github.repository }}" --workflow stock-active-etf.yml --branch claude/ui-calculator-interface-t3x9kh \
+            --status success --limit 20 --json createdAt --jq "[.[] | select(.createdAt >= \"$since\")] | length")
+          echo "近 3 小時成功的抓取：${n} 次"
+          if [ "${n:-0}" -gt 0 ]; then echo "已抓過，跳過"; exit 0; fi
+          gh workflow run stock-active-etf.yml --repo "${{ github.repository }}" --ref claude/ui-calculator-interface-t3x9kh

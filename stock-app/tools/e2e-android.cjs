@@ -1946,6 +1946,23 @@ function check(ok, name, detail = "") {
   check(/現金/.test(etfSum) && /股票市值/.test(etfSum), "自組ETF 成交後顯示現金與市值");
   check(/報酬 [+-]?[\d.]+% 總損益 [+-]?[\d,]+/.test(etfSum) && (etfSum.match(/總損益/g) || []).length === 2, "實單紀錄淨值與 0050 兩格都在報酬後面顯示總損益", etfSum.slice(0, 200));
   check(!!(await page.$("text=台積電")), "自組ETF 持股列出台積電");
+  // 12/28：0050 對照價一律用成交當天的收盤價（用真實資料校正一本假帳，不存進手機）
+  {
+    const bf = await page.evaluate(async () => {
+      if (!window.__srBenchFix) return null;
+      const d = new Date(Date.now() - 45 * 86400e3).toISOString().slice(0, 10).replace(/-/g, "");
+      const mk = (date, benchPrice) => ({ budget: 100000, trades: [{ id: "x", date, code: "2330", name: "測試", side: "buy", shares: 10, price: 5000, benchPrice }], nav: [] });
+      const all = (await window.__srBenchFix(mk(d, 1))).closes.sort();
+      const [p0, p1] = all.slice(-3), last = all.at(-1);
+      const e = mk(p1[0], p0[1]); e.trades[0].date = p1[0];
+      e.nav = [{ date: p0[0], nav: 90000, bench: 90000 }, { date: p1[0], nav: 99000, bench: 90000 }, { date: last[0], nav: 99000, bench: 90000 }];
+      const first = await window.__srBenchFix({ ...e, trades: [{ ...e.trades[0] }] });
+      return { n: all.length, p0, p1, last, got: first.fixed.trades[0].benchPrice, nav: first.fixed.nav };
+    }).catch((e) => ({ err: String(e) }));
+    log("0050 對照價校正", JSON.stringify(bf));
+    const want = bf?.last && Math.round(100000 - 50000 * 1.001425 + (50000 / bf.p1[1]) * bf.last[1]);
+    check(bf?.n >= 20 && bf.got === bf.p1[1] && bf.nav[0].nav === 100000 && bf.nav[0].bench === 100000 && bf.nav[1].nav === 99000 && Math.abs(bf.nav[2].bench - want) <= 1, "0050 對照價改用成交當天的收盤價，前一天的淨值不混進隔天的成交", JSON.stringify(bf));
+  }
   // 今日持股建議（規則自動檢查，免費）：每檔持股一列，判斷是出場／減碼／可加碼／續抱並寫理由
   const hc = await page.evaluate(() => ({ head: document.querySelector('[data-testid="hold-check"]')?.innerText.replace(/\s+/g, " ").slice(0, 120) || "", rows: [...document.querySelectorAll('[data-testid="hold-check-row"]')].map((e) => e.innerText.replace(/\s+/g, " ").slice(0, 140)) }));
   log("今日持股建議", JSON.stringify(hc));

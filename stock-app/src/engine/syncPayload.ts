@@ -32,9 +32,9 @@ export const syncPayload = (hs: Holding[], b: SyncBooks, now = Date.now(), done:
   pendingDone: done.slice(-100), // 12/24：研究對話寫的待確認變更處理結果（最近 100 筆），看到後就能把那幾筆從待確認檔清掉
 });
 
-/** 使用者有沒有改過：只看持股、成交、存提款、起始資金與保留現金。最高價、停損價、淨值每天自動會變，不算修改（免得天天上傳） */
+/** 使用者有沒有改過：只看持股、成交（含 0050 對照價，12/28：校正後要補傳一次）、存提款、起始資金與保留現金。最高價、停損價、淨值每天自動會變，不算修改（免得天天上傳） */
 export function syncKey(hs: Holding[], b: SyncBooks, done: PendingDone[] = []): string {
-  const bk = (e?: AiEtf) => e && [e.budget, e.cashReserve ?? 0, e.flows?.map((f) => [f.id, f.date, f.amount]) ?? [], e.trades.map((t) => [t.id, t.date, t.code, t.side, t.shares, t.price, !!t.hidden]), e.dividends?.map((d) => d.id) ?? []];
+  const bk = (e?: AiEtf) => e && [e.budget, e.cashReserve ?? 0, e.flows?.map((f) => [f.id, f.date, f.amount]) ?? [], e.trades.map((t) => [t.id, t.date, t.code, t.side, t.shares, t.price, !!t.hidden, t.benchPrice]), e.dividends?.map((d) => d.id) ?? []];
   const s = JSON.stringify([hs.map((h) => [h.id, brokerOf(h), h.code, h.market, h.shares, h.cost, ...(h.costUnknown ? [1] : [])]), bk(b.real), bk(b.dual), bk(b.turn), ...(done.length ? [done.map((d) => [d.id, d.result])] : [])]);
   let a = 5381, c = 52711;
   for (let i = 0; i < s.length; i++) { const x = s.charCodeAt(i); a = Math.imul(a, 33) ^ x; c = Math.imul(c, 31) + x | 0; }

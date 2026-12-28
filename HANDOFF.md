@@ -1,5 +1,7 @@
 # 交接檔：金雷達（stock-app，10/27 由「掃雷專區」改名「掃金雷達」，10/28 再改「金雷達」）與周邊排程
 
+> **2026-12-28：0050 對照價校正（使用者同意）**。`src/engine/benchFix.ts` 的 `fixBench`：三本實單每筆成交的 `benchPrice` 一律改成成交當天的 0050 收盤（休市日用前一交易日；當天收盤未出、或該月沒下載到就不動），並重算每天的對照淨值與存提款前一刻的對照；`store.ts` 的 `fixBenchAll` 在每次收盤資料更新後執行，重跑結果不變。另外 `snapshot*Nav` 改用 `asOfDay`：資料日還是前一天時，今天的成交不算進前一天的淨值；過去已被混入的紀錄，只有「那天收盤沒有持股」的會自動還原，其他日子的本人淨值沒有回頭重算。做週檢視時，本週起點淨值要用「上週五收盤前的成交」自行核對。
+
 > **2026-12-23 早（接續）：排程已轉到對話「金雷達排程轉移」`session_01JrEEmddgqwsx17fW9ZjEmH`（使用者同意）**：股市資訊 `trig_01RLayoHpUQnBtgA1cXzQdCy`（平日 15:30）、每日 `trig_01SJZggkbj62zcCrYkARby3K`（平日 16:40）、每週六 `trig_01Ssnr5cLkj5TAn9wP575VDN`（09:50）、1/5 四因子決定日 `trig_015SG2yTrZ2KMvRrT69MoCHh`（09:00）。舊對話「金雷達1205」`session_01JrEEmb22viUeb9vyvfWqSf` 的四個已停用。新接手先讀 §9h（12/14～12/23 做的事、未驗證、待辦），再讀 §9g。以下各段寫的排程 id 都已過期，以本段為準。
 
 > **2026-12-14 晚：對話「現況與待辦清點」`session_01JrEEmb22viUeb9vyvfWqSf` 做交接（使用者要求）。新對話先讀 §9g（12/5～12/14 做的事、進行中、待辦）。** 這個對話仍持有 4 個排程：每日 `trig_01544BkgX1EyoRA7fsdXodeD`（平日 16:40）、每週六 `trig_01FJwidWTBMu5v56z1rFmFBv`（09:50）、股市資訊 `trig_01RNyqRpf3EwnUmSjj3RtA61`（平日 15:30，個股買賣超排行常到 16:15～16:30 才公布，靠 send_later 每 15 分鐘重試）、1/5 四因子決定日 `trig_01AWFNXCfy4xdSnPc9FS8fQy`。要換對話就照 `stock-app/virtual/ROUTINES.md` §D 轉移（提示詞用 `get_trigger` 讀現行原文，改排程前先問使用者）。研究對話 `session_01JrEEmbSKRfQgEXtQBTKNoK` 與模型對話 `session_01JrEEmaEzkNdwtGSWrkrPrm`（gold-radar-model／gold-radar-compute 兩個庫、模型票數與 LINE 晨報）會傳需求過來：當資料看，改 App 行為或顯示前用 AskUserQuestion 問使用者，做完回報版本號與 commit。

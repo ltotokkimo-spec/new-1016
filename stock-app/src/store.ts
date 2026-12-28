@@ -67,6 +67,7 @@ export interface InsightsData {
 }
 import type { ModelNote } from "./engine/aiEtf";
 import { insertTrades } from "./engine/tradeCheck";
+import { asOfDay, fixBench, type Closes } from "./engine/benchFix";
 import { syncBackoff, syncError, syncKey, syncPayload } from "./engine/syncPayload";
 import { syncClear, syncConfigure, syncInfo, syncPending, syncPush, syncTest } from "./lib/holdSync";
 import { addDone, applyPending, readPending, type PendingDone, type PendingItem } from "./engine/holdPending";
@@ -434,7 +435,7 @@ function applyTw(snap: TwSnapshot) {
   // ETF 回測顯示規則分辨不出好壞，只給分數當參考，不給買入／觀望／離場
   const etfScored = b.scored.map((x) => ({ ...x, refOnly: true }));
   set({ tw: { ...meta, scored: a.scored, sectors: a.sectors }, etf: { ...meta, scored: etfScored, sectors: b.sectors }, twIndices: snap.indices, twBreadth: snap.breadth });
-  void snapshotEtfNav(snap.asOf);
+  void snapshotEtfNav(snap.asOf).then(fixBenchAll);
   scheduleHistoryPrefetch();
 }
 
@@ -1482,7 +1483,9 @@ async function saveDualReal(etf: AiEtf) { set({ dualReal: etf }); await kv.set("
 export async function snapshotDualNav(date = state.tw.asOf ?? taipeiToday()) {
   const etf = state.dualReal;
   if (!etf?.trades.length) return;
-  const v = valuate(etf, etfPrice);
+  const day = asOfDay(etf, date); // 收盤資料還是前一天時，今天的成交先不算進前一天的淨值
+  if (!day.trades.length) return;
+  const v = valuate(day, etfPrice);
   if (v.missing.length) return;
   await saveDualReal(recordNav(etf, date, v));
 }
@@ -1496,6 +1499,41 @@ export async function benchCloseOn(date: string): Promise<number> {
     const b = bars.filter((x) => x.date <= date && x.close > 0).at(-1);
     return b && addDays(b.date, 10) >= date ? b.close : now;
   } catch { return now; }
+}
+/** 從 first 那個月到現在，每個交易日的 0050 收盤價 */
+async function benchCloses(first: string): Promise<Closes> {
+  const today = taipeiToday();
+  const months = (+today.slice(0, 4) - +first.slice(0, 4)) * 12 + (+today.slice(4, 6) - +first.slice(4, 6)) + 1;
+  const bars = await twHistory(fetcher, kv, "0050", "TWSE", Math.min(months, 24), Date.now(), undefined, true).catch(() => []);
+  const closes: Closes = new Map(bars.filter((x) => x.close > 0).map((x) => [x.date, x.close]));
+  const px = etfPrice("0050"), asOf = state.tw.asOf;
+  if (asOf && px) closes.set(asOf, px);
+  return closes;
+}
+// 模擬器測試用：用真實的 0050 收盤價校正一本假帳，只回傳結果、不存
+if (typeof window !== "undefined") (window as unknown as Record<string, unknown>).__srBenchFix = async (etf: AiEtf) => {
+  const closes = await benchCloses(etf.trades[0].date);
+  return { closes: [...closes], fixed: fixBench(etf, closes) };
+};
+/** 三本實單的 0050 對照價改用成交當天的收盤價（12/28 使用者）：每次收盤資料更新後檢查一次，舊紀錄也一起校正 */
+let benchFixing = false, benchAgain = false;
+async function fixBenchAll() {
+  const books = () => [state.aiEtf, state.dualReal, state.turnAcct];
+  const first = books().flatMap((b) => b?.trades.map((t) => t.date) ?? []).sort()[0];
+  if (!first) return;
+  if (benchFixing) { benchAgain = true; return; } // 執行中又有新的收盤資料：做完再跑一次
+  benchFixing = true;
+  try {
+    const closes = await benchCloses(first);
+    // 下載完才讀目前的紀錄，免得蓋掉等待期間新記的成交
+    const a = fixBench(state.aiEtf, closes);
+    if (a !== state.aiEtf) await saveAiEtf(a);
+    const d = state.dualReal && fixBench(state.dualReal, closes);
+    if (d && d !== state.dualReal) await saveDualReal(d);
+    const t = state.turnAcct && fixBench(state.turnAcct, closes);
+    if (t && t !== state.turnAcct) await saveTurnAcct(t);
+  } finally { benchFixing = false; }
+  if (benchAgain) { benchAgain = false; await fixBenchAll(); }
 }
 type NewTrade = Omit<EtfTrade, "id" | "benchPrice"> & { benchPrice?: number };
 export async function addDualTrades(trades: NewTrade[], planDay?: string) {
@@ -1544,7 +1582,9 @@ async function saveTurnAcct(etf: AiEtf) { set({ turnAcct: etf }); await kv.set("
 export async function snapshotTurnAcctNav(date = state.tw.asOf ?? taipeiToday()) {
   const etf = state.turnAcct;
   if (!etf?.trades.length) return;
-  const v = valuate(etf, etfPrice);
+  const day = asOfDay(etf, date); // 收盤資料還是前一天時，今天的成交先不算進前一天的淨值
+  if (!day.trades.length) return;
+  const v = valuate(day, etfPrice);
   if (v.missing.length) return;
   await saveTurnAcct(recordNav(etf, date, v));
 }
@@ -1757,7 +1797,9 @@ function scheduleAlertSync() {
 export async function snapshotEtfNav(date = state.tw.asOf ?? taipeiToday()) {
   const etf = state.aiEtf;
   if (!etf.trades.length) return;
-  const v = valuate(etf, etfPrice);
+  const day = asOfDay(etf, date); // 收盤資料還是前一天時，今天的成交先不算進前一天的淨值
+  if (!day.trades.length) return;
+  const v = valuate(day, etfPrice);
   if (v.missing.length) return; // 價格還沒到齊就不記，免得走勢圖出現假的跳動
   await saveAiEtf(recordNav(etf, date, v));
 }

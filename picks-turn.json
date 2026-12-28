@@ -1768,6 +1768,126 @@
    "date": "20261224",
    "stop": 72.22,
    "source": "剛轉強"
+  },
+  {
+   "code": "3209",
+   "name": "全科",
+   "market": "TWSE",
+   "price": 44.6,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 2.1%、RSI 52、MACD 翻正 4 天",
+    "外資＋投信近 5 日 買超 977 張"
+   ],
+   "dataDate": "20261228",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0445,
+    "asOf": {
+     "model": "20261224",
+     "disposal": "20261224",
+     "flow": "20261224"
+    }
+   },
+   "id": "20261228-3209",
+   "date": "20261228",
+   "stop": 41.03,
+   "source": "剛轉強"
+  },
+  {
+   "code": "8299",
+   "name": "群聯",
+   "market": "TPEX",
+   "price": 1650,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 4.0%、RSI 55、MACD 翻正 4 天",
+    "外資＋投信近 5 日 買超 2,763 張"
+   ],
+   "dataDate": "20261228",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0963,
+    "asOf": {
+     "model": "20261224",
+     "disposal": "20261224",
+     "flow": "20261224"
+    }
+   },
+   "id": "20261228-8299",
+   "date": "20261228",
+   "stop": 1518,
+   "source": "剛轉強"
+  },
+  {
+   "code": "2501",
+   "name": "國建",
+   "market": "TWSE",
+   "price": 22.9,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 4.3%、RSI 63、MACD 翻正 4 天",
+    "外資＋投信近 5 日 買超 3,920 張"
+   ],
+   "dataDate": "20261228",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": true,
+    "above40": false,
+    "ret1w": 0.0602,
+    "asOf": {
+     "model": "20261224",
+     "disposal": "20261224",
+     "flow": "20261224"
+    }
+   },
+   "id": "20261228-2501",
+   "date": "20261228",
+   "stop": 21.07,
+   "source": "剛轉強"
+  },
+  {
+   "code": "6782",
+   "name": "視陽",
+   "market": "TWSE",
+   "price": 349.5,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 4.5%、RSI 62、MACD 翻正 2 天",
+    "外資＋投信近 5 日 買超 426 張"
+   ],
+   "dataDate": "20261228",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0087,
+    "asOf": {
+     "model": "20261224",
+     "disposal": "20261224",
+     "flow": "20261224"
+    }
+   },
+   "id": "20261228-6782",
+   "date": "20261228",
+   "stop": 321.54,
+   "source": "剛轉強"
   }
  ]
 }

@@ -76,8 +76,10 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 16px 24px; -
 .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 700; }
 /* 12/19 使用者：評等按鈕太長要左右滑 → 換行排兩排、每排撐滿寬度（小螢幕字與內距縮一點） */
 .chips.rate-chips { flex-wrap: wrap; overflow: visible; gap: 6px 5px; }
-.chips.rate-chips .chip { flex: 1 0 auto; padding: 5px 8px; font-size: 12.5px; text-align: center; }
-@media (max-width: 380px) { .chips.rate-chips { gap: 5px 4px; } .chips.rate-chips .chip { padding: 5px 6px; font-size: 12px; } }
+.chips.rate-chips .chip { flex: 1 0 auto; padding: 5px 6px; font-size: 12.5px; text-align: center; }
+/* 12/28 多了「高勝率組合」共 8 個：窄一點的手機再縮小，維持兩排 */
+@media (max-width: 400px) { .chips.rate-chips { gap: 5px 4px; } .chips.rate-chips .chip { padding: 5px 4px; font-size: 11.5px; } }
+@media (max-width: 370px) { .chips.rate-chips .chip { padding: 5px 2px; font-size: 11px; } }
 .search { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--surface); border-radius: 10px; padding: 8px 12px; }
 
 .section-title { font-size: 13px; color: var(--muted); letter-spacing: 0.08em; margin: 18px 0 8px; display: flex; justify-content: space-between; align-items: baseline; }

@@ -294,7 +294,7 @@ function check(ok, name, detail = "") {
     await page.click('[data-testid="buy10-chip"]');
     await page.waitForSelector('[data-testid="buy10-note"]', { timeout: 10000 });
     const c10 = await chipTxt('[data-testid="buy10-chip"]');
-    const n10 = +(/買入（10% 版） (\d+) 檔/.exec(c10)?.[1] ?? -1);
+    const n10 = +(/買入10%版 (\d+) 檔/.exec(c10)?.[1] ?? -1);
     const b10 = await page.evaluate(() => ({ note: document.querySelector('[data-testid="buy10-note"]')?.innerText || "", rows: document.querySelectorAll(".list:not([data-testid]) > .item").length, exN: document.querySelectorAll('[data-testid="buy10-excluded"] .item').length, exEmpty: !!document.querySelector('[data-testid="buy10-excluded-empty"]'), exWeek: [...document.querySelectorAll('[data-testid="buy10-excluded"] .item')].map((e) => e.innerText.replace(/\s+/g, " ").slice(0, 60)), cmp: document.querySelector('[data-testid="buy10-cmp"]')?.innerText.replace(/\s+/g, " ") || "" }));
     log("買入（10% 版）", JSON.stringify({ buyN, c10, ...b10, cmp: b10.cmp.slice(0, 400) }));
     check(n10 >= 0 && buyN >= 0 && n10 + b10.exN === buyN && (b10.exN > 0 || b10.exEmpty) && /試驗中、只比較不取代/.test(b10.note) && /5 個交易日前收盤/.test(b10.note), "選股頁「買入（10% 版）」：10% 版檔數＋被排除組檔數＝現行買入檔數，上方寫清楚條件與「試驗中、只比較不取代」", JSON.stringify({ buyN, n10, exN: b10.exN }));
@@ -2426,6 +2426,7 @@ function check(ok, name, detail = "") {
     log("持有天數", JSON.stringify({ d0, d1, avg }));
     check(d0 === "今天買" && d1.startsWith("持有 10 天（") && d1.endsWith(`${md} 買）`) && avg === twHold.avg, "持股卡片顯示持有天數，改買進日期後跟著變、股數均價不變", JSON.stringify({ d0, d1, avg }));
     await page.$eval('[data-testid="hold-days"]', (e) => e.scrollIntoView({ block: "center" })).catch(() => {});
+    await sleep(600);
     await shot("05c3-持有天數");
   }
   const dayTxt = await page.waitForFunction(() => document.querySelector('[data-testid="hold-day"]')?.innerText, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => "");
@@ -3178,8 +3179,10 @@ function check(ok, name, detail = "") {
     await page2.fill(q("sync-repo"), "octocat/no-such-private-repo"); await page2.fill(q("sync-token"), fake);
     await page2.click(q("sync-save")); await page2.waitForSelector(q("sync-clear"), { timeout: 10000 }).catch(() => {});
     const m2 = await page2.$eval(q("sync-msg"), (e) => e.innerText).catch(() => "");
-    const m3 = await msgAfter("sync-test");
-    const m4 = await msgAfter("sync-now");
+    // 12/28：測試機偶爾連不上 GitHub（「連不上 GitHub」）→ 隔 20 秒再試，最多 4 次；最後仍要真的收到「金鑰不對」才算過
+    const msgNet = async (id) => { let m = ""; for (let i = 0; i < 4; i++) { m = await msgAfter(id); if (!/連不上 GitHub/.test(m)) break; log("持股同步：測試機連不上 GitHub，20 秒後再試", id, i + 1); await sleep(20000); } return m; };
+    const m3 = await msgNet("sync-test");
+    const m4 = await msgNet("sync-now");
     const st = await page2.$eval(q("sync-status"), (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
     const leak = await page2.evaluate(async (t) => {
       const dbs = (await indexedDB.databases?.()) ?? []; let all = document.documentElement.outerHTML + JSON.stringify(localStorage) + [...document.querySelectorAll("input")].map((e) => e.value).join("|");

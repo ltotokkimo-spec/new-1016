@@ -215,7 +215,7 @@ export function PicksScreen({ market, setMarket, sector, setSector, open }: {
         {refOnly || usObs
           ? <button class="chip" aria-pressed="true" data-testid={usObs ? "us-watch-chip" : undefined}>{usObs ? "觀察清單" : "全部"} {counts["全部"]} 檔</button>
           : (["買入", ...(market === "TW" ? ["買入10"] as const : []), ...(quad ? ["四因子"] as const : []), ...(turn ? ["剛轉強"] as const : []), ...(market === "TW" ? ["高勝率"] as const : []), "觀望", "離場", "全部"] as const).map((f) => (
-            <button class="chip" aria-pressed={filter === f} onClick={() => setFilter(f)} data-testid={f === "剛轉強" ? "turn-chip" : f === "四因子" ? "quad-chip" : f === "買入10" ? "buy10-chip" : f === "高勝率" ? "highwin-chip" : undefined}>{f === "買入10" ? "買入（10% 版）" : f === "高勝率" ? "高勝率組合" : f} {f === "高勝率" ? (highWin ? highWinCount(highWin) : "—") : counts[f] ?? 0} 檔</button>
+            <button class="chip" aria-pressed={filter === f} onClick={() => setFilter(f)} data-testid={f === "剛轉強" ? "turn-chip" : f === "四因子" ? "quad-chip" : f === "買入10" ? "buy10-chip" : f === "高勝率" ? "highwin-chip" : undefined}>{f === "買入10" ? "買入10%版" : f === "高勝率" ? "高勝率組合" : f} {f === "高勝率" ? (highWin ? highWinCount(highWin) : "—") : counts[f] ?? 0} 檔</button>
           ))}
       </div>
       {sector && (

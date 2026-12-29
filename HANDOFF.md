@@ -1,5 +1,7 @@
 # 交接檔：金雷達（stock-app，10/27 由「掃雷專區」改名「掃金雷達」，10/28 再改「金雷達」）與周邊排程
 
+> **2026-12-29：持股盤中價格沒更新（使用者回報、同意修）**。雲端實測證交所 `getStockInfo.jsp`：約三分之二回 HTTP 502「安全性考量」頁，請求越多越容易被擋；成功的內容常是快取（`cachedAlive`＝放了幾毫秒，常 1～1.5 分鐘）；`z` 常空白，最後成交在 `trade.z`。改法：`parseLive` 讀 `trade.z`（背景停損通知 `AlertWorker` 也是）；報價的 `at` 扣掉快取時間；`mergeQuotes` 不讓較舊的快照蓋掉較新的；連續失敗兩輪後間隔拉長到 1～2 分鐘；`rescueQuotes` 對超過 90 秒的持股改抓走勢圖分鐘價；`QuoteBar`（staleNote.tsx）顯示時間、原因、「更新報價」。手機上的被擋比例沒有量到。
+
 > **2026-12-29：主動ETF加碼／減碼篩選（使用者同意）**。`src/ui/activeTag.tsx` 的 `tiltSide` 是卡片標籤與選股頁篩選共用的判斷（至少 2 檔且多於反方）；按下時涵蓋全部評等、依家數排序，可和模型票數併用；搜尋時不套用。只做顯示。
 
 > **2026-12-29：選股 → ETF「買賣超」（使用者同意）**。`src/ui/etfFlow.tsx`＋`src/lib/activeEtf.ts` 的 `activeMoves`／`sortMoves`；算法、日期採用（公布過半，`pickDays`）、點開的 `WhoSheet` 都和「ETF排行」共用，兩邊第一名必須一致（e2e 會比對）。差別：這裡會列出沒有評分的股票（用收盤價表補）。持股更新的自動檢查抽成 `etfRank.tsx` 的 `useActiveFresh`。`stock-active-etf.yml` 加了 `workflow_dispatch`，給晚間補抓用（使用者 12/29 同意；定時檔在預設分支 `stock-active-etf-evening.yml`，平日 21:43、22:37 備援）。

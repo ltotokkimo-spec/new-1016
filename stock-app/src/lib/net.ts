@@ -22,8 +22,10 @@ const GAP_MS: Record<string, number> = {
 };
 const lastAt = new Map<string, Promise<void>>();
 // 12/18：Nasdaq 被擋時連線會一直等到逾時；有備用來源（Yahoo）的網站不要等太久、少重試，快點換備用
-const FAST_FAIL: Record<string, { connect: number; read: number; attempts: number }> = {
+const FAST_FAIL: Record<string, { connect: number; read: number; attempts: number; budget?: number }> = {
   "api.nasdaq.com": { connect: 8000, read: 15000, attempts: 2 },
+  // 12/29：即時價只等 15 秒；超過 7 秒就不再重試，免得畫面早就放棄了、背後的請求還一直疊上去
+  "mis.twse.com.tw": { connect: 6000, read: 10000, attempts: 3, budget: 7000 },
 };
 
 function throttle(host: string): Promise<void> {
@@ -54,6 +56,7 @@ export const fetchJson: Fetcher = async (url) => {
   const host = new URL(url).host;
   const headers: Record<string, string> = { Accept: "application/json, text/plain, */*", "User-Agent": UA };
   if (host === "production.dataviz.cnn.io") { headers.Referer = "https://edition.cnn.com/"; headers.Origin = "https://edition.cnn.com"; } // CNN 不像瀏覽器的請求會回 418
+  const t0 = Date.now(), budget = FAST_FAIL[host]?.budget ?? Infinity;
   for (let attempt = 0; ; attempt++) {
     await throttle(host);
     try {
@@ -68,7 +71,7 @@ export const fetchJson: Fetcher = async (url) => {
       return await r.json();
     } catch (e) {
       const retryable = !(e instanceof HttpError) || e.status === 429 || e.status >= 500;
-      if (attempt >= (FAST_FAIL[host]?.attempts ?? 3) - 1 || !retryable) throw e;
+      if (attempt >= (FAST_FAIL[host]?.attempts ?? 3) - 1 || !retryable || Date.now() - t0 > budget) throw e;
       await new Promise((r) => setTimeout(r, 1500 * (attempt + 1)));
     }
   }

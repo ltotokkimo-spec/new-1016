@@ -53,6 +53,17 @@ export function staleList(rows: { code: string; name: string; q?: Q; close?: str
     : `⚠ ${names}還沒抓到今天的收盤價，目前用盤中最後報價，損益與停損提醒可能不準`;
 }
 
+/** 即時價抓不到的原因（白話） */
+export function liveWhy(err: string | undefined): string {
+  if (!err) return "";
+  if (/HTTP 5\d\d|HTTP 4\d\d|JSON|Unexpected|token/i.test(err)) return "證交所暫時擋下請求";
+  if (/逾時|timeout|timed out/i.test(err)) return "證交所沒有回應";
+  return "連不到證交所";
+}
+/** 盤中要不要改抓走勢圖的分鐘價：沒有今天的成交價，或手上這筆超過 90 秒 */
+export const RESCUE_MS = 90_000;
+export const needRescue = (q: Q | undefined, now = Date.now()): boolean => !q || q.date !== ymd(now) || !!q.trial || (!isClosing(q) && now - quoteAt(q) > RESCUE_MS);
+
 /** 走勢圖（Yahoo 分鐘線）最後一點比手上的報價新，就用它當現價；時間照它自己的分鐘，太舊仍會標「沒更新」 */
 export function fromChart(q: LiveQuote | undefined, d: { date: string; prevClose: number; points: { m: number; price: number }[] } | null, code: string, now = Date.now(), span = 270): LiveQuote | undefined {
   const p = d?.points.at(-1);
@@ -77,7 +88,18 @@ export function mergeQuotes(old: Record<string, LiveQuote>, got: Record<string, 
   const out = { ...old };
   for (const [c, q] of Object.entries(got)) {
     const o = old[c];
+    // 12/29：證交所各台伺服器的快取新舊不一，後抓到的可能反而比較舊：同一天、時間較早的不要蓋掉較新的
+    if (o && o.date === q.date && !o.trial && !o.session && !q.final && o.src !== "chart" && o.time > q.time) { out[c] = { ...o, at: Math.max(o.at ?? 0, q.at ?? 0) || undefined }; continue; }
     out[c] = o?.src === "chart" && o.date === q.date && !q.final && !q.trial && o.time > q.time ? { ...o, at: q.at, volume: q.volume, limit: undefined } : q;
   }
   return out;
+}
+
+/** 一整頁台股報價的時間範圍（最舊～最新）；沒有今天的報價回 null。chart＝幾檔用走勢圖的分鐘價 */
+export function quoteSpan(qs: ((Q & { src?: string }) | undefined)[], today: string, now = Date.now()): { text: string; missing: number; chart: number } | null {
+  const ok = qs.filter((q): q is Q & { src?: string } => !!q && q.date === today);
+  if (!ok.length) return null;
+  const ts = ok.map((q) => hhmm(Math.min(now, quoteAt(q)))).sort();
+  const a = ts[0], b = ts[ts.length - 1];
+  return { text: ok.every((q) => isClosing(q)) ? "今天收盤" : a === b ? b : `${a}～${b}`, missing: qs.length - ok.length, chart: ok.filter((q) => q.src === "chart").length };
 }

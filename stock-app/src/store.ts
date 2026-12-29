@@ -11,7 +11,7 @@ import { indexedKV, type KV } from "./lib/kv";
 import { fetchJson, fetchText, postJson, type Fetcher, type TextFetcher } from "./lib/net";
 import { TwLoader, TW_SNAPSHOT_VERSION, type TwSnapshot } from "./data/twLoader";
 import { isEtf, parseEsbLatest, twUrls, type EsbQuote } from "./data/tw";
-import { fromChart, mergeQuotes, tpeMs, usableQuote } from "./engine/quoteAge";
+import { fromChart, mergeQuotes, needRescue, tpeMs, usableQuote } from "./engine/quoteAge";
 import { limitFromChg } from "./lib/limit";
 import { UsLoader, type UsSnapshot } from "./data/usLoader";
 import { FNG_URL, parseFng, cnnFngUrl, parseCnnFng, type Fng } from "./data/fng";
@@ -32,7 +32,8 @@ import type { VirtualEtf } from "./engine/virtualEtf";
 import { closedOnly, parseMisUnits, UNITS_URL, type EtfUnitsFile, type LiveUnit } from "./lib/etfUnits";
 import { mergeLive, parseMoneyDjHoldings, type ActiveEtfData } from "./lib/activeEtf";
 import type { ActiveTrack } from "./engine/activeTrack";
-import { marketOpen, dropPreOpen, liveUrl, parseLive, preOpen, type LiveQuote } from "./data/twLive";
+import { loadIntraday } from "./data/intraday";
+import { marketOpen, dropPreOpen, liveAge, liveUrl, parseLive, preOpen, type LiveQuote } from "./data/twLive";
 import { esbLiveUrl, parseEsbLive } from "./data/esb";
 import { twHistory } from "./data/history";
 import { stampHoldings } from "./engine/holdStop";
@@ -890,6 +891,29 @@ export function adoptChart(code: string, d: Parameters<typeof fromChart>[1], spa
   set({ live: { ...state.live, [code]: q } });
   saveLiveSoon();
 }
+// 12/29：證交所連續擋下請求時拉長間隔（1 分鐘、之後 2 分鐘），一直重試只會被擋更久；這段時間持股改用走勢圖的分鐘價
+let liveFails = 0, liveHoldUntil = 0;
+/** 使用者按「更新報價」：不管間隔，馬上抓一次，等有結果（最多 25 秒）才回來 */
+export async function forceLive(codes: string[]) {
+  liveHoldUntil = 0;
+  const t0 = Date.now();
+  await refreshLive(codes, [], true);
+  while ((liveBusy.tw || liveQueue) && Date.now() - t0 < 25_000) await new Promise((r) => setTimeout(r, 300));
+}
+let rescueBusy = false;
+/** 盤中證交所的報價太舊或沒有：逐檔改看走勢圖的分鐘價（上市櫃；adoptChart 只在比較新時採用） */
+export async function rescueQuotes(codes: string[]) {
+  if (rescueBusy || !marketOpen()) return;
+  rescueBusy = true;
+  try {
+    for (const c of codes) {
+      const h = state.holdings.find((x) => x.code === c && x.market !== "US");
+      if (!h || state.esb[c] || !needRescue(state.live[c]) || staleTest.has(c)) continue;
+      const m = [...state.tw.scored, ...state.etf.scored].find((x) => x.code === c)?.market ?? h.market;
+      try { adoptChart(c, await loadIntraday(fetcher, c, m, 50_000)); } catch { /* 走勢圖也抓不到：畫面會寫幾分鐘沒更新 */ }
+    }
+  } finally { rescueBusy = false; }
+}
 export async function refreshLive(codes: string[], esbHint: string[] = [], priority = false, retry = 0) {
   const list = [...new Set(codes.filter((c) => /^[0-9A-Z]{4,6}$/.test(c)))];
   if (!list.length) return;
@@ -916,18 +940,22 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
     return;
   }
   liveBusy.tw = true;
-  let failed = false;
+  const held = retry === 0 && Date.now() < liveHoldUntil;
+  let failed = false, rest = list;
   try {
     const got: Record<string, LiveQuote> = {};
     // 已知上市／上櫃的只查一個頻道；每批 10 檔（以前 20 檔×2 頻道，12/16 盤中一直逾時，現價停在 9 點多）
     const mk = new Map<string, "TWSE" | "TPEX">();
     for (const x of [...state.tw.scored, ...state.etf.scored, ...state.holdings]) if (x.market === "TWSE" || x.market === "TPEX") mk.set(x.code, x.market);
     const B = LIVE_BATCH;
-    for (let i = 0; i < list.length; i += B) {
+    for (let i = 0; i < list.length && !held; i += B) {
+      rest = list.slice(i); // 失敗時只重抓還沒抓到的
       try {
         const t0 = Date.now(), at = hms();
-        const part = dropPreOpen(parseLive(await withTimeout(fetcher(liveUrl(list.slice(i, i + B), (c) => mk.get(c))), LIVE_FETCH_MS)));
-        for (const q of Object.values(part)) q.at = Date.now();
+        const raw = await withTimeout(fetcher(liveUrl(list.slice(i, i + B), (c) => mk.get(c))), LIVE_FETCH_MS);
+        const part = dropPreOpen(parseLive(raw)), age = liveAge(raw);
+        for (const q of Object.values(part)) q.at = Date.now() - age; // 伺服器給的是快取舊內容時，要算進去
+        liveFails = 0; liveHoldUntil = 0;
         for (const c of staleTest) delete part[c];
         Object.assign(got, part);
         logLive({ at, n: Math.min(B, list.length - i), ok: Object.keys(part).length, newest: Object.values(part).map((x) => x.time).sort().at(-1), ms: Date.now() - t0 });
@@ -942,7 +970,7 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
       if (liveQueue?.hi.size && i + B < list.length) { list.slice(i + B).forEach((c) => liveQueue!.codes.add(c)); break; } // 持股在排隊：先處理它，剩下的稍後
     }
     // 興櫃：證交所查不到，改用櫃買中心每分鐘更新的當日行情表（一次下載全部，只取需要的代號）
-    const esbCodes = failed ? [] : list.filter((c) => (state.esb[c] || esbHint.includes(c)) && !got[c]); // esbHint：詳情頁已知是興櫃，不用等興櫃名單下載完
+    const esbCodes = failed || held ? list.filter((c) => state.esb[c]) : list.filter((c) => (state.esb[c] || esbHint.includes(c)) && !got[c]); // esbHint：詳情頁已知是興櫃，不用等興櫃名單下載完
     if (esbCodes.length) {
       try { const all = parseEsbLive(await withTimeout(fetcher(esbLiveUrl()), LIVE_FETCH_MS)); for (const c of esbCodes) if (all[c]) got[c] = { ...all[c], at: Date.now() }; set({ live: mergeQuotes(state.live, got), liveAt: Date.now() }); } catch { /* 興櫃抓不到就沿用收盤價 */ }
     }
@@ -950,7 +978,8 @@ export async function refreshLive(codes: string[], esbHint: string[] = [], prior
     liveBusy.tw = false;
     const next = liveQueue; liveQueue = null;
     if (next) void refreshLive([...next.hi, ...[...next.codes].filter((c) => !next.hi.has(c))], [...next.esb], false);
-    else if (failed && retry < 2) setTimeout(() => void refreshLive(list, esbHint, priority, retry + 1), LIVE_RETRY_MS); // 失敗：幾秒後自動再試，不要等下一個 30 秒
+    else if (failed && retry < 2) setTimeout(() => void refreshLive(rest, esbHint, priority, retry + 1), LIVE_RETRY_MS);
+    if (failed && retry >= 2) { liveFails++; if (liveFails >= 2) liveHoldUntil = Date.now() + (liveFails === 2 ? 55_000 : 115_000); } // 失敗：幾秒後自動再試，不要等下一個 30 秒
   }
 }
 

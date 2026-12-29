@@ -27,6 +27,9 @@ export interface LiveQuote {
 export const liveUrl = (codes: string[], mkt: (code: string) => "TWSE" | "TPEX" | undefined = () => undefined) =>
   `https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch=${codes.flatMap((c) => { const m = mkt(c); return m === "TWSE" ? [`tse_${c}.tw`] : m === "TPEX" ? [`otc_${c}.tw`] : [`tse_${c}.tw`, `otc_${c}.tw`]; }).join("|")}&_=${Date.now()}`; // _=時間：跟證交所網頁一樣加防快取參數
 
+/** 12/29：證交所的回應可能是伺服器快取的舊內容（實測常慢 1～1.5 分鐘），cachedAlive 是這份內容已經放了幾毫秒 */
+export const liveAge = (json: any): number => { const n = Number(json?.cachedAlive); return n > 0 && n < 30 * 60_000 ? n : 0; };
+
 export const parseNum = (s: unknown) => { const n = parseFloat(String(s ?? "")); return Number.isFinite(n) && n > 0 ? n : NaN; };
 const num = parseNum;
 const first = (s: unknown) => num(String(s ?? "").split("_")[0]);
@@ -44,6 +47,8 @@ export function parseLive(json: any): Record<string, LiveQuote> {
     const trialPx = num(m.pz);
     const trial = !Number.isFinite(price) && Number.isFinite(trialPx) && time < "09:00:00";
     if (trial) price = trialPx;
+    // 12/29：盤中 z 常常是空的，真正的最後一筆成交放在 trade.z（以前沒讀，只能用最佳買價代替）
+    if (!Number.isFinite(price) && time >= "09:00:00" && String(m.trade?.t ?? "") >= "09:00:00") price = num(m.trade?.z);
     // 這一筆快照沒有成交價（z 是 "-"，盤中很常見）：先用最佳買價；鎖跌停時沒有買單，改用最佳賣價（就是跌停價），
     // 都沒有才用昨收——以前直接退回昨收，鎖跌停的股票會顯示「今日 0.0%」
     if (!Number.isFinite(price)) price = first(m.b);

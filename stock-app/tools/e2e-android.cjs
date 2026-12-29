@@ -2521,6 +2521,20 @@ function check(ok, name, detail = "") {
   // 興櫃報價是另外下載的，等它出現
   await page.waitForFunction((nm) => document.querySelector(".list")?.innerText.includes(nm), ESB.name, { timeout: 120000 }).catch(() => {});
   const holds = await page.$$eval(".list .item", (xs) => xs.map((e) => e.innerText.replace(/\s+/g, " ")));
+  // 12/29 使用者：持股頁要寫報價時間，並能自己按「更新報價」
+  {
+    const bar = () => page.evaluate(() => ({ t: document.querySelector('[data-testid="quote-time"]')?.innerText.replace(/\s+/g, " ") || "", b: document.querySelector('[data-testid="quote-refresh"]')?.innerText || "", log: (window.__srLiveLog || []).length, last: (window.__srLiveLog || []).slice(-3) }));
+    const b0 = await bar();
+    await page.click('[data-testid="quote-refresh"]').catch(() => {});
+    await sleep(300);
+    const busy = (await bar()).b;
+    await page.waitForFunction(() => document.querySelector('[data-testid="quote-refresh"]')?.innerText === "更新報價", null, { timeout: 90000 }).catch(() => {});
+    const b1 = await bar();
+    log("持股報價時間", JSON.stringify({ b0, busy, b1 }));
+    check(b1.b === "更新報價" && /(台股報價時間 (\d\d:\d\d|今天收盤)|台股還沒有今天的報價)/.test(b1.t) && !/undefined|NaN/.test(b1.t), "持股頁寫明台股報價時間，按「更新報價」會重抓並恢復可按", JSON.stringify({ t0: b0.t, busy, t1: b1.t }));
+    await page.evaluate(() => document.querySelector('[data-testid="quote-bar"]')?.scrollIntoView({ block: "center" })); await sleep(300);
+    await shot("08a2-持股報價時間");
+  }
   log("持股（含 ETF／興櫃）", JSON.stringify(holds));
   const row = (c) => holds.find((h) => h.includes(c)) || "";
   const hasPrice = (r) => /(盤中|收盤|試搓)\s*\d[\d,]*(\.\d+)?/.test(r) && /損益\s*[+-]?\$?[\d,]+（[+-]?\d+(\.\d)?%）/.test(r) && !/—/.test(r);

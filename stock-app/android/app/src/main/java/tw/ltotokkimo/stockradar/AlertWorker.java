@@ -130,6 +130,7 @@ public class AlertWorker extends Worker {
         for (int i = 0; i < arr.length(); i++) {
             JSONObject q = arr.getJSONObject(i);
             double p = num(q.optString("z"));
+            if (!(p > 0)) { JSONObject t = q.optJSONObject("trade"); if (t != null && t.optString("t").compareTo("09:00:00") >= 0) p = num(t.optString("z")); } // 12/29：最後一筆成交
             if (!(p > 0)) { String b = q.optString("b"); p = num(b.contains("_") ? b.substring(0, b.indexOf('_')) : b); }
             if (p > 0) out.put(q.optString("c"), p);
         }

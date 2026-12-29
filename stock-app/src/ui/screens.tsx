@@ -23,7 +23,7 @@ import {
   LIVE_MS,
   codeBook, twMarketOf, findScored, unscoredStock, getFetcher, getKv, getState, holdingViews, syncHoldPeaks, refreshEsb, refreshMacro, refreshTw, refreshUs, saveHoldings, saveReport,
   saveSettings, clearCache, useStore, usBars, recordSpend, estimatedBalance, checkForUpdate, installUpdate, reopenInstaller,
-  addUsSymbol, removeUsSymbol, adoptChart, refreshLive, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshEtfUnits, refreshQuad, refreshHighWin, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
+  addUsSymbol, removeUsSymbol, adoptChart, refreshLive, rescueQuotes, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshEtfUnits, refreshQuad, refreshHighWin, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { HoldSyncCard } from "./holdSync";
 import { PendingBanner } from "./holdPending";
@@ -41,8 +41,8 @@ import { findXStock, OKX_BARS, okxCandlesUrl, okxInstrumentsUrl, okxTickerUrl, p
 import { CandleChart, type CandleBar } from "./candles";
 import { IntradayChart } from "./intraday";
 import { dividendInfo } from "../engine/exdiv";
-import { StaleNote, useAgeTick } from "./staleNote";
-import { quoteAge, quoteLabel, staleText, usableQuote } from "../engine/quoteAge";
+import { QuoteBar, StaleNote, useAgeTick } from "./staleNote";
+import { liveWhy, quoteAge, quoteLabel, staleText, usableQuote } from "../engine/quoteAge";
 import { esbOpen, loadIntraday } from "../data/intraday";
 import { Buy10Card, PicksPerfCard } from "./picksPerf";
 import { BUY10 } from "../engine/pickLog";
@@ -1010,13 +1010,16 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const usCodes = hs.filter((h) => h.market === "US").map((h) => h.code);
   const codeKey = twCodes.join(",") + "|" + usCodes.join(",");
   useEffect(() => {
-    if (twCodes.length) refreshLive(twCodes, [], true); // 持股優先
+    const pull = () => { if (twCodes.length) void refreshLive(twCodes, [], true).then(() => rescueQuotes(twCodes)); }; // 持股優先；太舊的改看走勢圖分鐘價
+    pull();
     if (usCodes.length) refreshUsLive(usCodes);
     const t = setInterval(() => {
-      if (twCodes.length && livePolling()) refreshLive(twCodes, [], true);
+      if (livePolling()) pull();
       if (usCodes.length && usQuoteHours()) refreshUsLive(usCodes);
     }, LIVE_MS);
-    return () => clearInterval(t);
+    const back = () => { if (document.visibilityState === "visible" && livePolling()) pull(); }; // 12/29：切回 App 馬上抓，不等下一個 30 秒
+    document.addEventListener("visibilitychange", back);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", back); };
   }, [codeKey]);
   // 還沒抓到即時價的那幾十秒，畫面上是上個交易日的收盤：明確標示「更新中」，不要讓人以為這就是最新的
   const [liveGiveUp, setLiveGiveUp] = useState(false);
@@ -1025,7 +1028,7 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   const liveError = useStore((s) => s.liveError);
   const liveMissing = livePolling() && twCodes.some((c) => live[c]?.date !== today);
   // 還沒抓到即時價：抓取中、抓取失敗、或超過 60 秒仍沒有，都要明確說，不能讓人以為畫面上的收盤價就是最新的
-  const liveNote = !liveMissing ? "" : liveError ? `即時價抓取失敗（${liveError}），目前是 ${twAsOf ? pretty(twAsOf) : "上次"} 收盤價，自動重試中` : liveGiveUp ? `即時價還沒抓到，目前是 ${twAsOf ? pretty(twAsOf) : "上次"} 收盤價` : "即時價更新中…";
+  const liveNote = !liveMissing ? "" : liveError ? `即時價抓取失敗（${liveWhy(liveError)}），目前是 ${twAsOf ? pretty(twAsOf) : "上次"} 收盤價，自動重試中` : liveGiveUp ? `即時價還沒抓到，目前是 ${twAsOf ? pretty(twAsOf) : "上次"} 收盤價` : "即時價更新中…";
   // 11/10 使用者：持股分成「口袋持股／元大持股／統計」三個分頁；統計把兩家合併（同一檔股數相加、成本加權）
   const [tab, setTabRaw] = useState<Broker | "stats">(() => { try { const t = localStorage.getItem("holdTab"); return t === "yuanta" || t === "stats" ? t : "pocket"; } catch { return "pocket"; } });
   const setTab = (t: Broker | "stats") => { setTabRaw(t); try { localStorage.setItem("holdTab", t); } catch { /* 記不住分頁沒關係 */ } };
@@ -1212,6 +1215,7 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
       {views.length > 0 && <RecoveryCard views={views} />}
 
       <StaleNote codes={views.filter((v) => v.market !== "US").map((v) => ({ code: v.code, name: v.name }))} tid="hold-stale" />
+      {views.length > 0 && <QuoteBar tw={twCodes} us={usCodes} />}
       <div class="section-title"><span>{tab === "stats" ? "合併持股" : `${brokerLabel}持股`}健檢{liveNote && <span class="muted" data-testid="live-loading" style={{ fontSize: "12px", fontWeight: 400, marginLeft: "8px" }}>{liveNote}</span>}</span><span>{views.length} 檔</span></div>
       {views.length === 0 ? (
         <div class="empty" data-testid="hold-empty">{tab === "stats" ? "還沒有持股。" : <>還沒有{brokerLabel}持股。<br />按「截圖匯入（免費）」，選一張{brokerLabel}證券 App 的「庫存」截圖，手機會直接辨識；或按「手動新增」。</>}</div>

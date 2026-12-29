@@ -1888,6 +1888,36 @@
    "date": "20261228",
    "stop": 321.54,
    "source": "剛轉強"
+  },
+  {
+   "code": "6425",
+   "name": "易發",
+   "market": "TPEX",
+   "price": 74.5,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 4.6%、RSI 54、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 318 張"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0192,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6425",
+   "date": "20261229",
+   "stop": 68.54,
+   "source": "剛轉強"
   }
  ]
 }

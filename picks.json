@@ -18925,6 +18925,771 @@
    "date": "20261228",
    "stop": 67.25,
    "source": "買入"
+  },
+  {
+   "code": "2397",
+   "name": "友通",
+   "market": "TWSE",
+   "price": 71.4,
+   "score": 78,
+   "reasons": [
+    "近1週 +7.7%、近1月 +31.0%、近3月 +12.3%（動能贏過 88% 的股票）",
+    "外資近5日 +909 張，連續買超 7 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0769,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-2397",
+   "date": "20261229",
+   "stop": 65.69,
+   "source": "買入"
+  },
+  {
+   "code": "2535",
+   "name": "達欣工",
+   "market": "TWSE",
+   "price": 95.5,
+   "score": 78,
+   "reasons": [
+    "近1週 +5.4%、近1月 +9.3%、近3月 +7.9%（動能贏過 77% 的股票）",
+    "外資近5日 +1,282 張，連續買超 6 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0541,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-2535",
+   "date": "20261229",
+   "stop": 87.86,
+   "source": "買入"
+  },
+  {
+   "code": "3704",
+   "name": "合勤控",
+   "market": "TWSE",
+   "price": 56,
+   "score": 78,
+   "reasons": [
+    "近1週 +10.2%、近1月 +56.6%、近3月 +38.1%（動能贏過 95% 的股票）",
+    "外資近5日 +11,177 張，連續買超 3 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.1024,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-3704",
+   "date": "20261229",
+   "stop": 51.52,
+   "source": "買入"
+  },
+  {
+   "code": "5288",
+   "name": "豐祥-KY",
+   "market": "TWSE",
+   "price": 196.5,
+   "score": 78,
+   "reasons": [
+    "近1週 +8.3%、近1月 +21.3%、近3月 +4.2%（動能贏過 83% 的股票）",
+    "外資近5日 +331 張，連續買超 10 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0826,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-5288",
+   "date": "20261229",
+   "stop": 180.78,
+   "source": "買入"
+  },
+  {
+   "code": "6446",
+   "name": "藥華藥",
+   "market": "TWSE",
+   "price": 1460,
+   "score": 78,
+   "reasons": [
+    "近1週 +13.2%、近1月 +15.9%、近3月 +25.3%（動能贏過 85% 的股票）",
+    "外資近5日 +1,229 張，連續買超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.1318,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6446",
+   "date": "20261229",
+   "stop": 1343.2,
+   "source": "買入"
+  },
+  {
+   "code": "6579",
+   "name": "研揚",
+   "market": "TWSE",
+   "price": 168,
+   "score": 78,
+   "reasons": [
+    "近1週 +0.6%、近1月 +23.1%、近3月 +6.0%（動能贏過 78% 的股票）",
+    "外資近5日 +878 張，連續買超 10 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.006,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6579",
+   "date": "20261229",
+   "stop": 154.56,
+   "source": "買入"
+  },
+  {
+   "code": "6277",
+   "name": "宏正",
+   "market": "TWSE",
+   "price": 82.2,
+   "score": 77,
+   "reasons": [
+    "近1週 -3.6%、近1月 +24.5%、近3月 +10.3%（動能贏過 74% 的股票）",
+    "外資近5日 +887 張，連續買超 5 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": -0.0363,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6277",
+   "date": "20261229",
+   "stop": 75.62,
+   "source": "買入"
+  },
+  {
+   "code": "3029",
+   "name": "零壹",
+   "market": "TWSE",
+   "price": 170.5,
+   "score": 76,
+   "reasons": [
+    "近1週 -0.6%、近1月 +26.3%、近3月 +44.5%（動能贏過 83% 的股票）",
+    "外資近5日 +3,571 張，連續買超 5 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": -0.0058,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-3029",
+   "date": "20261229",
+   "stop": 156.86,
+   "source": "買入"
+  },
+  {
+   "code": "8415",
+   "name": "大國鋼",
+   "market": "TPEX",
+   "price": 51,
+   "score": 75,
+   "reasons": [
+    "近1週 -3.6%、近1月 +12.8%、近3月 +44.7%（動能贏過 72% 的股票）",
+    "外資近5日 +1,973 張，連續買超 6 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": -0.0359,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-8415",
+   "date": "20261229",
+   "stop": 46.92,
+   "source": "買入"
+  },
+  {
+   "code": "2006",
+   "name": "東和鋼鐵",
+   "market": "TWSE",
+   "price": 89,
+   "score": 74,
+   "reasons": [
+    "近1週 +1.3%、近1月 +4.7%、近3月 +2.8%（動能贏過 68% 的股票）",
+    "外資近5日 +2,595 張，連續買超 4 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0125,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-2006",
+   "date": "20261229",
+   "stop": 81.88,
+   "source": "買入"
+  },
+  {
+   "code": "2207",
+   "name": "和泰車",
+   "market": "TWSE",
+   "price": 571,
+   "score": 74,
+   "reasons": [
+    "近1週 +1.4%、近1月 +8.1%、近3月 +11.3%（動能贏過 74% 的股票）",
+    "外資近5日 +104 張，連續買超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0142,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-2207",
+   "date": "20261229",
+   "stop": 525.32,
+   "source": "買入"
+  },
+  {
+   "code": "4105",
+   "name": "東洋",
+   "market": "TPEX",
+   "price": 91.3,
+   "score": 74,
+   "reasons": [
+    "近1週 +2.2%、近1月 +13.1%、近3月 +15.7%（動能贏過 78% 的股票）",
+    "外資近5日 +1,598 張，連續買超 2 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0224,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-4105",
+   "date": "20261229",
+   "stop": 84,
+   "source": "買入"
+  },
+  {
+   "code": "4571",
+   "name": "鈞興-KY",
+   "market": "TWSE",
+   "price": 198.5,
+   "score": 73,
+   "reasons": [
+    "近1週 -1.0%、近1月 +19.9%、近3月 +28.9%（動能贏過 78% 的股票）",
+    "外資近5日 +461 張，連續買超 4 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": -0.01,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-4571",
+   "date": "20261229",
+   "stop": 182.62,
+   "source": "買入"
+  },
+  {
+   "code": "9921",
+   "name": "巨大",
+   "market": "TWSE",
+   "price": 92.7,
+   "score": 73,
+   "reasons": [
+    "近1週 +1.8%、近1月 +19.8%、近3月 +1.4%（動能贏過 77% 的股票）",
+    "外資近5日 +724 張，連續買超 2 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0176,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-9921",
+   "date": "20261229",
+   "stop": 85.28,
+   "source": "買入"
+  },
+  {
+   "code": "5474",
+   "name": "聰泰",
+   "market": "TPEX",
+   "price": 162.5,
+   "score": 73,
+   "reasons": [
+    "近1週 +5.2%、近1月 +33.7%、近3月 +0.6%（動能贏過 85% 的股票）",
+    "外資近5日 +144 張，連續買超 5 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0518,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-5474",
+   "date": "20261229",
+   "stop": 149.5,
+   "source": "買入"
+  },
+  {
+   "code": "6231",
+   "name": "系微",
+   "market": "TPEX",
+   "price": 287,
+   "score": 73,
+   "reasons": [
+    "近1週 +12.3%、近1月 +69.5%、近3月 +20.4%（動能贏過 94% 的股票）",
+    "外資近5日 +314 張，連續買超 2 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.1227,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6231",
+   "date": "20261229",
+   "stop": 264.04,
+   "source": "買入"
+  },
+  {
+   "code": "6561",
+   "name": "是方",
+   "market": "TPEX",
+   "price": 392.5,
+   "score": 73,
+   "reasons": [
+    "近1週 +5.2%、近1月 +20.0%、近3月 +25.4%（動能贏過 85% 的股票）",
+    "外資近5日 +163 張，連續買超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0523,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6561",
+   "date": "20261229",
+   "stop": 361.1,
+   "source": "買入"
+  },
+  {
+   "code": "6670",
+   "name": "復盛應用",
+   "market": "TWSE",
+   "price": 292.5,
+   "score": 72,
+   "reasons": [
+    "近1週 +0.2%、近1月 +6.0%、近3月 +8.1%（動能贏過 69% 的股票）",
+    "外資近5日 +220 張，連續買超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0017,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6670",
+   "date": "20261229",
+   "stop": 269.1,
+   "source": "買入"
+  },
+  {
+   "code": "7717",
+   "name": "萊德光電-KY",
+   "market": "TPEX",
+   "price": 748,
+   "score": 72,
+   "reasons": [
+    "近1週 +0.7%、近1月 +11.3%、近3月 +33.3%（動能贏過 77% 的股票）",
+    "外資近5日 +93 張，連續買超 5 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 2,
+    "votesOrig": 2,
+    "of": 2,
+    "disposal": "處置中",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0067,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-7717",
+   "date": "20261229",
+   "stop": 688.16,
+   "source": "買入"
+  },
+  {
+   "code": "6922",
+   "name": "宸曜",
+   "market": "TPEX",
+   "price": 260,
+   "score": 71,
+   "reasons": [
+    "近1週 +3.4%、近1月 +34.7%、近3月 +22.4%（動能贏過 88% 的股票）",
+    "外資近5日 +230 張，連續買超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0338,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6922",
+   "date": "20261229",
+   "stop": 239.2,
+   "source": "買入"
+  },
+  {
+   "code": "8050",
+   "name": "廣積",
+   "market": "TPEX",
+   "price": 78.5,
+   "score": 71,
+   "reasons": [
+    "近1週 +12.8%、近1月 +54.5%、近3月 +26.2%（動能贏過 94% 的股票）",
+    "外資近5日 +6,103 張，連續買超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.1279,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-8050",
+   "date": "20261229",
+   "stop": 72.22,
+   "source": "買入"
+  },
+  {
+   "code": "2254",
+   "name": "巨鎧精密-創",
+   "market": "TWSE",
+   "price": 144,
+   "score": 70,
+   "reasons": [
+    "近1週 +6.3%、近1月 +28.6%、近3月 +52.7%（動能贏過 90% 的股票）",
+    "外資近5日 +303 張，連續買超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0627,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-2254",
+   "date": "20261229",
+   "stop": 132.48,
+   "source": "買入"
+  },
+  {
+   "code": "6614",
+   "name": "資拓宏宇",
+   "market": "TWSE",
+   "price": 80.4,
+   "score": 70,
+   "reasons": [
+    "近1週 -4.2%、近1月 +54.6%、近3月 +127.1%（動能贏過 83% 的股票）",
+    "外資近5日 +480 張，連續買超 2 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "處置中",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": -0.0417,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6614",
+   "date": "20261229",
+   "stop": 73.97,
+   "source": "買入"
+  },
+  {
+   "code": "5490",
+   "name": "同亨",
+   "market": "TPEX",
+   "price": 51.9,
+   "score": 70,
+   "reasons": [
+    "近1週 -2.1%、近1月 +86.0%、近3月 +100.4%（動能贏過 87% 的股票）",
+    "外資近5日 +3,246 張，連續買超 3 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": -0.0208,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-5490",
+   "date": "20261229",
+   "stop": 47.75,
+   "source": "買入"
+  },
+  {
+   "code": "6263",
+   "name": "普萊德",
+   "market": "TPEX",
+   "price": 218.5,
+   "score": 70,
+   "reasons": [
+    "近1週 +10.1%、近1月 +48.1%、近3月 +28.9%（動能贏過 93% 的股票）",
+    "外資近5日 +354 張，連續賣超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "votes": 1,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.1008,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6263",
+   "date": "20261229",
+   "stop": 201.02,
+   "source": "買入"
+  },
+  {
+   "code": "6865",
+   "name": "偉康科技",
+   "market": "TPEX",
+   "price": 63.4,
+   "score": 70,
+   "reasons": [
+    "近1週 +15.9%、近1月 +118.2%、近3月 +129.3%（動能贏過 98% 的股票）",
+    "外資近5日 +271 張，連續賣超 1 天"
+   ],
+   "dataDate": "20261229",
+   "tags": {
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.159,
+    "asOf": {
+     "model": "20261228",
+     "disposal": "20261228",
+     "flow": "20261228"
+    }
+   },
+   "id": "20261229-6865",
+   "date": "20261229",
+   "stop": 58.33,
+   "source": "買入"
   }
  ]
 }

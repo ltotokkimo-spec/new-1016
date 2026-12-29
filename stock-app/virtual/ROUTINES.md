@@ -16,6 +16,8 @@
 
 ## A. 一眼看完（2026-12-23 早第五次轉移後；下表 #1、#2、#5 的 id 以這段為準）
 
+**12/30 新增（使用者同意）**：主動式 ETF 持股晚間抓取 `trig_017bVcFV6Epo57MLQeuY6mmy`，`CRON_TZ=Asia/Taipei 10 22 * * 1-5`，綁對話 `session_01JrEEmddgqwsx17fW9ZjEmH`（**換對話要一起轉移**）。只觸發 `stock-active-etf.yml`（ref 用 App 開發分支），休市或 3 小時內抓過就跳過；成功不推播、失敗才推播。原因：GitHub 定時常晚 6.5～11 小時；預設分支的 `stock-active-etf-evening.yml` 留作備援。
+
 **12/23 早已轉到對話「金雷達排程轉移」`session_01JrEEmddgqwsx17fW9ZjEmH`（使用者同意）**：#1 每日 `trig_01SJZggkbj62zcCrYkARby3K`、#2 每週 `trig_01Ssnr5cLkj5TAn9wP575VDN`、#5 股市資訊 `trig_01RLayoHpUQnBtgA1cXzQdCy`（重試訊息已改成新 id）、1/5 四因子決定日 `trig_015SG2yTrZ2KMvRrT69MoCHh`（2027-01-05 09:00 台北）；提示詞照 12/23 現行原文，逐字比對過。舊的 `trig_01544BkgX1EyoRA7fsdXodeD`、`trig_01FJwidWTBMu5v56z1rFmFBv`、`trig_01RNyqRpf3EwnUmSjj3RtA61`、`trig_01AWFNXCfy4xdSnPc9FS8fQy`（綁 `session_01JrEEmb22viUeb9vyvfWqSf`「金雷達1205」）已 `enabled=false`，保留當歷史，不要重新啟用。**待驗證**：12/23（三）15:30 股市資訊、16:40 每日、12/26（六）09:50 週檢視有跑。
 
 **（以下為 12/4 夜第四次轉移的紀錄，id 已過期）**

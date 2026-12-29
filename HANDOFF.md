@@ -475,6 +475,7 @@
 | Claude 虛擬自組ETF 每日操作 | `trig_01SJZggkbj62zcCrYkARby3K` | `trig_01544BkgX1EyoRA7fsdXodeD` | 平日 16:40 |
 | 虛擬ETF每週檢視 | `trig_01Ssnr5cLkj5TAn9wP575VDN` | `trig_01FJwidWTBMu5v56z1rFmFBv` | 週六 09:50 |
 | 四因子決定日（一次性） | `trig_015SG2yTrZ2KMvRrT69MoCHh` | `trig_01AWFNXCfy4xdSnPc9FS8fQy` | 2027-01-05 09:00 |
+| 主動式 ETF 持股晚間抓取（12/30 新增，使用者同意） | `trig_017bVcFV6Epo57MLQeuY6mmy` | （新增，無舊的） | 平日 22:10 |
 
 - 提示詞照舊排程現行原文，用程式逐字比對過；唯一差別是股市資訊的重試訊息改成新 id。
 - 待驗證：12/23（三）15:30 股市資訊、16:40 每日操作、12/26（六）09:50 週檢視有在新對話跑。

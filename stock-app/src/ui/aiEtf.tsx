@@ -11,7 +11,7 @@ import {
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
 import { turnRealPlan, TURN_REAL } from "../engine/turnReal";
-import { DEFAULT_TURN_RULE, holdSince, posSignal, turnAcctOrders, turnAcctSource, turnAcctStop, turnAcctStopNow, TURN_ACCT, type PosSignal, type TurnRule } from "../engine/turnRealAcct";
+import { DEFAULT_TURN_RULE, holdSince, posSignal, turnAcctOrders, turnAcctSource, turnAcctStop, turnAcctStopNow, TOP_UP, TURN_ACCT, type PosSignal, type TurnRule } from "../engine/turnRealAcct";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import type { Scored } from "../engine/score";
 import type { VirtualEtf } from "../engine/virtualEtf";
@@ -31,6 +31,7 @@ import { MaGapWarn } from "./maGap";
 import { StaleNote } from "./staleNote";
 import { quoteAge, usableQuote } from "../engine/quoteAge";
 import { DisposalTag } from "./disposalTag";
+import { recommendedWeight } from "../engine/holdWeight";
 import { disposalStale } from "../engine/disposalWatch";
 import { packBook } from "../engine/syncPayload";
 import { checkTrade } from "../engine/tradeCheck";
@@ -1059,7 +1060,13 @@ function TurnAcctScreen() {
   const fillers = (src.halt ? [] : d?.fill ?? []).filter((x) => { const sec = x.sector || sectorOf(x.code); const n = secCount.get(sec) ?? 0; if (n >= 3 || pos.some((p) => p.code === x.code)) return false; secCount.set(sec, n + 1); return true; }).map((x) => ({ code: x.code, name: x.name }));
   // 12/7 使用者決定：停損只看收盤價（和回測一致）；已持有的一律用收盤價判斷，盤中跌破只標紅提醒，不列賣單
   const heldSet = new Set(pos.map((p) => p.code));
-  const plan = twReady ? turnAcctOrders({ etf, newBuys, fillers, price: (c) => (heldSet.has(c) ? etfPrice(c) : orderPx(c)), weak, name }) : { orders: [], skipped: [] };
+  // 12/30 使用者：現金閒置太多 → 已持有、低於目標占比的補到目標比例（分 3 天）；下單日和下面清單標的日期同一套算法
+  const sizing = useStore((s) => s.sizing?.data);
+  useEffect(() => { void refreshSizing(); }, []);
+  const td = taipeiToday(), openDay = isWeekday(td) ? td : nextWeekday(td), judged = d?.asOf ? nextWeekday(d.asOf) : openDay;
+  const listDay = judged > openDay ? judged : openDay;
+  const plan: ReturnType<typeof turnAcctOrders> = twReady ? turnAcctOrders({ etf, newBuys, fillers, price: (c) => (heldSet.has(c) ? etfPrice(c) : orderPx(c)), weak, name, topUp: { weight: (c) => recommendedWeight(sizing, c, undefined, taipeiToday()), price: orderPx, day: listDay } }) : { orders: [], skipped: [] };
+  const topUps = plan.orders.filter((o) => o.kind === "topup"), top = plan.topUp;
   const orders: DualOrder[] = plan.orders.map((o) => ({ code: o.code, name: o.name, side: o.side, shares: o.shares, price: o.price, target: 0, now: 0, reason: o.reason }));
   const flags: Record<string, string> = {};
   for (const o of orders) {
@@ -1069,6 +1076,12 @@ function TurnAcctScreen() {
     if (q.limit === "up") flags[o.code] = `已漲停（${fmtPct(chg, 1)}）${o.side === "buy" ? "，可能買不到" : ""}`;
     else if (q.limit === "down") flags[o.code] = `已跌停（${fmtPct(chg, 1)}）${o.side === "sell" ? "，可能賣不掉" : ""}`;
     else if (o.side === "buy" && chg >= 0.05) flags[o.code] = `比昨收漲 ${fmtPct(chg, 1)}，要不要追自己決定`;
+  }
+  for (const o of topUps) { // 補買的提醒（只提醒，不擋）
+    const p = pos.find((x) => x.code === o.code), m = sigs[o.code]?.ma20, stop = p ? turnAcctStopNow(p.avgCost, etf.stops, o.code) : 0;
+    const veto = d?.vetoes?.find((x) => x.code === o.code);
+    const w = [flags[o.code], m && o.price / m - 1 > 0.05 ? `離月線較遠（+${((o.price / m - 1) * 100).toFixed(1)}%）` : "", stop > 0 && o.price / stop - 1 < TURN_REAL.nearStop ? `離停損 ${fmtPrice(stop)} 只剩 ${((o.price / stop - 1) * 100).toFixed(1)}%，補了可能很快就要停損` : "", veto ? `Claude 否決中：${veto.reason}` : ""].filter(Boolean);
+    if (w.length) flags[o.code] = w.join("；");
   }
   const liveCodes = [...new Set([...newBuys.map((b) => b.code), ...fillers.slice(0, 5).map((b) => b.code), ...pos.map((p) => p.code), "0050"])];
   const refresh = async () => {
@@ -1094,6 +1107,7 @@ function TurnAcctScreen() {
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
           買：剛轉強＋明天要買的新訊號（站上 20 日線 0～5%、MACD 5 天內翻正、RSI&lt;70、外資＋投信 5 日買超；Claude 查過新聞、被否決的不買），每檔約淨值 9%、最多 10 檔，零股。
           賣：收盤跌破停損價就賣。停損價＝max（買進價 −8%〔均價 × 0.92〕，買進後最高收盤 ×（1 − 12%）），只升不降：價格創高、停損價自動往上拉（移動停損 12%，12/3 起和各組一樣）。
+          補：已持有、低於目標占比的，分 {TOP_UP.days} 天補到目標比例（12/30 起，不受 40 日線限制，沒有回測過）。
           {rule === "turnrev" ? "大盤濾網（TURN+）：0050 收盤在 40 日線之下時不買新的（持股照停損出場）。" : "大盤濾網：0050 收盤在 40 日線之下時，每檔只買一半。"}
           本金預設 {TURN_ACCT.budget.toLocaleString()} 元，到下面「資金水位」改。資料只存在這支手機。
         </div>
@@ -1105,9 +1119,9 @@ function TurnAcctScreen() {
           {src.halt && <div style={{ color: "#b25e00", fontWeight: 700, marginTop: "4px" }} data-testid="turn-rule-halt">⚠ {src.halt}</div>}
           <div style={{ marginTop: "6px" }}><button class="btn secondary" onClick={() => void setTurnRule(rule === "turnrev" ? "plus" : "turnrev")} data-testid="turn-rule-switch">{rule === "turnrev" ? "↩ 退回舊規則（剛轉強＋）" : "改用 TURN+（營收版）"}</button></div>
         </div>
-        {b40 ? <div class={b40.above ? "muted" : "notice"} style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="turnacct-regime">{b40.above ? `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之上，每檔買足 9%。` : `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之下，每檔只買一半（約 4.5%）。`}</div> : null}
+        {b40 ? <div class={b40.above ? "muted" : "notice"} style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="turnacct-regime">{b40.above ? `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之上，每檔買足 9%。` : `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之下，${rule === "turnrev" ? "TURN+ 不買新股票；已持有的仍可補到目標比例。" : "新股票每檔只買一半（約 4.5%）；已持有的補到目標比例不減半。"}`}</div> : null}
       </div>
-      <DualWater etf={etf} v={v} price={nowPx} lite tid="turnacct" onFlow={addTurnAcctFlow} onReserve={setTurnAcctReserve}><CashGauge embedded plan={cashPlanMkt} nav={v.nav} marketValue={v.marketValue} note="目標和 Claude 虛擬組合用同一套規則（12/3 起使用者指定 9 成），只是參考：剛轉強實單照每天的新訊號買，沒有訊號就是現金，不用為了補水位硬買。" /></DualWater>
+      <DualWater etf={etf} v={v} price={nowPx} lite tid="turnacct" onFlow={addTurnAcctFlow} onReserve={setTurnAcctReserve}><CashGauge embedded plan={cashPlanMkt} nav={v.nav} marketValue={v.marketValue} note="目標和 Claude 虛擬組合用同一套規則（12/3 起使用者指定 9 成），只是參考：剛轉強實單照每天的新訊號買，加上把已持有的補到目標比例；超過單檔上限的不硬買。" /></DualWater>
       <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="turnacct-pnl" />
       {etf.nav.length >= 2 && <details open={navOpen} onToggle={(e) => setNavOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="turnacct-nav-box">
         <summary class="section-title" style={{ cursor: "pointer", listStyle: "none" }}><span>{navOpen ? "▾" : "▸"} 報酬走勢</span><span>{etf.nav.length} 天・點開看圖</span></summary>
@@ -1119,10 +1133,17 @@ function TurnAcctScreen() {
         <button class="btn secondary block" disabled={refreshing} onClick={() => void refresh()} data-testid="turnacct-refresh">{refreshing ? "重新整理中…" : "🔄 重新整理清單（用即時價）"}</button>
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="turnacct-refresh-note">{stamp || "要下單前按一下：重抓最新的剛轉強＋名單，股數改用現在的價格重算。選股是收盤後的判斷，不會盤中重選。"}</div>
       </div>}
+      {top && top.count > 0 && <div class="notice" style={{ fontSize: "12.5px", lineHeight: 1.7, marginBottom: "8px" }} data-testid="turnacct-topup">
+        <b>補到目標比例（{TOP_UP.days} 天補完）</b>：{topUps.length ? `今天補 ${topUps.length} 檔、約 ${Math.round(top.today).toLocaleString()} 元` : "今天的份已經補完"}{top.rest > 0 ? `，之後還要補約 ${Math.round(top.rest).toLocaleString()} 元` : ""}；全部補完後估計剩現金約 {Math.round(top.left).toLocaleString()} 元（持股目標合計 {(top.targetSum * 100).toFixed(0)}%，單檔最多 {TOP_UP.cap * 100}%，不為了用完現金硬買）。
+        目標用 App 的「推薦佔比」，沒有的用 {TOP_UP.base * 100}%；只補買、不因超過目標而賣，跌破停損的不補。
+        {b40 && !b40.above ? <div style={{ color: "#b25e00", fontWeight: 700 }} data-testid="turnacct-topup-weak">⚠ 0050 低於 40 日線，依原規則不買新的；較早版本回測拿掉這條規則後年化 18.8%→8.8%（研究對話提供）。現在補買等於在弱勢時加碼。</div> : null}
+        <div>這個補買規則沒有回測過，只是照你的指示把閒置現金投入。</div>
+      </div>}
+      {top && top.missing.length > 0 && <div class="muted" style={{ fontSize: "12px" }} data-testid="turnacct-topup-missing">補到目標比例暫時算不出來：{top.missing.join("、")} 還沒有價格。</div>}
       {orders.length > 0 ? <DualFill key={orders.map((o) => `${o.side}${o.code}${o.shares}`).join(",")} orders={orders} flags={flags} targetsDate={d?.asOf} acct="turn" />
         : !d ? <div class="card muted" style={{ fontSize: "13px" }}>還沒有下載到剛轉強＋的資料，請確認網路後到「剛轉強＋」分頁按重新下載。</div>
         : !twReady ? <div class="card muted" style={{ fontSize: "13px" }}>等台股收盤價下載完才能估算股數…</div>
-        : <div class="card" style={{ fontSize: "13.5px" }} data-testid="turnacct-noorder">今天不用下單：剛轉強＋沒有新的買進訊號（或持股已滿 {TURN_REAL.maxN} 檔、現金不夠），持股也沒有跌破停損價。</div>}
+        : <div class="card" style={{ fontSize: "13.5px" }} data-testid="turnacct-noorder">今天不用下單：剛轉強＋沒有新的買進訊號（或持股已滿 {TURN_REAL.maxN} 檔、現金不夠），持股也沒有跌破停損價{top && top.count > 0 ? "；今天要補買的已經記完" : pos.length ? "，都已在目標比例附近" : ""}。</div>}
       {plan.skipped.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.7, marginTop: "6px" }} data-testid="turnacct-skipped">沒列進清單：{plan.skipped.map((x) => `${x.name} ${x.code}（${x.why}）`).join("、")}</div>}
 
       {pos.length > 0 && <>
@@ -1447,7 +1468,7 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dua
         <div class="row" style={{ gap: "6px", alignItems: "center", borderBottom: "1px solid var(--line)", paddingBottom: "6px" }} data-testid="dualreal-order">
           <input type="checkbox" checked={r.keep} disabled={isDone(r)} onChange={(e) => upd(i, { keep: (e.target as HTMLInputElement).checked })} aria-label={`記錄 ${r.name}`} />
           <div style={{ flex: 1, minWidth: 0, fontSize: "13px" }}>
-            <b class={r.side === "buy" ? "up" : "down"}>{r.side === "buy" ? "買" : "賣"}</b> {r.name} <span class="muted num">{r.code}</span><GroupTag groups={groups} code={r.code} /><ActiveTag code={r.code} /><ModelTag code={r.code} note /><ModelNoteText code={r.code} />
+            <b class={r.side === "buy" ? "up" : "down"}>{r.side === "buy" ? "買" : "賣"}</b> {r.name} <span class="muted num">{r.code}</span><GroupTag groups={groups} code={r.code} /><ActiveTag code={r.code} />{acct === "turn" && r.side === "buy" && <DisposalTag code={r.code} />}<ModelTag code={r.code} note /><ModelNoteText code={r.code} />
             <div class="muted" style={{ fontSize: "11.5px" }}>{r.reason}</div>
             {isDone(r) && <div style={{ fontSize: "11.5px", color: "var(--up, #2fb457)", fontWeight: 700 }} data-testid="dualreal-order-done">✅ 今天已記錄這筆{r.side === "buy" ? "買進" : "賣出"}</div>}
             <button class="linkbtn" style={{ fontSize: "11.5px", padding: 0, marginRight: "10px" }} onClick={() => fillLive([i])} data-testid="dualreal-px-one">↻ 帶入現價</button>

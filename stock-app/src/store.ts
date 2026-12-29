@@ -40,7 +40,7 @@ import { stampHoldings } from "./engine/holdStop";
 import { setAlertWatch, type AlertWatchItem } from "./lib/alerts";
 import { parseRevenue, revenueUrls, type Revenue } from "./data/revenue";
 import { DUAL_REAL } from "./engine/dualReal";
-import { TURN_ACCT, DEFAULT_TURN_RULE, holdSince, turnAcctStop, turnAcctStopNow, type TurnRule } from "./engine/turnRealAcct";
+import { TURN_ACCT, DEFAULT_TURN_RULE, holdSince, pinStops, turnAcctStop, turnAcctStopNow, type TurnRule } from "./engine/turnRealAcct";
 import { applyTrail, editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, trailPeak, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
 
 // Claude 每個交易日收盤後更新的虛擬自組 ETF（存在 GitHub 分支上，App 只讀取顯示）
@@ -1635,7 +1635,8 @@ export async function snapshotTurnAcctNav(date = state.tw.asOf ?? taipeiToday())
 export async function addTurnAcctTrades(trades: NewTrade[], planDay?: string) {
   const bench = etfPrice("0050") ?? NaN;
   const etf = turnAcctOf();
-  await saveTurnAcct({ ...etf, trades: insertTrades(etf.trades, trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: t.benchPrice ?? bench }))), ...(planDay ? { appliedDay: planDay } : {}) });
+  const all = insertTrades(etf.trades, trades.map((t, i) => ({ ...t, id: `${Date.now()}-${i}-${t.code}`, benchPrice: t.benchPrice ?? bench })));
+  await saveTurnAcct({ ...etf, trades: all, stops: pinStops(etf, all), ...(planDay ? { appliedDay: planDay } : {}) });
   await snapshotTurnAcctNav();
 }
 export async function hideTurnAcctTrade(id: string) { const etf = turnAcctOf(); await saveTurnAcct({ ...etf, trades: etf.trades.map((t) => (t.id === id ? { ...t, hidden: true } : t)) }); }

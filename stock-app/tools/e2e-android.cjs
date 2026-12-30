@@ -2884,7 +2884,7 @@ function check(ok, name, detail = "") {
     await page.waitForTimeout(500);
     const nhRows = await page.$$eval(".import-row", (rs) => rs.map((r) => [...r.querySelectorAll("input:not([type=checkbox])")].map((i) => i.value).join("|"))).catch(() => []);
     log("元大庫存（沒有表頭）辨識", JSON.stringify({ nhRows, raw: await page.evaluate(() => window.__srOcrLast || []).catch(() => []) }).slice(0, 6000));
-    check(["0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => nhRows.includes(x)) && nhRows.some((x) => /\|3000\|25\.1$/.test(x)) && nhRows.some((x) => /\|70\|100$/.test(x)), "元大「庫存」畫面表頭整排讀不到：仍認得出每一檔的股數、均價", JSON.stringify(nhRows).slice(0, 400));
+    check(["0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => nhRows.includes(x)) && nhRows.includes("00981A|3000|25.1") && nhRows.some((x) => /\|70\|100$/.test(x)), "元大「庫存」畫面表頭整排讀不到：仍認得出每一檔的股數、均價", JSON.stringify(nhRows).slice(0, 400));
     if (nhRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     await page.evaluate((b) => window.__srOcrBase64(b), yB64);
     await page.waitForSelector(".import-row, .error", { timeout: 30000 }).catch(() => {});

@@ -22,7 +22,7 @@ const LABEL_ONLY = /^([現现見][股殷服]|現|现|股|融資|融券|零股|�
 
 const num = (s: string) => Number(s.replace(/,/g, ""));
 /** 「現／股」小標記常和旁邊的代號或名稱黏成一個字串（實機：現4749、股新應材、現元大台灣）：先拿掉再比對 */
-const stripBadge = (s: string) => s.normalize("NFKC").replace(/\s+/g, "").replace(/^([現现見][股殷服]?|股)(?=[\u4e00-\u9fffA-Za-z\d])/, "");
+const stripBadge = (s: string) => s.normalize("NFKC").replace(/\s+/g, "").replace(/^[^\u4e00-\u9fffA-Za-z\d]+(?=[\u4e00-\u9fff])/, "") /* 「息」標籤的外框被讀成「|」「-」（12/30 e2e） */.replace(/^([現现見][股殷服]?|股)(?=[\u4e00-\u9fffA-Za-z\d])/, "");
 const CODE_ONLY = /^(00\d{3,4}[A-Z]?|\d{4,5}[A-Z]?)$/;
 /** 美股代號：全大寫英文 1～5 碼（AAOI、AXTI）。口袋美股庫存的代號在名稱上面，名稱可能是中文（祥茂光電）或英文（AXT） */
 const US_TICKER = /^[A-Z]{1,5}$/;
@@ -416,12 +416,16 @@ export function nameLookup(list: { code: string; name: string }[]): (name: strin
     const hits = [...m.entries()].filter(([k]) => n.length >= 3 && (k.startsWith(n) || n.startsWith(k)));
     if (hits.length === 1) return hits[0][1];
     // 名稱前面多讀到一個字（左邊的小標籤被讀錯，例如「息」讀成「思」）：去掉第一個字後完全相同才算
-    if (n.length >= 4 && m.has(n.slice(1))) return m.get(n.slice(1));
+    const tail = n.slice(1);
+    if (n.length >= 4 && m.has(tail)) return m.get(tail);
     // 認錯一個字（11/13 e2e：主動統一台股增長 → 主勳統一台股増長）：4 字以上、只差 1～2 個字且唯一
     if (n.length >= 4) {
       const diff = (a: string, b: string) => { let d = Math.abs(a.length - b.length); for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) d++; return d; };
       const near = [...m.entries()].filter(([k]) => Math.abs(k.length - n.length) <= 1 && diff(k, n) <= (n.length >= 6 ? 2 : 1));
       if (near.length === 1) return near[0][1];
+      // 多一個字、又認錯一個字（12/30 e2e：1主動統一台股増長）：長名稱才放寬，而且要唯一
+      const t2 = tail.length >= 6 ? [...m.entries()].filter(([k]) => k.length === tail.length && diff(k, tail) <= 1) : [];
+      if (!near.length && t2.length === 1) return t2[0][1];
     }
     return undefined;
   };

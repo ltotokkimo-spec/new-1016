@@ -1918,6 +1918,96 @@
    "date": "20261229",
    "stop": 68.54,
    "source": "剛轉強"
+  },
+  {
+   "code": "1216",
+   "name": "統一",
+   "market": "TWSE",
+   "price": 78,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 1.0%、RSI 54、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 1,754 張"
+   ],
+   "dataDate": "20261230",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0104,
+    "asOf": {
+     "model": "20261229",
+     "disposal": "20261229",
+     "flow": "20261229"
+    }
+   },
+   "id": "20261230-1216",
+   "date": "20261230",
+   "stop": 71.76,
+   "source": "剛轉強"
+  },
+  {
+   "code": "3045",
+   "name": "台灣大",
+   "market": "TWSE",
+   "price": 129,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 2.1%、RSI 56、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 861 張"
+   ],
+   "dataDate": "20261230",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0198,
+    "asOf": {
+     "model": "20261229",
+     "disposal": "20261229",
+     "flow": "20261229"
+    }
+   },
+   "id": "20261230-3045",
+   "date": "20261230",
+   "stop": 118.68,
+   "source": "剛轉強"
+  },
+  {
+   "code": "6751",
+   "name": "智聯服務",
+   "market": "TPEX",
+   "price": 81.4,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 3.9%、RSI 53、MACD 翻正 今天",
+    "外資＋投信近 5 日 買超 365 張"
+   ],
+   "dataDate": "20261230",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 1,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0585,
+    "asOf": {
+     "model": "20261229",
+     "disposal": "20261229",
+     "flow": "20261229"
+    }
+   },
+   "id": "20261230-6751",
+   "date": "20261230",
+   "stop": 74.89,
+   "source": "剛轉強"
   }
  ]
 }

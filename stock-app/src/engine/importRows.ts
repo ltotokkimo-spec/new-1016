@@ -7,6 +7,8 @@ export interface ImportRow {
   fixedFrom?: string; // 自動校正前讀到的內容
   noCost?: boolean; // 券商沒有均價，要補起算價
   costUnknown?: boolean; // 存起來時標「成本未知」
+  avgShot?: string; // 股數沒變、均價和 App 不同：先保留 App 的均價，這裡放截圖上的均價（12/30，元大「含息」均價會不同）
+  avgMine?: string;
   pick?: boolean; // 使用者自己勾或取消；沒動過就用預設
   force?: boolean; // 清單裡查不到，但使用者確認沒錯（剛上市）
 }
@@ -18,8 +20,10 @@ export function prepareRows(rows: ImportIn[], mine: Mine[], book: CodeBook): Imp
   return rows.map((r) => {
     const c = resolveCode(r.code, r.name, book, r.market === "US");
     const old = mine.find((h) => h.code === c.code), noCost = !(r.cost > 0);
+    const avgDiff = !!old && !old.costUnknown && old.cost > 0 && !noCost && old.shares === r.shares && Math.abs(r.cost / old.cost - 1) > 0.001;
     return {
-      code: c.code, name: c.name, market: r.market, sharesText: r.shares > 0 ? String(r.shares) : "", costText: noCost ? (old ? String(old.cost) : "") : String(r.cost),
+      code: c.code, name: c.name, market: r.market, sharesText: r.shares > 0 ? String(r.shares) : "", costText: noCost ? (old ? String(old.cost) : "") : String(avgDiff ? old!.cost : r.cost),
+      ...(avgDiff ? { avgShot: String(r.cost), avgMine: String(old!.cost) } : {}),
       ...(c.status === "fixed" ? { fixedFrom: c.was } : {}), ...(noCost ? { noCost: true, costUnknown: old ? !!old.costUnknown : true } : {}),
     };
   });

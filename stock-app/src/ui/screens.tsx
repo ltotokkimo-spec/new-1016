@@ -4,7 +4,7 @@ import { ActiveTag, tiltNow, tiltSide, ACTIVE_TAG_MIN } from "./activeTag";
 import { activeCoverage } from "../lib/activeEtf";
 import { DayTradeRank } from "./dayTrade";
 import { ProfilePanel } from "./profile";
-import { nameLookup, parseOcrShots, soldByOmission, type OcrLine } from "../engine/ocrHoldings";
+import { nameLookup, ocrFailReason, parseOcrShots, soldByOmission, type OcrLine } from "../engine/ocrHoldings";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import { onAppResume, readClipboard, sendToClaude } from "../lib/clip";
 import { replySig } from "../engine/aiEtf";
@@ -1084,12 +1084,13 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
     if (!rows.length) {
       const lines = shots.flat();
       setOcrSeen([...lines].sort((a, b) => a.y - b.y || a.x - b.x).filter((l) => l.text.trim()).map((l) => `${l.text.trim()}@${Math.round(l.x)},${Math.round(l.y)},${Math.round(l.w)}`));
-      setErr("截圖裡沒有辨識到持股（要有「股數」和「均價」欄位的庫存畫面）。可以改用下面的「用 Claude App 辨識」。");
+      setErr(`截圖裡沒有辨識到持股。原因：${[...new Set(shots.map(ocrFailReason))].join("；")}。可以改用下面的「用 Claude App 辨識」。`);
       return;
     }
     const notes: string[] = [];
     if (shots.length > 1) notes.push(`${shots.length} 張截圖合併辨識出 ${rows.length} 檔`);
     if (empty.length) notes.push(`第 ${empty.join("、")} 張沒有辨識到持股（已略過）`);
+    if (rows.some((r) => r.miss)) notes.push(`有 ${rows.filter((r) => r.miss).length} 檔少了股數或均價，請照截圖補上`);
     if (rows.some((r) => !r.code)) notes.push("有幾檔只辨識到名稱、對不到代號，請補上代號");
     setOcrSeen(null); setErr(""); setImporting({ rows, note: notes.join("；") });
   };
@@ -1585,6 +1586,10 @@ function ImportReview({ data, onDone, broker }: { data: { rows: ImportedHolding[
             <label class="field">代號<input value={r.code} onInput={(e) => upd(i, { code: (e.target as HTMLInputElement).value, fixedFrom: undefined, force: false, pick: undefined, name: book.names[(e.target as HTMLInputElement).value.trim().toUpperCase()] ?? r.name })} /></label>
             <label class="field">股數<input inputMode="numeric" value={r.sharesText} onInput={(e) => upd(i, { sharesText: (e.target as HTMLInputElement).value })} /></label>
             <label class="field" style={{ gridColumn: "1 / -1" }}>{r.costUnknown ? "起算價（券商沒有均價）" : "每股成本"}<input inputMode="decimal" value={r.costText} onInput={(e) => upd(i, { costText: (e.target as HTMLInputElement).value })} /></label>
+            {r.avgShot && <div class="import-notes" data-testid="import-avg">
+              <div class="row-warn">股數沒變，但截圖均價 {r.avgShot} 和 App 的 {r.avgMine} 不同（元大選「含息」時會這樣）。{r.costText === r.avgShot ? "已改用截圖的均價。" : r.costText === r.avgMine ? "先保留 App 的均價。" : ""}</div>
+              <button class="btn sm secondary" onClick={() => upd(i, { costText: r.costText === r.avgShot ? r.avgMine! : r.avgShot! })} data-testid="import-avg-use">{r.costText === r.avgShot ? `改回 App 的均價 ${r.avgMine}` : `改用截圖的均價 ${r.avgShot}`}</button>
+            </div>}
             {(r.fixedFrom || issues[i].length > 0) && <div class="import-notes">
               {r.fixedFrom && <div class="row-warn" data-testid="import-fixed">已校正：原讀到 {r.fixedFrom}</div>}
               {issues[i].map((x) => <div class={x.kind === "wait" ? "muted" : x.kind === "same" || x.kind === "cost" ? "row-warn" : "row-bad"} data-testid={`import-${x.kind}`}>{x.text}</div>)}

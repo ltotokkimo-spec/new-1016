@@ -34,8 +34,11 @@ interface Col { x: number; x0: number; x1: number; level: 0 | 1; key: "cost" | "
 
 /** 表頭：含「均價」的那一行附近（上下兩層）的文字都是表頭；每個表頭字的左右位置就是一欄，上下分成第 0、1 層 */
 function findHeader(lines: OcrLine[]): { cols: Col[]; bottom: number } | undefined {
-  const costLine = lines.find((l) => COST_KEY.test(l.text));
-  if (!costLine) return undefined;
+  // 12/30：表頭上方可能另有含「均價」的字（例如「含息均價」說明），只看第一個會整張失敗 → 逐一試，附近同時有股數欄的才是表頭
+  for (const l of lines) { const hd = COST_KEY.test(l.text) ? headerAt(lines, l) : undefined; if (hd) return hd; }
+  return undefined;
+}
+function headerAt(lines: OcrLine[], costLine: OcrLine): { cols: Col[]; bottom: number } | undefined {
   const h = costLine.h || 20;
   // 表頭只收欄位名稱這類短字（避免把緊接在表頭下面的第一檔股票名稱當成表頭）
   const head = lines.filter((l) => Math.abs(cy(l) - cy(costLine)) <= h * 2.2 && (HEAD_WORD.test(norm(l.text)) || COST_KEY.test(norm(l.text)) || SHARES_KEY.test(norm(l.text))) && norm(l.text).length <= 8);
@@ -110,7 +113,8 @@ function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | un
   // 12/2 使用者：口袋「美股（台幣戶）庫存」讀不到。美股代號是全大寫英文（AAOI），名稱可能也是英文（AXT）：沒有任何台股代號行時，
   // 把全大寫英文行當代號，但距離上一個已認定的代號太近（同一檔的第二、三行）就當名稱
   let usMode = false;
-  if (!codeAnchors.length) {
+  // 12/30：元大畫面有英文股名（〇〇-KY），中間多讀到空格時「〇〇」會被當成美股代號、整張變成美股而失敗 → 有「現股」列的是台股庫存，不走美股
+  if (!codeAnchors.length && !body.some((l) => LABEL2.test(norm(l.text)))) {
     const acc: OcrLine[] = [];
     for (const a of anchors) if (US_TICKER.test(stripBadge(a.text)) && !(acc.length && a.y - acc[acc.length - 1].y < mh * 5)) acc.push(a);
     if (acc.length) { codeAnchors = acc; usMode = true; }
@@ -175,6 +179,83 @@ function parseByColumns(ls: OcrLine[], codeOfName: (name: string) => string | un
     out.push({ code, name: name || code, market: "TW", shares: Math.round(shares!), cost: cost!, y: blk[0].y });
   });
   return out;
+}
+
+const LABEL2 = /^([現现見][股殷服]|融資|融券)$/;
+/** 損益 ÷ 報酬率 ＝ 總成本，應該 ≈ 均價 × 股數：回傳差幾成；沒讀到或報酬率太小時無法判斷（undefined） */
+const costGap = (cost: number, shares: number, pnl?: number, pct?: number): number | undefined => {
+  if (!pnl || !pct || Math.abs(pct) < 0.1) return undefined;
+  const total = Math.abs(pnl / pct) * 100;
+  return Math.abs(cost * shares - total) / total;
+};
+
+/**
+ * 元大兩列法（12/30 使用者：庫存截圖整張認不出來）：不靠表頭。每檔固定兩列——第一列「名稱、市價、股數、損益」，第二列「現股、均價、可下單數、報酬%」。
+ * 有「現股」或「%」的是第二列，它上面那一列是第一列；股數一律取第一列（今天剛買的可下單數是 0）。讀不到的那格留 0、標 miss。
+ */
+type Row2 = Row & { pnl?: number; pct?: number; price?: number };
+function parseByTwoRows(ls: OcrLine[], codeOfName: (name: string) => string | undefined): Row2[] {
+  if (!ls.length) return [];
+  const W = Math.max(...ls.map((l) => l.x + l.w));
+  const labels = ls.filter((l) => l.x < W * 0.25 && LABEL2.test(norm(l.text)));
+  if (!labels.length || ls.some((l) => l.x < W * 0.25 && CODE_ONLY.test(stripBadge(l.text)))) return []; // 有代號行的是口袋版面
+  const lh = labels.map((l) => l.h).sort((a, b) => a - b)[labels.length >> 1] || 30;
+  type Cell = { v: number; x0: number; x1: number; y: number; pct: boolean };
+  const cells: Cell[] = ls.filter((l) => l.x > W * 0.22).flatMap((l): Cell[] => {
+    const p = norm(l.text).match(/^([+-]?[\d,]+(?:\.\d+)?)%$/);
+    return p ? [{ v: num(p[1].replace("+", "")), x0: l.x, x1: l.x + l.w, y: cy(l), pct: true }] : cellsIn(l).map((c) => ({ ...c, pct: false }));
+  });
+  // 同一高度的格子排成一列
+  const rows: { y: number; cells: Cell[]; label: boolean }[] = labels.map((l) => ({ y: cy(l), cells: [], label: true }));
+  for (const c of [...cells].sort((a, b) => a.y - b.y)) {
+    const hit = rows.filter((x) => Math.abs(x.y - c.y) < lh * 0.7).sort((a, b) => Math.abs(a.y - c.y) - Math.abs(b.y - c.y))[0];
+    if (hit) hit.cells.push(c); else rows.push({ y: c.y, cells: [c], label: false });
+  }
+  rows.sort((a, b) => a.y - b.y);
+  for (const x of rows) x.cells.sort((a, b) => a.x0 - b.x0);
+  const isSecond = (x: (typeof rows)[number]) => x.label || x.cells.some((c) => c.pct) || (x.cells.length > 1 && Number.isNaN(x.cells[0].v));
+  const pairs = rows.flatMap((x, i) => (isSecond(x) ? [{ a: i > 0 && !isSecond(rows[i - 1]) && x.y - rows[i - 1].y < lh * 4 ? rows[i - 1] : undefined, b: x }] : [])).filter((p) => p.b.label || p.a);
+  const gaps = pairs.flatMap((p) => (p.a && p.b.label ? [p.b.y - p.a.y] : [])).sort((a, b) => a - b);
+  if (!gaps.length) return [];
+  const gap = gaps[gaps.length >> 1];
+  // 每一欄靠右對齊的位置：用讀得最完整的第一列（市價、股數、損益都在）取中位數
+  const fullRows = pairs.filter((p) => p.b.label && p.a?.cells.length === 3).map((p) => p.a!.cells);
+  if (!fullRows.length) return [];
+  const edge = [0, 1, 2].map((k) => fullRows.map((c) => c[k].x1).sort((a, b) => a - b)[fullRows.length >> 1]);
+  const colOf = (c: Cell) => edge.reduce((b, e, k) => (Math.abs(e - c.x1) < Math.abs(edge[b] - c.x1) ? k : b), 0);
+  const at = (row: { cells: Cell[] } | undefined, k: number, pct = false) => { const v = row?.cells.find((c) => colOf(c) === k && c.pct === pct)?.v; return Number.isFinite(v) ? v : undefined; };
+  const out: Row2[] = [];
+  for (const { a, b } of pairs) {
+    const y1 = a?.y ?? b.y - gap;
+    const blk = ls.filter((l) => l.x < W * 0.25 && cx(l) < W * 0.35 && cy(l) > y1 - gap * 0.7 && cy(l) < b.y - lh * 0.55 && !LABEL_ONLY.test(norm(l.text)) && !(HEAD_WORD.test(norm(l.text)) && norm(l.text).length <= 4)).sort((p, q) => p.y - q.y);
+    const name = stripBadge(blk.map((l) => stripBadge(l.text)).join(""));
+    if (!/[\u4e00-\u9fffA-Za-z]/.test(name)) continue;
+    const s0 = at(a, 1), shares = s0 && s0 > 0 && Number.isInteger(s0) ? s0 : 0, c0 = at(b, 0), cost = c0 && c0 > 0 ? c0 : 0;
+    if (!shares && !cost) continue;
+    out.push({ code: codeOfName(name) ?? "", name, market: "TW", shares, cost: shares ? cost : 0, ...(!shares ? { miss: "shares" as const } : !cost ? { miss: "cost" as const } : {}), y: blk[0].y, price: at(a, 0), pnl: at(a, 2), pct: at(b, 2, true) });
+  }
+  return out;
+}
+
+/** 名稱左邊的「息」小標籤（元大「含息」畫面）：單獨一格就整格拿掉，和名稱黏在一起就去掉第一個字。名稱換行、剩下的那一行以「息」開頭（測試高股／息台灣）不是小標籤 */
+const dropDividendTag = (ls: OcrLine[]): OcrLine[] => ls.flatMap((l) => {
+  const t = norm(l.text);
+  if (!t.startsWith("息")) return [l];
+  const others = ls.filter((o) => o !== l && /[\u4e00-\u9fffA-Za-z]{2}/.test(norm(o.text)));
+  if (t === "息") return others.some((o) => Math.abs(cy(o) - cy(l)) < Math.max(o.h, l.h) * 1.2 && o.x > l.x + l.w * 0.6 && o.x - (l.x + l.w) < o.h * 2) ? [] : [l];
+  const wrapped = others.some((o) => o.y < l.y && l.y - (o.y + o.h) < l.h * 0.8 && Math.abs(o.x - l.x) < l.h && !LABEL_ONLY.test(norm(o.text)));
+  return t.length < 3 || wrapped ? [l] : [{ ...l, text: t.slice(1) }];
+});
+
+/** 一檔都認不出來時，說明卡在哪一步 */
+export function ocrFailReason(lines: OcrLine[]): string {
+  const ls = splitLines(lines.filter((l) => l.text.trim()));
+  if (ls.length < 5) return "圖上幾乎沒有讀到文字，可能太模糊或不是庫存畫面";
+  const c = ls.some((l) => COST_KEY.test(l.text)), s = ls.some((l) => (SHARES_KEY.test(l.text) && !NOT_SHARES.test(l.text)) || LOTS_KEY.test(l.text));
+  if (!c && !s) return "沒有讀到「均價」和「股數」這兩個欄位名稱";
+  if (!c) return "沒有讀到「均價」這個欄位名稱";
+  if (!s) return "沒有讀到「股數」這個欄位名稱";
+  return "有讀到欄位名稱，但下面沒有找到股票名稱和對應的數字（可能只截到表頭，或數字被遮住）";
 }
 
 /**
@@ -287,15 +368,30 @@ function parseBySemanticsUs(ls: OcrLine[]): Row[] {
 }
 
 export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) => string | undefined = () => undefined, partial = false): OcrHolding[] {
-  const ls = splitLines(lines.filter((l) => l.text.trim()));
-  const all = parseByColumns(ls, codeOfName), byCol = all.filter((h) => !h.miss);
-  const bySem = [...parseBySemantics(ls, codeOfName), ...parseBySemanticsUs(ls)];
+  const ls = dropDividendTag(splitLines(lines.filter((l) => l.text.trim())));
+  const two = parseByTwoRows(ls, codeOfName), used = new Set<Row2>();
+  const near = (a: Row, b: Row) => (a.code && a.code === b.code) || Math.abs(a.y - b.y) < 30;
+  // 欄位法和兩列法讀到同一檔：欄位法缺數字就用兩列法；兩邊不同時用「損益 ÷ 報酬率 ＝ 總成本」判斷誰對（12/30：市價、均價被讀成一行時，欄位法會把市價當均價）
+  const byColumns = parseByColumns(ls, codeOfName).map((h) => {
+    const t = two.find((x) => near(x, h));
+    if (!t) return h;
+    used.add(t);
+    if (h.miss) return t.miss ? { ...h, code: h.code || t.code } : t;
+    if (h.cost === t.cost && h.shares === t.shares) return h.code ? h : { ...h, code: t.code, name: t.code ? t.name : h.name };
+    const eh = costGap(h.cost, h.shares, t.pnl, t.pct), et = costGap(t.cost, t.shares, t.pnl, t.pct);
+    if (!t.miss && eh !== undefined && et !== undefined && et < eh) return t;
+    if (!t.miss && eh === undefined && h.cost === t.price) return t;
+    if (t.miss === "cost" && h.cost === t.price) return t; // 沒有均價，欄位法拿到的是市價
+    return h;
+  });
+  const all: Row[] = [...byColumns, ...two.filter((t) => !used.has(t))], byCol = all.filter((h) => !h.miss);
+  const bySem = [...parseBySemantics(ls, codeOfName), ...(two.length ? [] : parseBySemanticsUs(ls))];
   // 欄位法優先；欄位法讀不到的代號，用算術備援補上（同一個位置的就是同一檔，代號讀得不一樣也不能變成兩檔）
   const same = (x: Row, h: Row) => (x.code && x.code === h.code) || (!x.code && x.name === h.name) || Math.abs(x.y - h.y) < 2;
   const full = [...byCol, ...bySem.filter((h) => !byCol.some((x) => same(x, h)))];
   const rows: Row[] = [...full, ...(partial ? all.filter((h) => h.miss && !full.some((x) => same(x, h))) : [])].sort((a, b) => a.y - b.y);
   const seen = new Set<string>();
-  return rows.filter((h) => { const k = h.code || h.name; if (seen.has(k)) return false; seen.add(k); return true; }).map(({ y: _y, ...h }) => h);
+  return rows.filter((h) => { const k = h.code || h.name; if (seen.has(k)) return false; seen.add(k); return true; }).map(({ code, name, market, shares, cost, miss }) => ({ code, name, market, shares, cost, ...(miss ? { miss } : {}) }));
 }
 
 /** 多張截圖（例如台股一張、美股一張）：每張各自辨識再合併；同一檔出現在多張（捲動截圖重疊）只留第一張的。empty＝沒辨識到持股的是第幾張（從 1 起） */
@@ -319,6 +415,8 @@ export function nameLookup(list: { code: string; name: string }[]): (name: strin
     if (m.has(n)) return m.get(n);
     const hits = [...m.entries()].filter(([k]) => n.length >= 3 && (k.startsWith(n) || n.startsWith(k)));
     if (hits.length === 1) return hits[0][1];
+    // 名稱前面多讀到一個字（左邊的小標籤被讀錯，例如「息」讀成「思」）：去掉第一個字後完全相同才算
+    if (n.length >= 4 && m.has(n.slice(1))) return m.get(n.slice(1));
     // 認錯一個字（11/13 e2e：主動統一台股增長 → 主勳統一台股増長）：4 字以上、只差 1～2 個字且唯一
     if (n.length >= 4) {
       const diff = (a: string, b: string) => { let d = Math.abs(a.length - b.length); for (let i = 0; i < Math.min(a.length, b.length); i++) if (a[i] !== b[i]) d++; return d; };

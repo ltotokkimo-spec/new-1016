@@ -9,7 +9,7 @@ import {
   LIVE_MS, refreshSizing, refreshModelViews, saveModelNotes, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, benchCloseOn, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore, refreshDisposalWatch,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
-import { nameLookup, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
+import { nameLookup, ocrFailReason, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
 import { turnRealPlan, TURN_REAL } from "../engine/turnReal";
 import { DEFAULT_TURN_RULE, holdSince, posSignal, turnAcctOrders, turnAcctSource, turnAcctStop, turnAcctStopNow, TOP_UP, TURN_ACCT, type PosSignal, type TurnRule } from "../engine/turnRealAcct";
 import { fileToBase64, recognizeText } from "../lib/ocr";
@@ -1644,7 +1644,7 @@ function PhotoImport({ suggested, planKey }: { suggested: Set<string>; planKey?:
       for (const b64 of b64s) shots.push(await recognizeText(b64));
       const merged = parseOcrShots(shots, lookup);
       const tw = merged.rows.filter((h) => h.code);
-      if (!tw.length) return setErr("截圖裡沒有辨識到持股（要有「股數」和「均價」欄位的庫存畫面），請換一張清楚的庫存截圖");
+      if (!tw.length) return setErr(`截圖裡沒有辨識到持股。原因：${merged.rows.length ? "有讀到股票名稱，但對不到代號" : [...new Set(shots.map(ocrFailReason))].join("；")}。請換一張清楚的庫存截圖`);
       const diff = reconcilePhoto(getState().aiEtf, tw, etfPrice, suggested);
       if (!diff.length) return setErr("截圖和自組 ETF 的持股一樣，不用補記");
       setRows(diff.map((d) => ({ ...d, keep: d.suggested, sharesText: String(d.shares), priceText: d.price ? String(d.price) : "" })));

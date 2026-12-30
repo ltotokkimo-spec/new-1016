@@ -2841,35 +2841,51 @@ function check(ok, name, detail = "") {
     await page.waitForTimeout(500);
     // 11/13 使用者：元大 App 深色「庫存」畫面辨識失敗。照同樣版面畫一張（股票、數字都是虛構的）用真的 ML Kit 辨識：
     // 上方有市值／總成本與按鈕列；表頭兩層「市價／均價」「股數／可下單數」；長名稱換兩行、第二列是「現股」
-    const yB64 = await page.evaluate(() => {
-      const W = 1080, H = 1900, c = document.createElement("canvas"); c.width = W; c.height = H;
+    const drawY = (noHead) => {
+      const W = 1080, H = 2400, c = document.createElement("canvas"); c.width = W; c.height = H;
       const g = c.getContext("2d"), k = W / 882;
       g.fillStyle = "#0a0f1a"; g.fillRect(0, 0, W, H);
       const t = (s, x, y, size, color = "#ffffff", align = "left") => { g.font = `${Math.round(size * k)}px sans-serif`; g.fillStyle = color; g.textAlign = align; g.fillText(s, x * k, y * k); };
       ["下單", "委託", "明細", "庫存", "帳務"].forEach((s, i) => t(s, 115 + i * 146, 108, 34, i === 3 ? "#4fc3f7" : "#ffffff"));
+      // 12/30 使用者的新版面：帳號列、圓餅圖（中間有「報酬 %」）、名稱左邊的「息」小標籤、英文股名、右邊展開箭頭、下方導覽列（帳號與數字都是虛構的）
+      t("證0000-0000000", 50, 205, 38); g.strokeStyle = "#42a5f5"; g.lineWidth = 24 * k; g.beginPath(); g.arc(164 * k, 390 * k, 101 * k, 0, 7); g.stroke(); g.lineWidth = 1;
+      t("報酬", 126, 382, 36); t("-5.32%", 108, 428, 36);
+      ["專家", "自選", "交易", "行情", "e櫃台"].forEach((s, i) => t(s, 180 + i * 146, 1922, 38)); t("※ 注意事項 ※", 10, 1838, 44);
       t("全部", 565, 205, 36); t("含息", 340, 307, 30, "#4fc3f7"); t("不含息", 422, 307, 30); t("幣別：新台幣", 848, 307, 30, "#aaaaaa", "right");
       t("股票市值", 330, 397, 36); t("98,765", 848, 397, 36, "#ffffff", "right"); t("總成本", 357, 462, 36); t("104,320", 848, 462, 36, "#ffffff", "right");
       t("報酬", 357, 527, 36); t("-5,555", 848, 527, 36, "#22c55e", "right");
       ["當沖試算", "維持率", "條件單", "庫存借款"].forEach((s, i) => { g.strokeStyle = "#445"; g.strokeRect((36 + i * 175) * k, 565 * k, 165 * k, 64 * k); t(s, 58 + i * 175, 612, 32); });
       g.fillStyle = "#16223a"; g.fillRect(0, 698 * k, W, 86 * k);
-      t("名稱", 44, 758, 40); t("市價", 408, 732, 28, "#ffffff", "right"); t("均價", 408, 774, 28, "#ffffff", "right"); t("股數", 601, 732, 28, "#ffffff", "right"); t("可下單數", 601, 774, 28, "#ffffff", "right"); t("損益", 817, 758, 40, "#ffffff", "right");
+      if (!noHead) { t("名稱", 44, 758, 40); t("市價", 408, 732, 28, "#ffffff", "right"); t("均價", 408, 774, 28, "#ffffff", "right"); t("股數", 601, 732, 28, "#ffffff", "right"); t("可下單數", 601, 774, 28, "#ffffff", "right"); t("損益", 817, 758, 40, "#ffffff", "right"); }
       const rows = [
         [["主動統一台股", "增長"], "24.02", "25.10", "3,000", "3,000", "-3,240", "-4.30%"],
         [["元大高股息"], "37.10", "36.20", "5,000", "5,000", "4,500", "+2.49%"],
         [["元大台灣50"], "61.00", "--", "15", "15", "915", "--"], // 12/24：券商沒有均價，也要列出來
         [["台泥"], "24.00", "25.50", "2,000", "2,000", "-3,000", "-5.88%"],
-        [["長榮"], "205.50", "210.00", "1,000", "1,000", "-4,500", "-2.14%"],
+        [["長榮"], "205.50", "210.00", "1,000", "0", "-4,500", "-2.14%"], // 今天剛買：可下單數 0
+        [["IET-KY"], "110.00", "100.00", "70", "70", "700", "+10.00%"],
       ];
       rows.forEach((r, j) => {
         const y0 = 790 + j * 150;
         g.strokeStyle = "#334"; g.beginPath(); g.moveTo(0, (y0 + 147) * k); g.lineTo(W, (y0 + 147) * k); g.stroke();
         if (r[0].length > 1) { t(r[0][0], 44, y0 + 28, 26); t(r[0][1], 44, y0 + 62, 26); } else t(r[0][0], 44, y0 + 50, 38);
+        if (j === 0) { g.strokeStyle = "#42a5f5"; g.strokeRect(3 * k, (y0 + 12) * k, 37 * k, 42 * k); t("息", 10, y0 + 43, 24, "#42a5f5"); }
+        g.strokeStyle = "#ffffff"; g.lineWidth = 5 * k; g.beginPath(); g.moveTo(836 * k, (y0 + 62) * k); g.lineTo(850 * k, (y0 + 76) * k); g.lineTo(864 * k, (y0 + 62) * k); g.stroke(); g.lineWidth = 1;
         const col = r[5].startsWith("-") ? "#22c55e" : "#ef4444";
         t(r[1], 408, y0 + 50, 38, "#ffffff", "right"); t(r[3], 601, y0 + 50, 38, "#ffffff", "right"); t(r[5], 817, y0 + 50, 38, col, "right");
         t("現股", 44, y0 + 124, 38, "#bbbbbb"); t(r[2], 408, y0 + 124, 38, "#ffffff", "right"); t(r[4], 601, y0 + 124, 38, "#ffffff", "right"); t(r[6], 817, y0 + 124, 38, col, "right");
       });
       return c.toDataURL("image/png").split(",")[1];
-    });
+    };
+    const yB64 = await page.evaluate(drawY, false), yNoHead = await page.evaluate(drawY, true);
+    // 12/30：表頭整排讀不到（以前會整張失敗）也要認得出來
+    await page.evaluate((b) => window.__srOcrBase64(b), yNoHead);
+    await page.waitForSelector(".import-row, .error", { timeout: 30000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    const nhRows = await page.$$eval(".import-row", (rs) => rs.map((r) => [...r.querySelectorAll("input:not([type=checkbox])")].map((i) => i.value).join("|"))).catch(() => []);
+    log("元大庫存（沒有表頭）辨識", JSON.stringify({ nhRows, raw: await page.evaluate(() => window.__srOcrLast || []).catch(() => []) }).slice(0, 6000));
+    check(["0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => nhRows.includes(x)) && nhRows.some((x) => /\|3000\|25\.1$/.test(x)) && nhRows.some((x) => /\|70\|100$/.test(x)), "元大「庫存」畫面表頭整排讀不到：仍認得出每一檔的股數、均價", JSON.stringify(nhRows).slice(0, 400));
+    if (nhRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     await page.evaluate((b) => window.__srOcrBase64(b), yB64);
     await page.waitForSelector(".import-row, .error", { timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(500);
@@ -2878,7 +2894,7 @@ function check(ok, name, detail = "") {
     const yRaw = await page.evaluate(() => window.__srOcrLast || []).catch(() => []);
     log("元大深色庫存辨識", JSON.stringify({ yRows, yErr, yRaw }).slice(0, 8000));
     await shot("06c3-元大深色庫存辨識");
-    check(["00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => yRows.includes(x)) && yRows.some((x) => /^(0050)?\|15\|$/.test(x)), "元大深色「庫存」畫面（兩層表頭、名稱換行、現股列）辨識出 4 檔的代號、股數、均價；均價「--」的那檔也列出來、均價留空（名稱讀錯就讓使用者補代號）", JSON.stringify({ yRows, yErr }).slice(0, 400));
+    check(["00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5", "2603|1000|210"].every((x) => yRows.includes(x)) && yRows.some((x) => /\|70\|100$/.test(x)) && yRows.some((x) => /^(0050)?\|15\|$/.test(x)), "元大深色「庫存」畫面（兩層表頭、名稱換行、現股列、息標籤、英文股名、可下單數 0）辨識出 5 檔的代號、股數、均價；均價「--」的那檔也列出來、均價留空（名稱讀錯就讓使用者補代號）", JSON.stringify({ yRows, yErr }).slice(0, 400));
     if (yRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     // 12/2 使用者：台股、美股要分開截圖，一次只能選一張太麻煩 → 截圖匯入可一次選多張，各張辨識後合併成同一份確認清單
     const multiAttr = await page.$eval('[data-testid="ocr-input"]', (e) => e.multiple).catch(() => false);
@@ -2889,7 +2905,7 @@ function check(ok, name, detail = "") {
     const mNote = await page.$eval(".sheet", (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "");
     log("多張截圖匯入", JSON.stringify({ multiAttr, mRows, mNote: mNote.slice(0, 300) }));
     await shot("06c4-多張截圖匯入");
-    check(multiAttr && ["2317|3000|198.5", "2603|2000|210", "2882|5000|61.2", "00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5"].every((x) => mRows.includes(x)) && !mRows.includes("2603|1000|210") && /2 張截圖合併辨識出 7 檔/.test(mNote),
+    check(multiAttr && ["2317|3000|198.5", "2603|2000|210", "2882|5000|61.2", "00981A|3000|25.1", "0056|5000|36.2", "1101|2000|25.5"].every((x) => mRows.includes(x)) && !mRows.includes("2603|1000|210") && /2 張截圖合併辨識出 8 檔/.test(mNote),
       "截圖匯入可一次選多張：兩張庫存截圖合併成一份確認清單，重複的 2603 只留第一張的", JSON.stringify({ multiAttr, mRows, mNote: mNote.slice(0, 200) }));
     if (mRows.length) { await page.click('.sheet button[aria-label="返回"]').catch(() => {}); await page.waitForTimeout(500); }
     // 12/2 使用者：口袋「美股（台幣戶）庫存」讀不到。照同樣版面畫一張（代號在名稱上面、成交均價美元、市值總成本台幣、第二檔名稱是英文），用真的 ML Kit 辨識

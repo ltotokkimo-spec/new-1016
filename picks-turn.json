@@ -2008,6 +2008,36 @@
    "date": "20261230",
    "stop": 74.89,
    "source": "剛轉強"
+  },
+  {
+   "code": "3045",
+   "name": "台灣大",
+   "market": "TWSE",
+   "price": 129,
+   "score": 0,
+   "reasons": [
+    "離 20 日線 1.9%、RSI 56、MACD 翻正 1 天",
+    "外資＋投信近 5 日 買超 556 張"
+   ],
+   "dataDate": "20261231",
+   "tags": {
+    "votes": 0,
+    "votesOrig": 0,
+    "of": 2,
+    "disposal": "無",
+    "flowSellBuy": false,
+    "above40": false,
+    "ret1w": 0.0279,
+    "asOf": {
+     "model": "20261230",
+     "disposal": "20261230",
+     "flow": "20261230"
+    }
+   },
+   "id": "20261231-3045",
+   "date": "20261231",
+   "stop": 118.68,
+   "source": "剛轉強"
   }
  ]
 }

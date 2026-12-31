@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyEtf, type AiEtf, type EtfTrade } from "../src/engine/aiEtf";
-import { holdSince, pinStops, posSignal, topUpProgress, turnAcctOrders, turnAcctStop, turnAcctStopNow } from "../src/engine/turnRealAcct";
+import { halfSellSignal, holdSince, pinStops, posSignal, topUpProgress, turnAcctOrders, turnAcctStop, turnAcctStopNow } from "../src/engine/turnRealAcct";
 
 const T = (id: string, date: string, code: string, side: "buy" | "sell", shares: number, price: number, extra: Partial<EtfTrade> = {}): EtfTrade => ({ id, date, code, name: code, side, shares, price, benchPrice: 100, ...extra });
 const acct = (trades: EtfTrade[], budget = 100_000): AiEtf => ({ ...emptyEtf(budget), trades });
@@ -161,5 +161,30 @@ describe("補到目標比例（12/30）：分 3 天、只補不賣", () => {
     const up = [...a.trades, T("2", "20261214", "3000", "buy", 100, 120)];
     expect(turnAcctStopNow(110 * 1.001425, pinStops(a, up), "3000")).toBeCloseTo(turnAcctStop(110 * 1.001425), 2);
     expect(pinStops({ ...a, trades: low, stops: s1 }, [...low, T("3", "20261215", "3000", "sell", 200, 90)])!["3000"]).toBeUndefined();
+  });
+});
+
+describe("漲 30% 先賣一半的提示（1/1）", () => {
+  const buy = [T("1", "20261201", "2603", "buy", 11, 100)];
+  const P = (shares = 11) => ({ code: "2603", shares, avgCost: 100 });
+  it("收盤漲到均價 +30% 才提示，建議賣一半（無條件捨去）", () => {
+    expect(halfSellSignal(buy, P(), 129.9).hit).toBe(false);
+    expect(halfSellSignal(buy, P(), 130)).toMatchObject({ hit: true, shares: 5 });
+    expect(halfSellSignal(buy, P(), undefined).hit).toBe(false);
+  });
+  it("只有 1 股不提示；賣過一部分就不再提示；全部賣光重新買進後重新計算", () => {
+    expect(halfSellSignal(buy, P(1), 150).hit).toBe(false);
+    const part = [...buy, T("2", "20261210", "2603", "sell", 5, 130)];
+    expect(halfSellSignal(part, P(6), 150)).toMatchObject({ hit: false, done: true });
+    const again = [...part, T("3", "20261211", "2603", "sell", 6, 130), T("4", "20261215", "2603", "buy", 10, 100)];
+    expect(halfSellSignal(again, P(10), 150)).toMatchObject({ hit: true, done: false, shares: 5 });
+  });
+  it("提示中或已先賣一半的，不會又列「補到目標比例」買回來；也不會自動列賣單", () => {
+    const run = (trades: EtfTrade[]) => turnAcctOrders({ etf: acct(trades), newBuys: [], price: () => 140, weak: false, name: nm, topUp: { weight: () => 0.1, price: () => 140, day: "20261216" } });
+    for (const t of [buy, [...buy, T("2", "20261210", "2603", "sell", 5, 130)]]) {
+      const r = run(t);
+      expect(r.orders).toEqual([]);
+      expect(r.skipped.some((x) => x.code === "2603" && /30%/.test(x.why))).toBe(true);
+    }
   });
 });

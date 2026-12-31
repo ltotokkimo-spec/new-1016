@@ -1701,13 +1701,27 @@ function check(ok, name, detail = "") {
       await page.evaluate(() => document.querySelector('[data-testid="turnacct-topup"]')?.scrollIntoView({ block: "start" })); await page.evaluate(() => window.scrollBy(0, -140)).catch(() => {});
       await sleep(400); await shot("05d6-剛轉強實單補買");
     }
-    // 清掉這兩筆測試資料，不影響後面的檢查
+    { // 1/1 使用者：剛轉強實單「漲 30% 可先賣一半」只提示、不列賣單。用遠低於現價的假成交價記一筆中華電
+      await page.click('[data-testid="dualreal-manual"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="dualreal-manual"]')?.click()));
+      await page.fill('[data-testid="manual-code"]', "2412"); await page.fill('[data-testid="manual-shares"]', "7"); await page.click('[data-testid="dualreal-px-manual"]').catch(() => {});
+      await page.fill('[data-testid="manual-price"]', "100");
+      await page.click('[data-testid="manual-save"]', { timeout: 10000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="manual-save"]')?.click()));
+      await page.waitForSelector('[data-testid="turnacct-half"]', { timeout: 20000 }).catch(() => {});
+      await page.waitForFunction(() => (window.__srWatch || []).some((x) => x.acct === "turn" && x.code === "2412"), null, { timeout: 60000 }).catch(() => {});
+      const hf = await page.evaluate(() => ({ rows: [...document.querySelectorAll('[data-testid="turnacct-pos-item"]')].map((e) => ({ t: e.innerText.replace(/\s+/g, " ").slice(0, 200), half: e.querySelector('[data-testid="turnacct-half"]')?.innerText.replace(/\s+/g, " ") || "" })), sells: [...document.querySelectorAll('[data-testid="turnacct"] [data-testid="dualreal-order"]')].map((e) => e.innerText.replace(/\s+/g, " ")).filter((t) => /2412/.test(t)), watch: (window.__srWatch || []).filter((x) => x.acct === "turn").map((x) => ({ code: x.code, half: x.half, since: x.since })) }));
+      log("剛轉強實單先賣一半", JSON.stringify(hf).slice(0, 900));
+      check(hf.rows.some((r) => /2412/.test(r.t) && /漲 30%，可先賣一半（3 股）/.test(r.half)) && hf.rows.filter((r) => !/2412/.test(r.t)).every((r) => !r.half) && !hf.sells.length, "剛轉強實單：漲過 30% 的持股提示可先賣一半，其他持股沒有，也不列進下單清單", JSON.stringify(hf).slice(0, 500));
+      check(hf.watch.some((w) => w.code === "2412" && w.half === true && /^\d{8}$/.test(w.since)), "剛轉強實單：先賣一半的提醒已交給手機背景檢查", JSON.stringify(hf.watch));
+      await page.evaluate(() => document.querySelector('[data-testid="turnacct-half"]')?.scrollIntoView({ block: "center" }));
+      await sleep(400); await shot("05d7-剛轉強實單先賣一半");
+    }
+    // 清掉這三筆測試資料，不影響後面的檢查
     await page.evaluate(async () => { const t = [...document.querySelectorAll('[data-testid="turnacct-trades-box"] summary')][0]; t?.click(); });
     await sleep(300);
     // 12/17：#670、#671 第 2 台在這裡跳出的「是不是記錯」確認框沒被按掉（模擬器上 dialog 事件晚到），之後的點擊全部卡住
     // → 刪測試資料時暫時讓 window.confirm 直接回「確定」，不經過原生對話框；刪完還原
     await page.evaluate(() => { window.__srConfirm = window.confirm; window.confirm = () => true; });
-    for (let k = 0; k < 2; k++) { await page.evaluate(() => { const b = document.querySelector('[data-testid="turnacct-trade-del"]'); b?.scrollIntoView({ block: "center" }); b?.click(); }); await sleep(600); }
+    for (let k = 0; k < 3; k++) { await page.evaluate(() => { const b = document.querySelector('[data-testid="turnacct-trade-del"]'); b?.scrollIntoView({ block: "center" }); b?.click(); }); await sleep(600); }
     await page.waitForFunction(() => !document.querySelector('[data-testid="turnacct-pos-item"]'), null, { timeout: 10000 }).catch(() => {});
     await page.evaluate(() => { if (window.__srConfirm) window.confirm = window.__srConfirm; delete window.__srConfirm; });
     log("剛轉強實單測試資料清除", JSON.stringify(await page.evaluate(() => ({ pos: document.querySelectorAll('[data-testid="turnacct-pos-item"]').length, trades: document.querySelectorAll('[data-testid="turnacct-trade"]').length }))));

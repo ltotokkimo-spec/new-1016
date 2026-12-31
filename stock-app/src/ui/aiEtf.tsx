@@ -11,7 +11,7 @@ import {
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, ocrFailReason, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
 import { turnRealPlan, TURN_REAL } from "../engine/turnReal";
-import { DEFAULT_TURN_RULE, holdSince, posSignal, turnAcctOrders, turnAcctSource, turnAcctStop, turnAcctStopNow, TOP_UP, TURN_ACCT, type PosSignal, type TurnRule } from "../engine/turnRealAcct";
+import { DEFAULT_TURN_RULE, halfSellSignal, holdSince, posSignal, turnAcctOrders, turnAcctSource, turnAcctStop, turnAcctStopNow, TOP_UP, TURN_ACCT, type PosSignal, type TurnRule } from "../engine/turnRealAcct";
 import { fileToBase64, recognizeText } from "../lib/ocr";
 import type { Scored } from "../engine/score";
 import type { VirtualEtf } from "../engine/virtualEtf";
@@ -1163,7 +1163,13 @@ function TurnAcctScreen() {
               <div class="row" style={{ justifyContent: "space-between", alignItems: "center", flexWrap: "nowrap", gap: "8px", padding: "6px 0", borderBottom: "1px solid var(--line)", fontSize: "13px" }} data-testid="turnacct-pos-item">
                 <span style={{ flex: 1, minWidth: 0 }}>{p.name} <span class="muted num">{p.code}</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= asOfDay ? live[p.code] : undefined} close={etfPrice(p.code)} tid="turnacct-pxpill" /><ModelTag code={p.code} note /><ModelNoteText code={p.code} /><br />
                   <span class="muted num" style={{ fontSize: "12px" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・佔 {(w * 100).toFixed(1)}%</span><br />
-                  <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}{px && px <= stop ? <b style={{ color: "#d32f2f", marginLeft: "6px" }} data-testid="turnacct-broke">{(etfPrice(p.code) ?? Infinity) <= stop ? "收盤已跌破停損" : "盤中跌破停損・收盤仍在下面才賣"}</b> : null}<span class="muted">{trailing ? `・移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%` : "・買進價 −8%"}{day ? `・${day}` : ""}</span></span></span>
+                  <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}{px && px <= stop ? <b style={{ color: "#d32f2f", marginLeft: "6px" }} data-testid="turnacct-broke">{(etfPrice(p.code) ?? Infinity) <= stop ? "收盤已跌破停損" : "盤中跌破停損・收盤仍在下面才賣"}</b> : null}<span class="muted">{trailing ? `・移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%` : "・買進價 −8%"}{day ? `・${day}` : ""}</span></span>
+                  {(() => { // 1/1 使用者：漲 30% 先賣一半的提示（只用收盤價，賣過一部分就不再提示）
+                    const h = halfSellSignal(etf.trades, p, etfPrice(p.code));
+                    if (!h.hit) return null;
+                    const why = `${p.name} 收盤 ${fmtPrice(etfPrice(p.code) ?? NaN)}，比均價 ${fmtPrice(p.avgCost)} 高 ${fmtPct(h.gain, 1)}，已漲過 30%。\n\n可以考慮先賣一半（${h.shares.toLocaleString()} 股），剩下的照移動停損續抱。\n\n回測（剛轉強買法）：先賣一半年化 +72%、最大跌幅 −6.2%；不先賣 +86%、−8.4%。也就是少賺一些，換比較小的跌幅。\n\n只是提醒，不會自動賣；賣出後記一筆成交，提示就會消失。`;
+                    return <div style={{ marginTop: "4px" }}><button class="tp-light" onClick={() => window.alert(why)} data-testid="turnacct-half"><span class="light" />漲 30%，可先賣一半（{h.shares.toLocaleString()} 股）</button></div>;
+                  })()}</span>
                 <span class={`num ${cls(r)}`} style={{ textAlign: "right", whiteSpace: "nowrap", flex: "none" }}>{Number.isFinite(r) ? <>報酬 {fmtPct(r, 1)}</> : "—"}<br /><span style={{ fontSize: "12px" }}>{px ? <>損益 {signedMoney((px - p.avgCost) * p.shares)} 元</> : ""}</span></span>
               </div>
             );

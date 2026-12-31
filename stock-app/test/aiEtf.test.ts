@@ -366,7 +366,7 @@ describe("Claude Pro 實際回覆（11/9 使用者貼上）", () => {
   });
 });
 
-import { takeProfitSignal } from "../src/engine/aiEtf";
+import { takeProfitSignal, TAKE_PROFIT_DUAL } from "../src/engine/aiEtf";
 describe("達標離場綠燈（獲利 ≥ +10% 且跌破 5 日線）", () => {
   const bars = [100, 112, 118, 120, 121].map((c, i) => ({ date: `2026110${i + 3}`, close: c })); // 11/03～11/07
   it("獲利達標、現價跌破 5 日線 → 亮", () => {
@@ -379,6 +379,9 @@ describe("達標離場綠燈（獲利 ≥ +10% 且跌破 5 日線）", () => {
   });
   it("跌破 5 日線但獲利不到 10% → 不亮", () => {
     expect(takeProfitSignal(110, 114, bars, "20261110").hit).toBe(false);
+    // 1/1：雙引擎實單門檻 +30%：賺 14% 不算，賺 34% 才算
+    expect(takeProfitSignal(100, 114, bars, "20261110", TAKE_PROFIT_DUAL).hit).toBe(false);
+    expect(takeProfitSignal(85, 114, bars, "20261110", TAKE_PROFIT_DUAL).hit).toBe(true);
   });
   it("今天已有日 K 時不重複算今天；資料不足不亮", () => {
     const withToday = [...bars, { date: "20261110", close: 114 }];

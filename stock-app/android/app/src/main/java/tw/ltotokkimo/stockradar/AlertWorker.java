@@ -29,7 +29,7 @@ import org.json.JSONObject;
  * 背景檢查持股（AlertsPlugin 排程，每 15 分鐘一次）：只在台北時間週一到週五 9:00～15:00 抓證交所即時價。
  * 跌破停損：盤中 9:00～13:35 檢查。達標離場（12/14 使用者：改成收盤後才判斷）：只在 13:35～15:00 用收盤價檢查。
  * 跌破停損：現價 ≤ 停損價（停損價不高於均價時）。
- * 達標離場：獲利 ≥ +10% 且現價跌破 5 日線（現價 < 前 4 天收盤平均），或停損價高於均價（停利價）且現價 ≤ 停利價。
+ * 達標離場：獲利 ≥ 門檻（我的實單 +10%、雙引擎實單 +30%，App 用 tp 傳來）且現價跌破 5 日線（現價 < 前 4 天收盤平均），或停損價高於均價（停利價）且現價 ≤ 停利價。
  * 同一個帳戶、同一檔、同一種警示，一天只通知一次。和 App 畫面上的紅綠燈用同一套條件。
  */
 public class AlertWorker extends Worker {
@@ -89,6 +89,9 @@ public class AlertWorker extends Worker {
                 // 剛轉強實單（12/3）：停損＝買進價 −8%（App 算好傳來，永遠低於均價）；另一個賣出條件是持有滿 20 個交易日後跌破 20 日線（age、ma20 由 App 每天傳來），沒有「獲利 10% 跌破 5 日線」那條
                 if ("turn".equals(acctKey)) {
                     double ma20 = it.optDouble("ma20", Double.NaN), age = it.optDouble("age", Double.NaN);
+                    // 1/1：收盤漲到均價 +30% 提醒先賣一半（half＝這一輪還沒賣過）；同一輪持有只通知一次
+                    if (closed && it.optBoolean("half", false) && avg > 0 && p / avg - 1 >= 0.30 - 1e-9) send(ctx, sp, ed, "once", acctKey + code + it.optString("since", "") + "half", "💰 " + acct + "：" + name + " 漲 30%，可先賣一半",
+                            String.format(Locale.US, "%s %s 收盤 %s，比均價 %s 高 %+.1f%%。只是提醒，不會自動賣出；剩下的照移動停損", name, code, fmt(p), fmt(avg), (p / avg - 1) * 100));
                     if (!intraday) continue;
                     if (stop > 0 && p <= stop) send(ctx, sp, ed, today, acctKey + code + "stop", "⚠ " + acct + "：" + name + " 跌破停損",
                             String.format(Locale.US, "%s %s 現價 %s ≤ 停損 %s（買進價 −8%% 或最高價 −12%% 的移動停損，均價 %s）", name, code, fmt(p), fmt(stop), fmt(avg)));
@@ -98,7 +101,7 @@ public class AlertWorker extends Worker {
                 }
                 boolean lock = stop > avg && avg > 0;
                 boolean stopHit = intraday && !lock && stop > 0 && p <= stop;
-                boolean tpHit = closed && (avg > 0 && p / avg - 1 >= 0.10 && !Double.isNaN(ma4) && p < ma4) || (closed && lock && p <= stop);
+                boolean tpHit = closed && (avg > 0 && p / avg - 1 >= it.optDouble("tp", 0.10) && !Double.isNaN(ma4) && p < ma4) || (closed && lock && p <= stop);
                 if (stopHit) send(ctx, sp, ed, today, it.optString("acct") + code + "stop", "⚠ " + acct + "：" + name + " 跌破停損",
                         String.format(Locale.US, "%s %s 現價 %s ≤ 停損 %s（均價 %s）", name, code, fmt(p), fmt(stop), fmt(avg)));
                 if (tpHit) send(ctx, sp, ed, today, it.optString("acct") + code + "tp", "🔴 " + acct + "：" + name + " 達標離場",

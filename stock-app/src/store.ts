@@ -42,8 +42,8 @@ import { stampHoldings } from "./engine/holdStop";
 import { setAlertWatch, type AlertWatchItem } from "./lib/alerts";
 import { parseRevenue, revenueUrls, type Revenue } from "./data/revenue";
 import { DUAL_REAL } from "./engine/dualReal";
-import { TURN_ACCT, DEFAULT_TURN_RULE, holdSince, pinStops, turnAcctStop, turnAcctStopNow, type TurnRule } from "./engine/turnRealAcct";
-import { applyTrail, editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, trailPeak, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
+import { TURN_ACCT, DEFAULT_TURN_RULE, halfSold, holdSince, pinStops, turnAcctStop, turnAcctStopNow, type TurnRule } from "./engine/turnRealAcct";
+import { applyTrail, editPositionTrades, emptyEtf, etfAlerts, isOffList, liquidityCut, pickCandidates, positions as etfPositions, recordNav, stopOf, TAKE_PROFIT_DUAL, trailPeak, valuate, type AiEtf, type EtfTrade } from "./engine/aiEtf";
 
 // Claude 每個交易日收盤後更新的虛擬自組 ETF（存在 GitHub 分支上，App 只讀取顯示）
 export const WEEKLY_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/WEEKLY.md"; // 週報（11/28：每週六檢視）
@@ -1857,7 +1857,7 @@ export async function syncAlertWatch() {
         if (past.length === 4) ma4 = past.reduce((a, b) => a + b, 0) / 4;
       } catch { /* 沒有日 K 就只盯停損 */ }
       // 停損價含移動停損 12%（applyTrailing 已把 etf.stops 往上拉）；剛轉強實單的起始停損是買進價 −8%，其餘帳戶是自己設的或預設成本 −10%
-      items.push({ code: p.code, name: p.name, acct, ex: mkt === "TPEX" ? "otc" : "tse", avg: p.avgCost, stop: acct === "turn" ? turnAcctStopNow(p.avgCost, etf.stops, p.code) : stopOf(p, etf.stops).stop, ...(acct === "turn" ? {} : { ma4 }) });
+      items.push({ code: p.code, name: p.name, acct, ex: mkt === "TPEX" ? "otc" : "tse", avg: p.avgCost, stop: acct === "turn" ? turnAcctStopNow(p.avgCost, etf.stops, p.code) : stopOf(p, etf.stops).stop, ...(acct === "turn" ? { half: Math.floor(p.shares / 2) >= 1 && !halfSold(etf.trades, p.code), since: holdSince(etf.trades, p.code) ?? "" } : { ma4 }), ...(acct === "dual" ? { tp: TAKE_PROFIT_DUAL } : {}) });
     }
   }
   // 12/21 起：持股頁新加入的個股（since ≥ 20261221）接上移動停損通知；停損＝max(成本×0.92, 加入後最高×0.88)，背景檢查自己也會用即時價把最高價往上更新
@@ -1867,6 +1867,7 @@ export async function syncAlertWatch() {
       items.push({ code: h.code, name: h.name, acct: "hold", ex: h.market === "TPEX" ? "otc" : "tse", avg: h.cost, stop: Math.max(h.cost * 0.92, (h.peak ?? 0) * 0.88), since: h.since, peak: h.peak });
     }
   }
+  (globalThis as any).__srWatch = items; // 自動測試用：確認交給背景檢查的門檻
   await setAlertWatch(items);
 }
 const HOLD_ALERT_SINCE = "20261221";

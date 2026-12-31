@@ -64,6 +64,28 @@ export function holdSince(trades: EtfTrade[], code: string): string | undefined 
   return sh > 0 ? d : undefined;
 }
 
+/**
+ * 漲 30% 先賣一半的提示（1/1 使用者選：只放剛轉強實單；只提醒，不列進下單清單、不會自動賣）。
+ * 收盤價比均價高 ≥ 30%、這一輪持有還沒賣過、至少 2 股才提示；shares＝建議賣的股數（一半，無條件捨去）。
+ * 12/20 回測（剛轉強買法）：年化 +86% → +72%、最大跌幅 −8.4% → −6.2%，是少賺一些換比較小的跌幅。
+ */
+export const HALF_GAIN = 0.3;
+export function halfSellSignal(trades: EtfTrade[], p: { code: string; shares: number; avgCost: number }, close: number | undefined): { hit: boolean; done: boolean; gain: number; shares: number } {
+  const done = halfSold(trades, p.code), gain = close && close > 0 && p.avgCost > 0 ? close / p.avgCost - 1 : NaN;
+  const shares = Math.floor(p.shares / 2);
+  return { hit: !done && shares >= 1 && gain >= HALF_GAIN - 1e-9, done, gain, shares };
+}
+/** 這一輪持有（從 0 股買進後）是不是已經賣過一部分 */
+export function halfSold(trades: EtfTrade[], code: string): boolean {
+  const since = holdSince(trades, code);
+  if (!since) return false;
+  let sh = 0, sold = false;
+  for (const t of trades.filter((x) => x.code === code && !x.adj).sort((a, b) => a.date.localeCompare(b.date))) {
+    if (t.side === "buy") { if (sh <= 0) sold = false; sh += t.shares; } else { sh = Math.max(0, sh - t.shares); sold = true; }
+  }
+  return sold;
+}
+
 /** 由日 K 算持有天數與 20 日均線：age＝買進日（含）起的 K 線根數 − 1（買進當天是第 0 天） */
 export function posSignal(bars: { date: string; close: number }[], since: string | undefined): PosSignal {
   const xs = bars.filter((b) => Number.isFinite(b.close) && b.close > 0).sort((a, b) => a.date.localeCompare(b.date));
@@ -153,6 +175,9 @@ export function turnAcctOrders(o: {
       const x = px(p.code)!, target = w.get(p.code)! * scale, now = (p.shares * x) / nav, stop = turnAcctStopNow(p.avgCost, o.etf.stops, p.code);
       if (target - now <= target * TOP_UP.band) return [];
       if (x <= stop) { skipped.push({ code: p.code, name: p.name, why: `現價在停損價 ${stop} 之下，不補買` }); return []; }
+      // 1/1：漲 30% 提示先賣一半的，不能又叫人買回來
+      const hs = halfSellSignal(o.etf.trades, p, o.price(p.code) ?? x);
+      if (hs.gain >= HALF_GAIN && (hs.hit || hs.done)) { skipped.push({ code: p.code, name: p.name, why: hs.done ? "漲過 30% 已先賣一部分，不再補買回來" : "已漲 30% 以上，提示先賣一半，不補買" }); return []; }
       const want = Math.floor(((target - now) * nav) / x);
       return want > 0 ? [{ p, x, target, now, want, n: 0 }] : [];
     });

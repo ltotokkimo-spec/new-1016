@@ -1191,7 +1191,8 @@ function check(ok, name, detail = "") {
       log(`指數詳細報價 ${nm}`, JSON.stringify(stats));
       check(/開盤 [\d,.]+/.test(stats.stats) && /昨收 [\d,.]+/.test(stats.stats) && /最高 [\d,.]+/.test(stats.stats) && /最低 [\d,.]+/.test(stats.stats), `${nm}：顯示今日開盤、昨收、最高、最低`, stats.stats.slice(0, 160));
       check(/52 週高 [\d,.]+/.test(stats.stats) && /目前在 52 週區間的 \d+% 位置/.test(stats.range), `${nm}：顯示 52 週高低與目前位置`, stats.range);
-      check(/近 1 週 [+-]?\d+\.\d+%/.test(stats.ret) && /近 1 月 [+-]?\d+\.\d+%/.test(stats.ret) && /20 日線 [\d,.]+/.test(stats.ret), `${nm}：顯示區間報酬與均線`, stats.ret);
+      if (!ix.chart && /走勢圖下載失敗/.test(ix.text)) log("警告（參考項目，不擋發布）", `${nm}：日 K 來源抓不到，區間報酬與均線沒得算`); // 1/1：國外來源一時抓不到；區間報酬是用日 K 算的
+      else check(/近 1 週 [+-]?\d+\.\d+%/.test(stats.ret) && /近 1 月 [+-]?\d+\.\d+%/.test(stats.ret) && /20 日線 [\d,.]+/.test(stats.ret), `${nm}：顯示區間報酬與均線`, stats.ret);
     }
     // 前後一致：圖上最新一根的漲跌（對前一根收盤）要和上方標題的漲跌幅一致，否則代表中間少了交易日
     const hp = /（([+-]?[\d.]+)%）/.exec(ix.text), ip = /([+-][\d.]+)%\s*$/.exec(ix.info);
@@ -2375,7 +2376,7 @@ function check(ok, name, detail = "") {
   await page.fill("#etf-shares", "1");
   await page.fill("#etf-price", "100"); // 成本壓低：興櫃現價會變動（10/27 從約 980 跌到 900；12/18 跌到 450，成本 500 也觸發 −10% 停損提醒），這裡只測非選股清單標示
   await page.click('[data-testid="etf-trade-save"]');
-  await page.waitForSelector('[data-testid="off-list"]', { timeout: 10000 }).catch(() => {});
+  await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="off-list"]')].some((x) => /7861|貝爾威勒/.test(x.parentElement.innerText)), null, { timeout: 15000 }).catch(() => {}); // 1/1：畫面上本來就有別檔的標籤，要等到剛記的這一檔出現
   const offRows = await page.$$eval('[data-testid="off-list"]', (xs) => xs.map((x) => x.parentElement.innerText.replace(/\s+/g, " ")));
   const offDiag = await page.evaluate(() => ({ formOpen: !!document.querySelector('[data-testid="etf-trade-form"]'), formErr: document.querySelector('[data-testid="etf-trade-form"] .error')?.innerText || "", trades: (document.querySelector('[data-testid="etf-trades"]')?.innerText || "").replace(/\s+/g, " ").slice(0, 200) }));
   log("非選股清單", JSON.stringify({ offRows, ...offDiag }));

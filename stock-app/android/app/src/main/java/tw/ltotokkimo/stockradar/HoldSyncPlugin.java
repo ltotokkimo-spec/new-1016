@@ -31,6 +31,7 @@ public class HoldSyncPlugin extends Plugin {
     static final String API = "https://api.github.com/repos/";
     static final String FILE = "holdings.json";
     static final String PENDING = "holdings-pending.json";
+    static final String PNL = "pnl.json"; // 1/1 使用者：損益表，只讀不寫
     static final Pattern REPO = Pattern.compile("[A-Za-z0-9-]{1,39}/[A-Za-z0-9._-]{1,100}");
     static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_]{20,255}");
     private final ExecutorService pool = Executors.newSingleThreadExecutor(); // 一次只跑一個，不會兩次上傳互相蓋掉
@@ -75,14 +76,19 @@ public class HoldSyncPlugin extends Plugin {
         pool.execute(() -> call.resolve(result(upload(json))));
     }
 
-    /** 沒有待確認檔回 none；內容只交給畫面顯示，不寫 log */
+    /** 沒有這個檔回 none；內容只交給畫面顯示，不寫 log */
     @PluginMethod
-    public void pending(PluginCall call) {
+    public void pending(PluginCall call) { read(call, PENDING); }
+
+    @PluginMethod
+    public void pnl(PluginCall call) { read(call, PNL); }
+
+    private void read(PluginCall call, String file) {
         pool.execute(() -> {
             String c = checkRepo();
             if (!"ok".equals(c)) { call.resolve(result(c)); return; }
             try {
-                Res r = call("GET", "/contents/" + PENDING, null);
+                Res r = call("GET", "/contents/" + file, null);
                 if (r.code != 200) { call.resolve(result(r.code == 404 ? "none" : codeOf(r))); return; }
                 JSObject o = result("ok");
                 o.put("json", new String(Base64.decode(r.body.getString("content"), Base64.DEFAULT), "UTF-8"));

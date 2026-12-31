@@ -450,3 +450,19 @@ button.flow-row { border: 0; border-top: 1px solid var(--line); background: none
 .hc-foot > details > summary { text-align: right; padding: 5px 0; }
 .hc-grid .num, .hcard .hc-stop { font-family: var(--font); font-variant-numeric: tabular-nums; letter-spacing: -0.2px; }
 .hc-grid .hc-s, .hc-grid .hc-s .num { letter-spacing: -0.5px; }
+/* 損益表（1/1） */
+.pnl-seg { display: grid; }
+.pnl-seg button { white-space: nowrap; }
+.pnl-nav { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0; }
+.pnl-nav .btn { min-width: 48px; font-size: 20px; line-height: 1; }
+.pnl-facts { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; line-height: 1.7; }
+.pnl-two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line); }
+.pnl-list { padding-top: 4px; padding-bottom: 4px; }
+.pnl-list > summary { padding: 8px 0; cursor: pointer; }
+.pnl-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.55; }
+.pnl-row:first-child { border-top: 0; }
+.pnl-l { min-width: 0; overflow-wrap: anywhere; }
+.pnl-l b { font-size: 15px; }
+.pnl-r { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pnl-r b { font-size: 15.5px; }
+.pnl-est { display: inline-block; margin-left: 3px; padding: 0 4px; border-radius: 5px; background: var(--hold-bg); color: var(--hold); font-size: 11px; font-weight: 700; }

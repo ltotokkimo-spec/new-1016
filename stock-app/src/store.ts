@@ -75,7 +75,8 @@ import type { ModelNote } from "./engine/aiEtf";
 import { insertTrades } from "./engine/tradeCheck";
 import { asOfDay, fixBench, type Closes } from "./engine/benchFix";
 import { syncBackoff, syncError, syncKey, syncPayload } from "./engine/syncPayload";
-import { syncClear, syncConfigure, syncInfo, syncPending, syncPush, syncTest } from "./lib/holdSync";
+import { syncClear, syncConfigure, syncInfo, syncPending, syncPnl, syncPush, syncTest } from "./lib/holdSync";
+import { pnlError, readPnl } from "./engine/pnlBook";
 import { addDone, applyPending, readPending, type PendingDone, type PendingItem } from "./engine/holdPending";
 import type { CodeBook } from "./engine/codeCheck";
 export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string; vol_pct?: number }
@@ -173,6 +174,7 @@ export interface State {
   reports: Record<string, AiReport>; // key: "stock:2330:20261016" / "brief:20261016"
   holdPending?: { json: unknown; sig: string }; // 私人庫裡待確認的持股變更（只放記憶體，不存手機）
   pendingOpen?: boolean;
+  pnlBook?: { json?: unknown; okAt?: number; err?: string }; // 損益表（私人庫的 pnl.json，只讀）；存手機，離線也看得到
   pendingDone: PendingDone[]; // 已套用／略過的（最近 100 筆）
   holdSync?: { on: boolean; key?: string; okAt?: number; err?: string; errAt?: number }; // 同步到私人庫的開關與上次結果（金鑰在原生端，不在這裡）
   prices: Record<string, { name: string; close: number; market?: "TWSE" | "TPEX"; sector?: string; value?: number; hasMonth?: boolean }>; // value 成交金額、hasMonth 一個月前有沒有收盤價：用來寫「為什麼沒評分」
@@ -367,6 +369,8 @@ async function initInner() {
   if (hsy0) set({ holdSync: hsy0 });
   const pd0 = await kv.get<PendingDone[]>("pendingDone");
   if (pd0) set({ pendingDone: pd0 });
+  const pn0 = await kv.get<State["pnlBook"]>("pnlBook");
+  if (pn0 && state.holdSync?.on) set({ pnlBook: pn0 });
   const dr0 = await kv.get<AiEtf>("dualReal");
   if (dr0) set({ dualReal: dr0 });
   const ta0 = await kv.get<AiEtf>("turnAcct");
@@ -1734,6 +1738,25 @@ export async function checkPending(force = false): Promise<string> {
     return ""; // 離線或連線失敗：不打擾，下次再讀
   } finally { pendingBusy = false; }
 }
+// ---------- 損益表（1/1）：只讀私人庫的 pnl.json；App 不自己記賣出，避免重複 ----------
+let pnlBusy = false, pnlAt = 0;
+async function savePnl(v: State["pnlBook"]) { set({ pnlBook: v }); await kv.set("pnlBook", v ?? null); }
+const dropPnl = () => { pnlAt = 0; return savePnl(undefined); }; // 關掉同步、換庫、清金鑰：手機上的損益資料一起清掉
+export async function loadPnl(force = false): Promise<void> {
+  if (pnlBusy || !state.loaded || !state.holdSync?.on || (!force && Date.now() - pnlAt < 60_000)) return;
+  pnlBusy = true;
+  try {
+    const inf = await syncInfo(), id = inf?.repo;
+    let r: { code: string; json?: string } = inf && (!inf.tokenSet || !inf.repo) ? { code: "unset" } : await syncPnl(), json: unknown;
+    if (r.code === "ok") { try { json = JSON.parse(r.json ?? ""); } catch { r = { code: "bad_data" }; } }
+    if (!state.holdSync?.on || (await syncInfo())?.repo !== id) return; // 下載途中關掉同步或換庫
+    const bad = r.code === "ok" ? readPnl(json).err : pnlError(r.code);
+    if (!bad) { pnlAt = Date.now(); await savePnl({ json, okAt: Date.now() }); }
+    else await savePnl({ ...state.pnlBook, err: bad }); // 讀不到：留著上次下載的，並說明原因
+  } finally { pnlBusy = false; }
+}
+if (typeof window !== "undefined") (window as any).__srPnl = (json: string | null, err?: string) => { set({ pnlBook: json === null ? undefined : { json: JSON.parse(json), okAt: Date.now(), ...(err ? { err } : {}) } }); }; // 自動測試用：假資料看畫面，不存手機
+
 /** 只處理畫面上勾選的；不能套用的只能略過 */
 export async function resolvePending(items: PendingItem[], result: PendingDone["result"]) {
   // 以現在的持股重新判斷：畫面開著時持股可能已經改過
@@ -1750,13 +1773,13 @@ export async function resolvePending(items: PendingItem[], result: PendingDone["
 }
 export const openPending = (on: boolean) => set({ pendingOpen: on });
 if (typeof window !== "undefined") (window as any).__srPending = (json: string) => { setPending(json); return { items: pendingView().items.length, ready: codeBook().ready, holdings: state.holdings, done: state.pendingDone, books: [state.aiEtf, state.dualReal, state.turnAcct] }; }; // 自動測試用：畫面與套用流程（讀取在原生端）
-export async function setSyncOn(on: boolean) { clearTimeout(syncTimer); syncFails = 0; await saveSync({ on, ...(on ? {} : { err: undefined, errAt: undefined }) }); if (on) scheduleSync(3000); else set({ holdPending: undefined, pendingOpen: false }); }
+export async function setSyncOn(on: boolean) { clearTimeout(syncTimer); syncFails = 0; await saveSync({ on, ...(on ? {} : { err: undefined, errAt: undefined }) }); if (on) scheduleSync(3000); else { set({ holdPending: undefined, pendingOpen: false }); await dropPnl(); } }
 export async function saveSyncConfig(o: { token?: string; repo?: string }) {
   const r = await syncConfigure(o);
-  if (r) { syncFails = 0; pendingAt = 0; set({ holdPending: undefined, pendingOpen: false }); await saveSync({ key: undefined, err: undefined, errAt: undefined }); } // 換庫或換金鑰：下次一定重傳
+  if (r) { syncFails = 0; pendingAt = 0; set({ holdPending: undefined, pendingOpen: false }); await dropPnl(); await saveSync({ key: undefined, err: undefined, errAt: undefined }); } // 換庫或換金鑰：下次一定重傳
   return r;
 }
-export async function clearSyncKey() { clearTimeout(syncTimer); const r = await syncClear(); set({ holdPending: undefined, pendingOpen: false }); await saveSync({ key: undefined, err: undefined, errAt: undefined }); return r; }
+export async function clearSyncKey() { clearTimeout(syncTimer); const r = await syncClear(); set({ holdPending: undefined, pendingOpen: false }); await dropPnl(); await saveSync({ key: undefined, err: undefined, errAt: undefined }); return r; }
 export async function testSync(): Promise<string> { const c = await syncTest(); return c === "ok" ? "連線成功，而且這個庫是私人的。按「立即同步」上傳一次，確認能寫入" : `連線失敗：${syncError(c).text.replace("，稍後自動重試", "")}`; }
 export async function syncNow(force = false): Promise<string> {
   while (syncRun) { const last = await syncRun; if (!force) return last; }

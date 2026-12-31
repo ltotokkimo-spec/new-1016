@@ -27,6 +27,7 @@ import {
   addUsSymbol, removeUsSymbol, adoptChart, refreshLive, rescueQuotes, refreshUsLive, refreshTwIndex, refreshFutures, refreshTurnover, refreshTurnoverLive, refreshEtfNav, refreshEtfUnits, refreshQuad, refreshHighWin, refreshBacktest, refreshActiveEtf, refreshModelViews, refreshSizing, ensureMarketRegime, revenueOf, startAiJob, dismissAiJob, type AiJob, type Market,
 } from "../store";
 import { HoldSyncCard } from "./holdSync";
+import { PnlBookView } from "./pnlBook";
 import { PendingBanner } from "./holdPending";
 import { resolveCode } from "../engine/codeCheck";
 import { isUs, onShot, prepareRows, rowBlock, rowIssues, rowKeep, type ImportRow } from "../engine/importRows";
@@ -1055,8 +1056,9 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
   // 還沒抓到即時價：抓取中、抓取失敗、或超過 60 秒仍沒有，都要明確說，不能讓人以為畫面上的收盤價就是最新的
   const liveNote = !liveMissing ? "" : liveError ? `即時價抓取失敗（${liveWhy(liveError)}），目前是 ${twAsOf ? pretty(twAsOf) : "上次"} 收盤價，自動重試中` : liveGiveUp ? `即時價還沒抓到，目前是 ${twAsOf ? pretty(twAsOf) : "上次"} 收盤價` : "即時價更新中…";
   // 11/10 使用者：持股分成「口袋持股／元大持股／統計」三個分頁；統計把兩家合併（同一檔股數相加、成本加權）
-  const [tab, setTabRaw] = useState<Broker | "stats">(() => { try { const t = localStorage.getItem("holdTab"); return t === "yuanta" || t === "stats" ? t : "pocket"; } catch { return "pocket"; } });
-  const setTab = (t: Broker | "stats") => { setTabRaw(t); try { localStorage.setItem("holdTab", t); } catch { /* 記不住分頁沒關係 */ } };
+  const [sel, setTabRaw] = useState<Broker | "stats" | "pnl">(() => { try { const t = localStorage.getItem("holdTab"); return t === "yuanta" || t === "stats" || t === "pnl" ? t : "pocket"; } catch { return "pocket"; } });
+  const tab: Broker | "stats" = sel === "pnl" ? "stats" : sel; // 損益表是另一個畫面，持股計算沿用「統計」
+  const setTab = (t: Broker | "stats" | "pnl") => { setTabRaw(t); try { localStorage.setItem("holdTab", t); } catch { /* 記不住分頁沒關係 */ } };
   const broker: Broker = tab === "stats" ? "pocket" : tab;
   const brokerLabel = BROKERS.find((b) => b.key === broker)!.label;
   const base = tab === "stats" ? mergeHoldings(hs) : hs.filter((h) => brokerOf(h) === tab);
@@ -1177,13 +1179,15 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
     setErr(""); setImporting({ rows: r.holdings, note: r.note }); setAppText(""); setAppOpen(false);
   };
 
+  const tabs = <div class="seg tight pnl-seg" role="tablist" style={{ marginBottom: "12px" }} data-testid="hold-tabs">
+    {([["pocket", "口袋持股"], ["yuanta", "元大持股"], ["stats", "統計"], ["pnl", "損益表"]] as const).map(([k, l]) => (
+      <button role="tab" aria-pressed={sel === k} onClick={() => setTab(k)} data-testid={`hold-tab-${k}`}>{l}</button>
+    ))}
+  </div>;
+  if (sel === "pnl") return <div>{tabs}<PendingBanner /><PnlBookView /></div>;
   return (
     <div>
-      <div class="seg" role="tablist" style={{ marginBottom: "12px" }} data-testid="hold-tabs">
-        {([["pocket", "口袋持股"], ["yuanta", "元大持股"], ["stats", "統計"]] as const).map(([k, l]) => (
-          <button role="tab" aria-pressed={tab === k} onClick={() => setTab(k)} data-testid={`hold-tab-${k}`}>{l}</button>
-        ))}
-      </div>
+      {tabs}
       <PendingBanner />
       {tab === "stats" && <BrokerStats byBroker={byBroker} merged={views} fx={fx} />}
       <div class="summary">

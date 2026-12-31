@@ -2821,6 +2821,31 @@ function check(ok, name, detail = "") {
   // 口袋／元大／統計分頁（11/10）：測試持股都在口袋；元大是空的；統計合併後檔數和口袋一樣，列出兩家各自的市值與佔比
   const pocketN = await page.$$eval('.list .item', (els) => els.length).catch(() => 0);
   const tabsOk = !!(await page.$('[data-testid="hold-tab-yuanta"]'));
+  if (tabsOk) { // 1/1 使用者：「損益表」分頁。用假股票、假金額看畫面（真的讀取要金鑰，這裡不測）
+    const tx = (q) => page.$eval(`[data-testid="${q}"]`, (e) => e.innerText.replace(/\s+/g, " ").trim()).catch(() => "");
+    await page.click('[data-testid="hold-tab-pnl"]'); await sleep(600);
+    const empty = await tx("pnl-empty");
+    const n = new Date(Date.now() + 8 * 3600e3), last = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth() - 1, 15)), d8 = last.toISOString().slice(0, 10).replace(/-/g, "");
+    const T = (id, broker, side, code, name, shares, price, o) => ({ id, date: d8, broker, side, code, name, shares, price, amount: shares * price, fee: 20, est: false, ...o });
+    const fake = { version: 1, updatedAt: new Date().toISOString(), since: d8, trades: [T("t1", "pocket", "buy", "1101", "測試一", 1000, 100, {}), T("t2", "pocket", "sell", "1101", "測試一", 1000, 110, { tax: 330, cost: 100, costAmount: 100000, pnl: 9500 }), T("t3", "yuanta", "sell", "2002", "測試二", 2000, 45.5, { tax: 273, cost: 50, costAmount: 100000, pnl: -9293, est: true }), T("t4", "yuanta", "sell", "3003", "測試三", 300, 20, { tax: 18, cost: null })] };
+    await page.evaluate((j) => window.__srPnl(j), JSON.stringify(fake)); await sleep(400);
+    const none = await tx("pnl-none"), noTotal = !(await page.$('[data-testid="pnl-total"]'));
+    await page.click('[data-testid="pnl-goprev"]').catch(() => {}); await sleep(400);
+    const got = { label: await tx("pnl-label"), sum: await tx("pnl-sum"), pocket: await tx("pnl-pocket"), yuanta: await tx("pnl-yuanta"), note: await tx("pnl-note"), rows: await page.$$eval('[data-testid="pnl-sell"]', (xs) => xs.map((e) => e.innerText.replace(/\s+/g, " "))), buysOpen: await page.$eval('[data-testid="pnl-buys"]', (e) => e.open).catch(() => null) };
+    const over = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-tabs"] button, [data-testid="pnl-view"] *')].filter((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && q.right > innerWidth + 1; }).length);
+    await shot("06b2-損益表");
+    await page.$$eval('[data-testid="pnl-broker"] button', (bs) => bs.find((b) => /元大/.test(b.textContent))?.click()); await sleep(300);
+    const yu = { total: await tx("pnl-total"), rows: await page.$$eval('[data-testid="pnl-sell"]', (xs) => xs.length) };
+    await page.evaluate((j) => window.__srPnl(j, "連不上網路"), JSON.stringify(fake)); await sleep(300);
+    const off = await tx("pnl-status");
+    log("損益表", JSON.stringify({ empty, none, noTotal, got, over, yu, off }));
+    check(/原因：|設定/.test(empty) && !/\d 元/.test(empty) && /還沒有賣出/.test(none) && noTotal, "持股損益表：讀不到時寫原因、本月沒賣出時寫明，都不顯示 0 元", JSON.stringify({ empty, none }));
+    check(got.label === `${last.getUTCFullYear()} 年 ${last.getUTCMonth() + 1} 月` && /\+207 元/.test(got.sum) && /賣出 3 筆/.test(got.sum) && /賺錢 1 筆/.test(got.sum) && /手續費與稅 701 元/.test(got.sum) && /\+9,500/.test(got.pocket) && /-9,293/.test(got.yuanta) && got.rows.length === 3 && got.rows.some((r) => /測試二.*估.*-9,293.*-9\.3%/.test(r)) && got.rows.some((r) => /測試三.*算不出損益/.test(r)) && got.buysOpen === false && /不含股息/.test(got.note) && over === 0,
+      "持股損益表：期間加總、口袋與元大小計、逐筆明細都正確，沒有超出畫面", JSON.stringify(got).slice(0, 500));
+    check(/^-9,293/.test(yu.total) && yu.rows === 2 && /連不上網路.*上次/.test(off), "持股損益表：只看元大時數字跟著變；離線時顯示上次的資料", JSON.stringify({ yu, off }));
+    await page.evaluate(() => window.__srPnl(null));
+    await page.click('[data-testid="hold-tab-pocket"]'); await sleep(400);
+  }
   if (tabsOk) {
     await page.click('[data-testid="hold-tab-yuanta"]');
     const yEmpty = await page.waitForSelector('[data-testid="hold-empty"]', { timeout: 5000 }).then((e) => e.innerText()).catch(() => "");

@@ -1283,6 +1283,7 @@ function check(ok, name, detail = "") {
       for (const MarketType of ["0", "1"]) {
         try {
           const r = await window.Capacitor.Plugins.CapacitorHttp.post({ url: "https://mis.taifex.com.tw/futures/api/getQuoteList", headers: { "Content-Type": "application/json;charset=UTF-8", Origin: "https://mis.taifex.com.tw", Referer: "https://mis.taifex.com.tw/futures/" }, data: { MarketType, SymbolType: "F", KindID: "1", CID: "TXF", ExpireMonth: "", RowSize: "全部", PageNo: "", SortColumn: "", AscDesc: "A" }, connectTimeout: 20000, readTimeout: 30000 });
+          if (typeof r.data === "string" && /^\s*</.test(r.data)) { out.push({ MarketType, status: r.status, html: r.data.replace(/<(script|style)[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 200) }); continue; } // 期交所回網頁而不是報價（1/1 實測）
           const j = typeof r.data === "string" ? JSON.parse(r.data) : r.data, q = j?.RtData?.QuoteList;
           out.push({ MarketType, status: r.status, list: Array.isArray(q) ? q.length : null, priced: (q ?? []).filter((x) => /^TXF[A-L]\d-[FM]$/.test(x?.SymbolID ?? "") && (Number(x.CLastPrice) > 0 || (MarketType === "0" && Number(x.CRefPrice) > 0))).length, sample: JSON.stringify(q?.[0] ?? j).slice(0, 300) });
         } catch (e) { out.push({ MarketType, err: String(e?.message ?? e) }); }
@@ -1290,7 +1291,7 @@ function check(ok, name, detail = "") {
       return out;
     });
     log("台指期：休市日直接問期交所", JSON.stringify(raw));
-    futNone = raw.length === 2 && raw.every((x) => x.err || x.status >= 400 || x.priced === 0);
+    futNone = raw.length === 2 && raw.every((x) => x.err || x.html !== undefined || x.status >= 400 || x.priced === 0);
   }
   const futOk = (name) => futCards.some((m) => new RegExp(`^台指期 ${name} [\\d,]{5,} [+-]?\\d+（[+-]?\\d+\\.\\d\\d%）`).test(m));
   check(futOk("夜盤") || (nightGap && futOk("日盤")) || futNone, "數據頁顯示台指期夜盤（價格、漲跌、漲跌幅）；日盤收盤到夜盤開盤的空檔、休市日期交所沒有報價例外", `${futNone ? "休市日期交所沒有報價・" : ""}${nightGap ? "空檔・" : ""}${JSON.stringify(futCards)}`);
@@ -1302,7 +1303,7 @@ function check(ok, name, detail = "") {
   const settleOnly = futCards.some((m) => /^台指期 日盤 [\d,]{5,} 昨結算價/.test(m));
   // 週六、週日、週一開盤前（台灣時間）期交所沒有日盤，只剩週五夜盤的收盤資料：App 只顯示夜盤才是對的（12/20 週日晚上實測發現）
   const tpeDow = dowTw(tpeNow), futClosed = tpeDow === 6 || tpeDow === 0 || (tpeDow === 1 && tpeMin < 8 * 60 + 50);
-  check(preOpen || futOk("日盤") || (futClosed && futOk("夜盤")) || (settleOnly && tpeMin < 8 * 60 + 50), "數據頁顯示台指期日盤（價格、漲跌、漲跌幅；開盤前顯示昨結算價；週末只有夜盤收盤資料）", preOpen ? "尚未開盤，略過" : JSON.stringify(futCards));
+  check(preOpen || futOk("日盤") || (futClosed && futOk("夜盤")) || (settleOnly && tpeMin < 8 * 60 + 50) || futNone, "數據頁顯示台指期日盤（價格、漲跌、漲跌幅；開盤前顯示昨結算價；週末只有夜盤收盤資料；休市日期交所沒有報價例外）", futNone ? "休市日期交所沒有報價" : preOpen ? "尚未開盤，略過" : JSON.stringify(futCards));
   // 收盤漲跌家數：上市、上櫃都要有「漲 N／跌 N」，且上市家數合理（普通股約 1000 檔以上）
   check(macro.some((m) => /^上市 漲 \d+／跌 \d+ 持平 \d+/.test(m)) && macro.some((m) => /^上櫃 漲 \d+／跌 \d+ 持平 \d+/.test(m)), "顯示收盤漲跌家數（上市、上櫃）", JSON.stringify(macro.filter((m) => /漲 \d+／跌/.test(m))));
   const bsum = macro.find((m) => /^上市 漲 \d+／跌/.test(m))?.match(/漲 (\d+)／跌 (\d+) 持平 (\d+)/);

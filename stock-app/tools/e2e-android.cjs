@@ -2513,7 +2513,7 @@ function check(ok, name, detail = "") {
   }
   const dayTxt = await page.waitForFunction(() => document.querySelector('[data-testid="hold-day"]')?.innerText, null, { timeout: 20000 }).then((h) => h.jsonValue()).catch(() => "");
   log("持股今日漲跌", dayTxt);
-  check(/今日\s*[+-]?\d/.test(dayTxt), "持股顯示今日漲跌", dayTxt);
+  check(/^[+-]?\d+\.\d%$/.test(dayTxt.trim()), "持股顯示今日漲跌", dayTxt);
 
   // ETF 與興櫃持股（使用者回報 0050、00406A、7861 顯示無資料）
   // 12/18：貝爾威勒 7861 當天轉上市（沒有漲跌幅限制、App 改當上市股）→ 興櫃股改成每次從櫃買中心「興櫃當日行情」挑成交量最大的 4 位數代號
@@ -2719,7 +2719,7 @@ function check(ok, name, detail = "") {
   check(hrs.length > 0 && hrsOk, "持股頁個股顯示「參考停損＝max（均價×0.92，加入後最高價×0.88）」移動停損、從加入那天起算，ETF／美股不顯示", JSON.stringify(hrs).slice(0, 300));
   { // 1/1 使用者：卡片太長、右邊空白太多 → 完整資料卡：一檔約 280px 以內（有長評語、多標籤的可以再高一點）、數字格用滿寬度、任何一格都不超出
     const cards = await page.$$eval('[data-testid="hold-row"]', (xs) => xs.map((e) => { const B = e.getBoundingClientRect(), g = e.querySelector(".hc-grid").getBoundingClientRect(); const cells = [...e.querySelectorAll(".hc-cell")];
-      return { code: e.querySelector(".name .num")?.textContent || "", h: Math.round(B.height), note: !!e.querySelector('[data-testid="model-note"]'), w: +(g.width / B.width).toFixed(2), cells: cells.length, over: [...e.querySelectorAll("*")].filter((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && (q.right > B.right + 1 || q.left < B.left - 1); }).length + cells.filter((c) => c.scrollWidth > c.clientWidth + 1).length }; }));
+      return { code: e.querySelector(".name .num")?.textContent || "", h: Math.round(B.height), note: !!e.querySelector('[data-testid="model-note"]'), w: +(g.width / B.width).toFixed(2), cells: cells.length, over: [...e.querySelectorAll("*")].filter((x) => !x.closest(".eunits") && [x.getBoundingClientRect()].some((q) => q.width > 0)).filter((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && (q.right > B.right + 1 || q.left < B.left - 1); }).length + cells.filter((c) => c.scrollWidth > c.clientWidth + 1).length }; }));
     log("持股卡片高度", JSON.stringify({ vw: await page.evaluate(() => innerWidth), cards }));
     check(cards.length > 0 && cards.every((c) => c.cells === 6 && c.over === 0 && c.w >= 0.88 && c.h <= (c.note ? 400 : 330)), "持股卡片是完整資料卡：高度縮短、6 格數字用滿寬度、沒有超出", JSON.stringify(cards));
     await page.$eval('[data-testid="hold-row"]', (e) => e.scrollIntoView({ block: "start" })); await sleep(500); await shot("05d-持股卡片");

@@ -1251,7 +1251,7 @@ export function HoldingsScreen({ open }: { open: (s: Scored, list?: Scored[]) =>
         <div class="empty" data-testid="hold-empty">{tab === "stats" ? "還沒有持股。" : <>還沒有{brokerLabel}持股。<br />按「截圖匯入（免費）」，選一張{brokerLabel}證券 App 的「庫存」截圖，手機會直接辨識；或按「手動新增」。</>}</div>
       ) : (
         <div class="list">
-          <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "-4px 0 8px" }} data-testid="hold-weight-note">佔比＝該檔市值 ÷ {tab === "stats" ? "全部" : brokerLabel}持股市值；推薦佔比＝研究模型依波動算的建議部位（佔總資金，每檔 5%～13%，波動大的給少），只供參考、不是買賣訊號。</div>
+          <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, padding: "10px 12px 4px" }} data-testid="hold-weight-note">佔比＝該檔市值 ÷ {tab === "stats" ? "全部" : brokerLabel}持股市值；推薦佔比＝研究模型依波動算的建議部位（佔總資金，每檔 5%～13%，波動大的給少），只供參考、不是買賣訊號。</div>
           {views.map((v) => <HoldingRow w={weights[v.code]} rec={recOf(v)} v={v} brokers={tab === "stats" ? (v as any).brokers : undefined} open={(s) => { const list = views.map((x) => x.scored ?? (x.market !== "US" ? unscoredStock(x.code, x.name, x.price) : undefined)).filter((x): x is Scored => !!x); open(list.find((x) => x.code === s.code) ?? s, list); }} onEsb={setEsbOpen} fx={fx} />)}
         </div>
       )}

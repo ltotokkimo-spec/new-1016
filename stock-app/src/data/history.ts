@@ -23,9 +23,10 @@ function monthKeys(today: string, months: number): string[] {
 /**
  * 個股日 K：手機裡已經有的月份先全部讀出來馬上回報（onPartial），沒有的月份由「最近的月份」往回下載，
  * 每下載一個月就再回報一次，所以打開圖表不用等全部下載完；全部完成後回傳完整資料。
+ * onIncomplete＝更早的月份下載失敗、回傳的資料不完整時通知（不能拿來判斷「剛上市」）。
  * background＝背景預載：讓位給前景請求，且不回報中間結果。
  */
-export async function twHistory(fetch: Fetcher, kv: KV, code: string, market: "TWSE" | "TPEX", months = 6, now = Date.now(), onPartial?: (bars: DayBar[]) => void, background = false): Promise<DayBar[]> {
+export async function twHistory(fetch: Fetcher, kv: KV, code: string, market: "TWSE" | "TPEX", months = 6, now = Date.now(), onPartial?: (bars: DayBar[]) => void, background = false, onIncomplete?: () => void): Promise<DayBar[]> {
   const today = taipeiToday(now);
   const keys = monthKeys(today, months);
   const keyOf = (ym: string) => {
@@ -47,7 +48,7 @@ export async function twHistory(fetch: Fetcher, kv: KV, code: string, market: "T
         const json = await fetch(market === "TWSE" ? twHistUrls.twse(code, ym) : twHistUrls.tpex(code, ym));
         bars = market === "TWSE" ? parseTwseStockDay(json) : parseTpexStockHist(json);
       } catch (e) {
-        if (merged().length) break; // 已經有資料可畫：更早的月份下載失敗就先不管，不要讓整張圖消失
+        if (merged().length) { onIncomplete?.(); break; } // 已經有資料可畫：更早的月份下載失敗就先不管，不要讓整張圖消失
         throw e;
       }
       if (bars.length) await kv.set(keyOf(ym), bars);

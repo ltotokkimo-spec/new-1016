@@ -48,7 +48,8 @@ import { Buy10Card, PicksPerfCard } from "./picksPerf";
 import { BUY10 } from "../engine/pickLog";
 import { DataStamp } from "./dataStamp";
 import { UsIntradayChart } from "./usIntraday";
-import { FlowsPanel } from "./flows";
+import { FlowsPanel, useRecentFlows } from "./flows";
+import { flowCell, noScoreWhy, RET_DAYS, retCell, streakOf, type Cell, type LoadState } from "../engine/unscored";
 import { EtfHoldingsPanel, isActiveEtf } from "./etfHoldings";
 import { isEtf } from "../data/tw";
 import { freeReport } from "../engine/freeReport";
@@ -658,6 +659,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
   const [bars, setBars] = useState<CandleBar[] | null>(null);
   const [barsErr, setBarsErr] = useState("");
   const [barsMore, setBarsMore] = useState(true); // 更早的月份還在下載
+  const [barsCut, setBarsCut] = useState(false); // 更早的月份下載失敗，資料不完整
   // 圖表分頁：台股預設「走勢」（當日分時），記住上次選的（美股只有 K 線）
   const hasProfile = s.market !== "US" && !isEtf(s.code);
   const [chartTab, setChartTab0] = useState<"intra" | "k" | "flow" | "profile" | "news">(() => { try { const v = localStorage.getItem("detailChart"); return v === "k" || (v === "flow" && s.market !== "US") || (v === "profile" && hasProfile) || (v === "news" && hasProfile) ? v : "intra"; } catch { return "intra"; } });
@@ -710,12 +712,33 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
     (async () => {
       try {
         // 手機裡已有的月份馬上畫，其餘由最近的月份往回下載、每到一個月就更新圖（不用等全部下載完）
-        const b = s.market === "US" ? await usBars(s.code) : await twHistory(getFetcher(), getKv(), s.code, s.market, 9, Date.now(), (part) => { if (alive && part.length) setBars(part.slice(-200)); });
+        const b = s.market === "US" ? await usBars(s.code) : await twHistory(getFetcher(), getKv(), s.code, s.market, 9, Date.now(), (part) => { if (alive && part.length) setBars(part.slice(-200)); }, false, () => { if (alive) setBarsCut(true); });
         if (alive) { setBars(b.slice(-200)); setBarsMore(false); }
       } catch (e: any) { if (alive) { setBarsMore(false); setBarsErr(`走勢圖下載失敗：${e?.message ?? e}`); } }
     })();
     return () => { alive = false; };
   }, [s.code]);
+
+  // 12/31 使用者：沒評分的股票（剛上市、成交金額低於門檻）上方 6 格不要全是「—」，用這一頁的日 K 與法人每日資料直接算
+  const stub = !!s.noScore && s.market !== "US";
+  const barState: LoadState = barsErr || barsCut ? "failed" : barsMore ? "loading" : "done";
+  const rf = useRecentFlows(s.code, s.market === "TPEX" ? "TPEX" : "TWSE", bars, stub && (barState !== "loading" || (bars?.length ?? 0) > 10));
+  const exEv = useStore((st) => st.exdiv?.data.ev[s.code]);
+  const priceInfo = useStore((st) => st.prices[s.code]);
+  const cells = useMemo((): Record<"ret1w" | "ret1m" | "ret3m" | "foreign5" | "trust5" | "foreign10", Cell> | undefined => {
+    if (!stub) return undefined;
+    const b = bars ?? [];
+    const r = (k: keyof typeof RET_DAYS) => retCell(b, RET_DAYS[k], barState, exEv);
+    const f = (col: 0 | 1, n: number) => flowCell(rf.days, col, n, rf.state, b, barState);
+    return { ret1w: r("ret1w"), ret1m: r("ret1m"), ret3m: r("ret3m"), foreign5: f(0, 5), trust5: f(1, 5), foreign10: f(0, 10) };
+  }, [stub, bars, barState, exEv, rf]);
+  const fStreak = cells ? streakOf(rf.days) : s.foreignStreak ?? 0;
+  const why = !stub ? undefined : barState === "done" && bars && bars.length <= RET_DAYS.ret1m && cells?.ret1m.note?.startsWith("上市未滿") ? "剛上市，尚未評分" : noScoreWhy(priceInfo);
+  const tile = (k: string, key: "ret1w" | "ret1m" | "ret3m" | "foreign5" | "trust5" | "foreign10", id: string, onClick: () => void, d = "") => {
+    const x = cells ? cells[key].v : s[key];
+    const note = cells?.[key].note;
+    return <Metric k={k} v={note ?? (key.startsWith("ret") ? fmtPct(x) : lots(x))} small={!!note} c={note ? "muted" : cls(x)} d={d} onClick={onClick} id={id} />;
+  };
 
   const [free, setFree] = useState("");
   const [freeBusy, setFreeBusy] = useState(false);
@@ -748,7 +771,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
         </div>
         <div style={{ textAlign: "right" }}>
           {s.noScore
-            ? <div class="muted" data-testid="detail-noscore" style={{ fontSize: "13px", fontWeight: 600 }}>未評分</div>
+            ? <div class="muted" data-testid="detail-noscore" style={{ fontSize: "13px", fontWeight: 600, maxWidth: "130px" }}>未評分{why && <div style={{ fontSize: "11.5px", fontWeight: 400, marginTop: "4px" }} data-testid="detail-noscore-why">{why}</div>}</div>
             : <>
               <RatingPill rating={s.market === "US" ? "觀察" : s.refOnly ? "參考" : s.rating} rebound={s.market === "US" ? false : s.rebound} />
               {s.market === "US" ? <div class="muted" style={{ fontSize: "11.5px", marginTop: "6px", maxWidth: "120px" }} data-testid="detail-us-norating">美股不給評等（模型回測未通過）</div> : <div class="num" style={{ fontSize: "26px", fontWeight: 800, marginTop: "6px" }}>{s.score}<span class="muted" style={{ fontSize: "13px" }}> / 100</span></div>}
@@ -757,14 +780,14 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
       </div>
 
       <div class="grid2" style={{ marginTop: "14px" }}>
-        <Metric k="近 1 週" v={fmtPct(s.ret1w)} c={cls(s.ret1w)} onClick={() => setMx("1w")} id="mx-1w" />
-        <Metric k="近 1 月" v={fmtPct(s.ret1m)} c={cls(s.ret1m)} onClick={() => setMx("1m")} id="mx-1m" />
-        <Metric k="近 3 月" v={fmtPct(s.ret3m)} c={cls(s.ret3m)} onClick={() => setMx("3m")} id="mx-3m" />
+        {tile("近 1 週", "ret1w", "mx-1w", () => setMx("1w"))}
+        {tile("近 1 月", "ret1m", "mx-1m", () => setMx("1m"))}
+        {tile("近 3 月", "ret3m", "mx-3m", () => setMx("3m"))}
         {s.market === "US"
           ? <Metric k="相對 S&P 500（1月）" v={fmtPct(s.rsVsIndex1m)} c={cls(s.rsVsIndex1m)} onClick={() => setMx("rs")} id="mx-rs" />
-          : <Metric k="外資近 5 日" v={lots(s.foreign5)} c={cls(s.foreign5)} d={s.foreignStreak ? `${s.foreignStreak > 0 ? "連買" : "連賣"} ${Math.abs(s.foreignStreak)} 天` : ""} onClick={goFlows} id="mx-f5" />}
-        {s.market !== "US" && <Metric k="投信近 5 日" v={lots(s.trust5)} c={cls(s.trust5)} onClick={goFlows} id="mx-t5" />}
-        {s.market !== "US" && <Metric k="外資近 10 日" v={lots(s.foreign10)} c={cls(s.foreign10)} onClick={goFlows} id="mx-f10" />}
+          : tile("外資近 5 日", "foreign5", "mx-f5", goFlows, fStreak ? `${fStreak > 0 ? "連買" : "連賣"} ${Math.abs(fStreak)} 天` : "")}
+        {s.market !== "US" && tile("投信近 5 日", "trust5", "mx-t5", goFlows)}
+        {s.market !== "US" && tile("外資近 10 日", "foreign10", "mx-f10", goFlows)}
         {etf && etfNav && Number.isFinite(etfNav.premium) && (
           <Metric k="折溢價（即時）" onClick={() => setMx("nav")} id="mx-nav" v={`${etfNav.premium > 0 ? "+" : ""}${etfNav.premium.toFixed(2)}%`}
             d={`預估淨值 ${fmtPrice(etfNav.nav)}${Math.abs(etfNav.premium) >= 1 ? (etfNav.premium > 0 ? "・溢價偏高" : "・折價偏深") : ""}`} />
@@ -838,16 +861,16 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
       </div>
       {adding && <HoldingForm initial={{ code: s.code, name: s.name, market: s.market, shares: 1000, cost: s.close }} onDone={() => setAdding(false)} />}
     </Sheet>
-    {mx && <MetricDetail kind={mx} s={s} bars={bars} nav={etfNav} onClose={() => setMx(null)} />}
+    {mx && <MetricDetail kind={mx} s={s} bars={bars} nav={etfNav} why={cells && (mx === "1w" || mx === "1m" || mx === "3m") ? cells[`ret${mx}`].note : undefined} onClose={() => setMx(null)} />}
     </>
   );
 }
 
-function Metric({ k, v, c = "", d = "", onClick, id }: { k: string; v: string; c?: string; d?: string; onClick?: () => void; id?: string }) {
+function Metric({ k, v, c = "", d = "", onClick, id, small }: { k: string; v: string; c?: string; d?: string; onClick?: () => void; id?: string; small?: boolean }) {
   return (
     <div class="metric" onClick={onClick} style={onClick ? { cursor: "pointer" } : undefined} data-testid={id} role={onClick ? "button" : undefined}>
       <div class="k" style={onClick ? { display: "flex", justifyContent: "space-between" } : undefined}>{k}{onClick && <span class="muted" aria-hidden="true">›</span>}</div>
-      <div class={`v num ${c}`}>{v}</div>{d && <div class="d muted">{d}</div>}
+      <div class={`v num ${c}`} style={small ? { fontSize: "13.5px", fontWeight: 600 } : undefined}>{v}</div>{d && <div class="d muted">{d}</div>}
     </div>
   );
 }
@@ -1466,7 +1489,7 @@ function HoldingsEditor({ broker }: { broker: Broker }) {
       <div class="section-title"><span>編輯持股</span></div>
       <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6, marginBottom: "6px" }}>持有天數寫「至少」的，是還沒填買進日期：點股票名稱就能填。</div>
       <div class="chips" style={{ flexWrap: "wrap" }}>
-        {holdings.map((h) => <button class="chip" onClick={() => setEditing(h)}>{h.name} ✎</button>)}
+        {holdings.map((h) => <button class="chip" data-testid="hold-edit" data-code={h.code} onClick={() => setEditing(h)}>{h.name} ✎</button>)}
       </div>
       {editing && <HoldingForm initial={editing} onDone={() => setEditing(null)} />}
     </>
@@ -1659,7 +1682,7 @@ function FngGauge({ v, tid = "fng" }: { v: number; tid?: string }) {
 }
 
 // ---------------- 個股頁方塊的詳細內容 ----------------
-function MetricDetail({ kind, s, bars, nav, onClose }: { kind: "1w" | "1m" | "3m" | "rs" | "nav"; s: Scored; bars: CandleBar[] | null; nav?: EtfNav; onClose: () => void }) {
+function MetricDetail({ kind, s, bars, nav, why, onClose }: { kind: "1w" | "1m" | "3m" | "rs" | "nav"; s: Scored; bars: CandleBar[] | null; nav?: EtfNav; why?: string; onClose: () => void }) {
   const fp = (x: number) => fmtPrice(x, s.market);
   const fd = (d: string) => prettyW(d);
   if (kind === "nav") {
@@ -1709,7 +1732,7 @@ function MetricDetail({ kind, s, bars, nav, onClose }: { kind: "1w" | "1m" | "3m
   const up = days.filter((x) => x.chg > 0).length;
   return (
     <Sheet title={`${s.name} ${label}`} onClose={onClose}>
-      {!ok ? <div class="muted">走勢資料下載中，稍後再點一次。</div> : <>
+      {!ok ? <div class="muted" data-testid="mx-none">{why && why !== "計算中…" ? `${why}，還不能計算${label}漲跌。` : "走勢資料下載中，稍後再點一次。"}</div> : <>
         <div class="grid2" data-testid="mx-detail">
           <Metric k={`${label}漲跌`} v={fmtPct(ret)} c={cls(ret ?? 0)} d={`${fd(base.date)} 收 ${fp(base.close)} → ${fd(last.date)} 收 ${fp(last.close)}`} />
           <Metric k="期間最大回檔" v={fmtPct(dd)} c={dd < 0 ? "down" : ""} d="從期間最高收盤往下最多跌多少" />

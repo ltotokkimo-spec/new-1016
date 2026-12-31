@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { TwLoader, type FRow } from "../data/twLoader";
 import { buildFlowSeries, flowDates, FLOW_DAYS, sumFlows, type FlowDay } from "../engine/flowSeries";
+import type { FlowPair, LoadState } from "../engine/unscored";
 import { isWeekday, pretty, taipeiHour, taipeiToday } from "../lib/dates";
 import { getFetcher, getKv } from "../store";
 
@@ -17,6 +18,40 @@ const TODAY_WAIT_MS = 20_000;
 const sgn = (v: number) => (Math.round(v) > 0 ? "up" : Math.round(v) < 0 ? "down" : "muted"); // 和顯示的整數張數一致：0.3 張顯示 0，就用灰色
 const fmtLots = (v: number) => (Math.round(v) === 0 ? "0" : `${v > 0 ? "+" : "-"}${Math.abs(Math.round(v)).toLocaleString()}`);
 const fmtAxis = (v: number) => (Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(Math.abs(v) >= 10000 ? 0 : 1)}k` : String(Math.round(v)));
+
+const NEED_DAYS = 10;
+/** 最近 10 個交易日這檔股票的外資、投信買賣超（股，新到舊）；給沒有評分的股票算上方 6 格。資料和「法人」分頁同一份，已下載過的不會重抓 */
+export function useRecentFlows(code: string, market: "TWSE" | "TPEX", bars: { date: string }[] | null, on: boolean): { days: FlowPair[]; state: LoadState } {
+  const loader = useMemo(() => new TwLoader(getFetcher(), getKv()), []);
+  const [r, setR] = useState<{ days: FlowPair[]; state: LoadState }>({ days: [], state: "loading" });
+  const today = taipeiToday();
+  const dates = on && bars ? flowDates(bars.map((b) => b.date), today, taipeiHour(), isWeekday(today), NEED_DAYS + 1) : [];
+  const key = dates.join(",");
+  useEffect(() => {
+    if (!on) return;
+    let alive = true;
+    setR({ days: [], state: "loading" });
+    (async () => {
+      const days: FlowPair[] = [];
+      for (const d of [...dates].reverse()) {
+        if (!alive || days.length >= NEED_DAYS) break;
+        const get = market === "TPEX" ? loader.tpexFlows(d) : loader.twseFlows(d);
+        const rows = await (d === today ? Promise.race([get, new Promise<null>((ok) => setTimeout(() => ok(null), TODAY_WAIT_MS))]) : get).catch(() => null);
+        if (!alive) return;
+        if (!rows) {
+          if (d === today) continue; // 今天的還沒公布：從前一個交易日算起
+          setR({ days: [...days], state: "failed" }); return; // 中間缺一天就不能往下加
+        }
+        const x = rows.find((q) => q[0] === code);
+        days.push([x?.[1] ?? 0, x?.[2] ?? 0]);
+        if (days.length === 5) setR({ days: [...days], state: "loading" });
+      }
+      if (alive) setR({ days: [...days], state: "done" });
+    })();
+    return () => { alive = false; };
+  }, [code, key, on]);
+  return r;
+}
 
 export function FlowsPanel({ code, market, bars, livePrice }: { code: string; market: "TWSE" | "TPEX"; bars: { date: string; close: number }[]; livePrice?: number }) {
   const [flows, setFlows] = useState<Map<string, FRow[]>>(new Map());

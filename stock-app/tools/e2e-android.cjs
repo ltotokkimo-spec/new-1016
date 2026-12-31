@@ -18,7 +18,7 @@ const log = (...a) => { const line = `[${Math.round((Date.now() - t0) / 1000)}s]
 const withTimeout = (p, ms, what) => Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(`${what} 超過 ${ms / 1000} 秒沒有回應`)), ms))]);
 let dumpAndExit = null;
 // 12/18：第 4 台（我的實單以後＋持股、工具、美股、更新）項目越來越多，連續兩次在 23 分鐘被截斷（沒有項目失敗）→ 第 4 台放寬到 30 分鐘
-const LIMIT_MIN = process.env.E2E_PART === "4" ? 30 : 23;
+const LIMIT_MIN = process.env.E2E_PART === "4" ? 34 : 23; // 12/31 多測兩檔未評分個股，第 4 台再加 4 分鐘
 setTimeout(() => { log(`整體測試超過 ${LIMIT_MIN} 分鐘，停止並輸出目前結果`); process.exitCode = 1; dumpAndExit?.(); }, LIMIT_MIN * 60_000).unref();
 
 // 12/1 使用者選 B＋C：
@@ -2603,6 +2603,55 @@ function check(ok, name, detail = "") {
   await shot("06c-興櫃個股詳情");
   await page.click('.sheet header button[aria-label="返回"]');
   await page.waitForFunction(() => !document.querySelector(".sheet"), null, { timeout: 5000 });
+  { // 12/31 使用者：沒評分的股票（貝爾威勒 7861 剛上市、成交金額低於門檻的老股票）個股頁上方 6 格要有數字或寫明原因，不能全是「—」
+    const low = await page.evaluate(async () => {
+      try {
+        const r = await window.Capacitor.Plugins.CapacitorHttp.get({ url: "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL", headers: { Accept: "application/json" }, connectTimeout: 20000, readTimeout: 30000 });
+        const rows = (typeof r.data === "string" ? JSON.parse(r.data) : r.data).filter((x) => /^[1-9]\d{3}$/.test(x.Code) && Number(x.TradeValue) > 5e6 && Number(x.TradeValue) < 25e6 && Number(x.ClosingPrice) > 0);
+        rows.sort((x, y) => Number(y.TradeValue) - Number(x.TradeValue));
+        return rows[0] ? { code: rows[0].Code, name: rows[0].Name, px: rows[0].ClosingPrice } : null;
+      } catch { return null; }
+    }).catch(() => null);
+    log("未評分測試股", JSON.stringify(low));
+    const closeAll = async () => { for (let k = 0; k < 4 && (await page.$(".sheet")); k++) { await page.evaluate(() => [...document.querySelectorAll('.sheet header button[aria-label="返回"]')].at(-1)?.click()); await sleep(500); } };
+    for (const [code, cost, tag] of [["7861", "450", "剛上市"], ...(low ? [[low.code, String(low.px), "成交少"]] : [])]) {
+      await page.click("text=手動新增");
+      await page.fill("#h-code", code);
+      await page.fill("#h-shares", "1000");
+      await page.fill("#h-cost", cost);
+      await page.click('[data-testid="hold-save"]');
+      await page.waitForFunction((c) => [...document.querySelectorAll('[data-testid="hold-row"]')].some((e) => e.innerText.includes(c)), code, { timeout: 15000 }).catch(() => {});
+      const advice = await page.evaluate((c) => { const e = [...document.querySelectorAll('[data-testid="hold-row"]')].find((x) => x.innerText.includes(c)); const a = e?.querySelector('[data-testid="hold-advice"]')?.innerText || ""; e?.click(); return a; }, code);
+      await page.waitForSelector('[data-testid="mx-1w"]', { timeout: 15000 }).catch(() => {});
+      const stub = !!(await page.$('[data-testid="detail-noscore"]'));
+      if (stub) {
+        await page.waitForFunction(() => { const x = [...document.querySelectorAll('[data-testid="mx-1w"],[data-testid="mx-1m"],[data-testid="mx-3m"],[data-testid="mx-f5"],[data-testid="mx-t5"],[data-testid="mx-f10"]')]; return x.length === 6 && !x.some((e) => /計算中/.test(e.innerText)); }, null, { timeout: 150000 }).catch(() => {});
+        const g = await page.evaluate(() => { const t = (q) => document.querySelector(`[data-testid="${q}"]`)?.innerText.replace(/\s+/g, " ").trim() || ""; return { w1: t("mx-1w"), m1: t("mx-1m"), m3: t("mx-3m"), f5: t("mx-f5"), t5: t("mx-t5"), f10: t("mx-f10"), why: t("detail-noscore-why") }; });
+        await shot(`05c-未評分個股-${tag}`);
+        // 對照：法人分頁逐日表最近 5 列外資加總（每列四捨五入到張，容許差 3 張）
+        await page.click('[data-testid="tab-flow"]');
+        await page.waitForFunction(() => document.querySelectorAll('[data-testid="flow-table"] tbody tr').length >= 5, null, { timeout: 60000 }).catch(() => {});
+        await sleep(1500);
+        const tb = await page.$$eval('[data-testid="flow-table"] tbody tr', (xs) => xs.slice(0, 5).map((r) => Number(r.children[2].innerText.replace(/[,+]/g, "")))).catch(() => []);
+        const sum5 = tb.reduce((x, y) => x + y, 0), f5 = Number((/([+-]?[\d,]+) 張/.exec(g.f5)?.[1] ?? "").replace(/[,+]/g, "") || NaN);
+        log("未評分個股 6 格", JSON.stringify({ code, tag, advice, ...g, tb, sum5, f5 }));
+        const vals = [g.w1, g.m1, g.m3, g.f5, g.t5, g.f10];
+        const okTile = (x) => /[+-]?[\d,.]+(%| 張)|上市未滿 \d+ 天|成交天數不足/.test(x);
+        const net = vals.some((x) => /下載失敗|沒抓完整|計算中/.test(x)); // 證交所擋請求：只記參考
+        check(!vals.some((x) => /—|NaN|undefined/.test(x)) && (net || vals.every(okTile)), `未評分個股（${tag}）6 格有數字或寫明原因，沒有「—」`, JSON.stringify(vals));
+        check(!net, `未評分個股（${tag}）6 格的每日資料下載更新完成`, JSON.stringify(vals));
+        if (!net && tb.length === 5) check(Math.abs(sum5 - f5) <= 3, `未評分個股（${tag}）外資近 5 日和逐日表加總一致`, JSON.stringify({ tb, sum5, f5 }));
+        if (!net && tag === "成交少") check([g.w1, g.m1, g.m3].every((x) => /%/.test(x)) || /成交天數不足/.test(vals.join()), "成交金額低於門檻的老股票，近 1 週／1 月／3 月都有漲跌幅", JSON.stringify(vals));
+        check(/剛上市，尚未評分|成交金額低於門檻，不評分/.test(g.why) && (tag !== "成交少" || /成交金額低於門檻/.test(advice)), `未評分個股（${tag}）寫出原因`, JSON.stringify({ why: g.why, advice }));
+        await page.click('[data-testid="tab-intra"]').catch(() => {});
+      } else log(`${code} 已經有評分，略過未評分檢查`);
+      await closeAll();
+      // 測完刪掉，不影響後面的持股檢查
+      await page.click(`[data-testid="hold-edit"][data-code="${code}"]`, { timeout: 10000 });
+      await page.click("text=刪除這檔持股", { timeout: 10000 });
+      await page.waitForFunction((c) => !document.querySelector(".sheet") && ![...document.querySelectorAll('[data-testid="hold-row"]')].some((e) => e.innerText.includes(c)), code, { timeout: 10000 });
+    }
+  }
   // 美股持股：金額（市值、累計損益、今日損益、買進成本）全部用台幣 NT$；股價與均價仍是美元 $
   await page.click("text=手動新增");
   await page.fill("#h-code", "AAPL");

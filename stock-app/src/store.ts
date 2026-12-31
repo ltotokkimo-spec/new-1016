@@ -5,6 +5,7 @@ import { validThemeTags, type ThemeTagsData } from "./engine/themeTags";
 import { BOOK_INFO, type PickBook, type PickPerfFile } from "./engine/pickLog";
 import { INTRADAY_FLOW_URL, parseIntradayFlow, type IntradayFlow } from "./data/intradayFlow";
 import { adjustReturns, type ExMap } from "./engine/exdiv";
+import { noScoreWhy } from "./engine/unscored";
 // App 狀態：資料快照、評分結果、持股、設定。全部存在手機的 IndexedDB。
 import { useEffect, useState } from "preact/hooks";
 import { indexedKV, type KV } from "./lib/kv";
@@ -172,7 +173,7 @@ export interface State {
   pendingOpen?: boolean;
   pendingDone: PendingDone[]; // 已套用／略過的（最近 100 筆）
   holdSync?: { on: boolean; key?: string; okAt?: number; err?: string; errAt?: number }; // 同步到私人庫的開關與上次結果（金鑰在原生端，不在這裡）
-  prices: Record<string, { name: string; close: number; market?: "TWSE" | "TPEX"; sector?: string }>;
+  prices: Record<string, { name: string; close: number; market?: "TWSE" | "TPEX"; sector?: string; value?: number; hasMonth?: boolean }>; // value 成交金額、hasMonth 一個月前有沒有收盤價：用來寫「為什麼沒評分」
   update: {
     status: "idle" | "checking" | "ready" | "error" | "downloading" | "installing" | "needPermission";
     info?: upd.UpdateInfo; error?: string; done?: number; total?: number;
@@ -421,9 +422,9 @@ export function autoRefresh() {
   if (!state.exdiv || Date.now() - state.exdiv.fetchedAt > 6 * 3600_000) refreshExdiv();
 }
 
-function pricesOf(stocks: { code: string; name: string; close: number; market?: string; sector?: string }[]) {
+function pricesOf(stocks: { code: string; name: string; close: number; market?: string; sector?: string; value?: number; ret1m?: number }[]) {
   const out: State["prices"] = { ...state.prices };
-  for (const x of stocks) out[x.code] = { name: x.name, close: x.close, ...(x.market === "TWSE" || x.market === "TPEX" ? { market: x.market } : {}), ...(x.sector ? { sector: x.sector } : {}) };
+  for (const x of stocks) out[x.code] = { name: x.name, close: x.close, ...(x.market === "TWSE" || x.market === "TPEX" ? { market: x.market } : {}), ...(x.sector ? { sector: x.sector } : {}), ...(x.value !== undefined ? { value: x.value, hasMonth: Number.isFinite(x.ret1m) } : {}) };
   return out;
 }
 
@@ -706,7 +707,7 @@ export function holdingViews(hs: Holding[] = state.holdings, livePrice?: (h: Hol
   return hs.map((h) => {
     const m = h.market === "US" ? state.us : isEtf(h.code) ? state.etf : state.tw;
     const esb = h.market !== "US" && !!state.esb[h.code];
-    const v = reviewHolding(h, findScored(h.code, h.market === "US" ? "US" : "TW"), state.prices[h.code]?.close, { esb, livePrice: livePrice?.(h) });
+    const v = reviewHolding(h, findScored(h.code, h.market === "US" ? "US" : "TW"), state.prices[h.code]?.close, { esb, livePrice: livePrice?.(h), noScoreWhy: h.market === "US" ? undefined : noScoreWhy(state.prices[h.code]) });
     if (v.scored && v.name === v.code) v.name = v.scored.name; // 自己加的美股，下載後換成公司名稱
     if (h.market === "US" && !v.scored && state.usPending.includes(h.code)) v.advice = ["正在從 Nasdaq 下載這檔美股…"];
     else if (h.market === "US" && !v.scored && state.usNotFound.includes(h.code)) v.advice = ["Nasdaq 查不到這個代號，請確認是否正確"];

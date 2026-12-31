@@ -104,7 +104,7 @@ function check(ok, name, detail = "") {
   await shot("01b-免責聲明");
   if (gate) {
     // 剛啟動時模擬器 WebView 偶爾回報固定在畫面上的按鈕「在可視範圍外」而點不到（11/11 兩次）：先正常點，5 秒點不到就直接觸發按鈕的點擊
-    await page.click('[data-testid="disclaimer-ok"]', { timeout: 5000 }).catch(() => page.$eval('[data-testid="disclaimer-ok"]', (b) => b.click()));
+    await page.click('[data-testid="disclaimer-ok"]', { timeout: 5000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="disclaimer-ok"]')?.click())); // 1/1：逾時但其實已按成功時，按鈕已消失，不能當失敗
     await page.waitForSelector('[data-testid="disclaimer"]', { state: "detached", timeout: 5000 }).catch(() => {});
   }
   check(!(await page.$('[data-testid="disclaimer"]')), "按「我了解」後免責聲明關閉");

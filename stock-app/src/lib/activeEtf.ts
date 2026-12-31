@@ -1,7 +1,7 @@
 // 主動式 ETF 個股買賣超：每天抓各主動式 ETF 的完整持股（MoneyDJ「全部持股」頁，各投信每日公布的持股），
 // 和同一檔 ETF 前一份持股比對股數，得到每檔 ETF 買賣了哪些股票；全部主動式 ETF 加總就是個股的主動式 ETF 買賣超。
 // 只算台股個股（4 碼代號），期貨、現金、國外股票不算。股數變化也包含投資人申購買回造成的同比例買賣，那也是 ETF 實際的買賣。
-import { taipeiToday, tradingDaysBack } from "./dates";
+import { addWeekdays, nextWeekday, taipeiToday, tradingDaysBack } from "./dates";
 
 /** 一份持股：資料日（YYYYMMDD）與各股股數 */
 export interface HoldingSnap { date: string; shares: Record<string, number> }
@@ -16,6 +16,7 @@ export interface ActiveEtfData {
   etfs: { code: string; name: string; date: string; n: number }[]; // n = 持有台股檔數
   days: ActiveDay[]; // 新到舊
   latest?: Record<string, HoldingSnap>; // 各 ETF 最新一份持股（App 自己抓到更新的持股時，用來比對）
+  sold?: { code: string; name: string; date: string }[]; // 台股已全部賣光的 ETF（12/31：00998A 只剩海外股）；不算進「應公布」檔數，買回台股時自動加回 etfs
   live?: string; // App 自己向 MoneyDJ 補抓到的資料日（有的話）
 }
 
@@ -23,22 +24,36 @@ const num = (s: string) => Number(s.replace(/,/g, ""));
 const stripTags = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").trim();
 
 /** 解析 MoneyDJ「個別ETF-全部持股」頁（Basic0007B） */
-export function parseMoneyDjHoldings(html: string): { code: string; name: string; date: string; shares: Record<string, number> } | undefined {
+export function parseMoneyDjHoldings(html: string): { code: string; name: string; date: string; shares: Record<string, number>; rows: number } | undefined {
   const dm = /資料日期[：:]\s*(\d{4})\/(\d{1,2})\/(\d{1,2})/.exec(html);
   const nm = /([^\s>〈(]+)[〈(](\d{4,6}[A-Z]?)\.TW[〉)]\s*-\s*全部持股/.exec(stripTags(html));
   if (!dm || !nm) return undefined;
   const date = `${dm[1]}${dm[2].padStart(2, "0")}${dm[3].padStart(2, "0")}`;
   const shares: Record<string, number> = {};
+  let rows = 0; // 讀到幾列持股（含海外股、期貨）：有列數但沒有台股＝真的沒有台股，不是頁面讀壞
   for (const tr of html.match(/<tr[\s\S]*?<\/tr>/g) ?? []) {
     const td = [...tr.matchAll(/<td[^>]*>([\s\S]*?)<\/td>/g)].map((m) => stripTags(m[1]));
     if (td.length < 3) continue;
     const cm = /\(([1-9]\d{3})\.TWO?\)\s*$/.exec(td[0]);
     const sh = num(td[2]);
-    if (!cm || !Number.isFinite(sh)) continue;
+    if (!Number.isFinite(sh)) continue;
+    rows++;
+    if (!cm) continue;
     shares[cm[1]] = (shares[cm[1]] ?? 0) + sh;
   }
-  return { code: nm[2], name: nm[1], date, shares };
+  return { code: nm[2], name: nm[1], date, shares, rows };
 }
+
+/**
+ * 原本有台股、這次頁面讀得到持股但一檔台股都沒有：是不是真的賣光。
+ * 只認「頁面至少 5 列持股、上一份台股不超過 5 檔」：持有幾十檔台股的 ETF 突然變 0 檔多半是頁面不完整，不能當成清倉。
+ */
+export function isSoldOut(p: { date: string; shares: Record<string, number>; rows: number }, prev: HoldingSnap | undefined): boolean {
+  const n = prev ? Object.keys(prev.shares).length : 0;
+  return !!prev && !Object.keys(p.shares).length && p.rows >= 5 && n > 0 && n <= 5 && p.date > prev.date;
+}
+/** 賣光算在哪一天：平常就是頁面的資料日；中間漏記很多天（以前遇到沒有台股會略過）時算在上一份的下一個交易日，不誤列成今天的賣出 */
+export const soldOutDate = (prev: string, page: string) => (page > addWeekdays(prev, 3) ? nextWeekday(prev) : page);
 
 /** 把新抓到的持股加進歷史；同一天的覆蓋，只留最近 keep 份 */
 export function addSnap(hist: ActiveHist, code: string, name: string, snap: HoldingSnap, keep = 12): ActiveHist {
@@ -77,18 +92,29 @@ export function buildActiveData(hist: ActiveHist, updatedAt: string): ActiveEtfD
     .sort((a, b) => a.code.localeCompare(b.code));
   const latest: Record<string, HoldingSnap> = {};
   for (const [code, e] of Object.entries(hist.etfs)) { const last = e.snaps[e.snaps.length - 1]; if (last && Object.keys(last.shares).length) latest[code] = last; }
-  return { version: 1, updatedAt, etfs, days: buildActiveDays(hist), latest };
+  const sold = Object.entries(hist.etfs).flatMap(([code, e]) => { const last = e.snaps[e.snaps.length - 1]; return last && !Object.keys(last.shares).length ? [{ code, name: e.name, date: last.date }] : []; });
+  return { version: 1, updatedAt, etfs, days: buildActiveDays(hist), latest, ...(sold.length ? { sold } : {}) };
 }
 
 /** App 自己抓到的最新持股（比 GitHub 那份新的）併進資料：和 latest 那份比對，算出新的日子；同一天已經有的 ETF 不重複算 */
-export function mergeLive(data: ActiveEtfData, fresh: { code: string; name: string; date: string; shares: Record<string, number> }[]): ActiveEtfData {
+export function mergeLive(data: ActiveEtfData, fresh: { code: string; name: string; date: string; shares: Record<string, number>; rows?: number }[]): ActiveEtfData {
   const latest = { ...(data.latest ?? {}) };
   let hist: ActiveHist = { version: 1, etfs: {} };
   const names = new Map(data.etfs.map((e) => [e.code, e.name]));
+  const sold = [...(data.sold ?? [])];
   let changed = false;
   for (const f of fresh) {
     const prev = latest[f.code];
-    if (!prev || f.date <= prev.date || !Object.keys(f.shares).length) continue;
+    if (!prev || f.date <= prev.date) continue;
+    if (!Object.keys(f.shares).length) {
+      if (!isSoldOut({ ...f, rows: f.rows ?? 0 }, prev)) continue;
+      const date = soldOutDate(prev.date, f.date);
+      hist = addSnap(addSnap(hist, f.code, f.name, prev), f.code, f.name, { date, shares: {} });
+      delete latest[f.code];
+      sold.push({ code: f.code, name: f.name, date });
+      changed = true;
+      continue;
+    }
     hist = addSnap(hist, f.code, f.name, prev);
     hist = addSnap(hist, f.code, f.name, { date: f.date, shares: f.shares });
     latest[f.code] = { date: f.date, shares: f.shares };
@@ -111,7 +137,7 @@ export function mergeLive(data: ActiveEtfData, fresh: { code: string; name: stri
   const days = [...byDate.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 10);
   const etfs = Object.entries(latest).map(([code, l]) => ({ code, name: names.get(code) ?? code, date: l.date, n: Object.keys(l.shares).length })).sort((a, b) => a.code.localeCompare(b.code));
   const live = Object.values(latest).reduce((m, l) => (l.date > m ? l.date : m), "");
-  return { ...data, etfs, days, latest, live };
+  return { ...data, etfs, days, latest, live, ...(sold.length ? { sold } : {}) };
 }
 
 /** 各 ETF 最新持股的公布進度：最新的持股日、已公布那天的家數、全部家數（各投信公布時間不一，晚的要到晚上） */
@@ -214,7 +240,7 @@ export interface EtfWho { etf: string; name: string; delta: number; before: numb
 /** 某檔股票在最近 days 天，是哪幾檔主動式 ETF 買賣：每檔合計增減、持股前後（股）與每天明細，依增減大小排序 */
 export function etfBreakdown(data: ActiveEtfData | undefined, code: string, days: number): { rows: EtfWho[]; used: ActiveDay[] } {
   const { used } = pickDays(data, days);
-  const names = new Map((data?.etfs ?? []).map((e) => [e.code, e.name]));
+  const names = new Map([...(data?.sold ?? []), ...(data?.etfs ?? [])].map((e) => [e.code, e.name]));
   const by = new Map<string, [string, number][]>();
   for (const d of used) for (const [etf, v] of d.flows[code]?.b ?? []) by.set(etf, [...(by.get(etf) ?? []), [d.date, v]]);
   const rows: EtfWho[] = [];
@@ -233,8 +259,9 @@ export interface EtfHold { code: string; shares: number; delta: number }
 
 /** 某檔主動式 ETF 最近 days 天買賣了哪些股票（含新增、清倉）與目前完整持股（台股個股）；沒有這檔就回傳 undefined */
 export function etfHoldings(data: ActiveEtfData | undefined, etf: string, days: number): { name: string; date: string; n: number; moves: EtfMove[]; hold: EtfHold[]; used: string[] } | undefined {
-  const latest = data?.latest?.[etf];
-  const info = data?.etfs.find((e) => e.code === etf);
+  const gone = data?.sold?.find((e) => e.code === etf);
+  const latest = data?.latest?.[etf] ?? (gone && { date: gone.date, shares: {} as Record<string, number> });
+  const info = data?.etfs.find((e) => e.code === etf) ?? gone;
   if (!latest || !info) return undefined;
   const used = (data?.days ?? []).filter((d) => etf in d.prev).slice(0, days);
   const by = new Map<string, [string, number][]>();

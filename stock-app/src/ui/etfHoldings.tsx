@@ -25,6 +25,7 @@ export function EtfHoldingsPanel({ code }: { code: string }) {
   const names = useMemo(() => new Map(scored.map((s) => [s.code, s.name])), [scored]);
   const r = useMemo(() => etfHoldings(active?.data, code, days), [active, code, days]);
   if (!r) return <div class="card empty" data-testid="etf-holdings">{active?.error ? active.error : active ? "這檔主動式 ETF 的持股還沒有資料（每天收盤後公布，約 17:00 後更新）" : "載入持股中…"}</div>;
+  if (!r.n && !r.moves.length) return <div class="card empty" data-testid="etf-holdings">這檔 ETF 目前沒有台股持股（{prettyW(r.date)} 起，只剩海外股票），所以沒有台股買賣可以列。買回台股後會自動恢復顯示</div>;
   const buys = r.moves.filter((m) => m.delta > 0), sells = r.moves.filter((m) => m.delta < 0);
   const span = r.used.length ? `${prettyW(r.used[r.used.length - 1])}${r.used.length > 1 ? ` ～ ${prettyW(r.used[0])}` : ""}` : "";
   const nm = (c: string) => names.get(c) ?? "";

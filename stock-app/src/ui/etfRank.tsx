@@ -152,7 +152,7 @@ export function EtfRankScreen({ open }: { open: (s: Scored, list?: Scored[]) => 
   const cover = useMemo(() => activeCoverage(active?.data), [active]);
   const live = useStore((s) => s.live);
   const byCode = useMemo(() => new Map(tw.scored.map((s) => [s.code, s])), [tw.scored]);
-  const etfName = useMemo(() => new Map((active?.data.etfs ?? []).map((e) => [e.code, shortName(e.name)])), [active]);
+  const etfName = useMemo(() => new Map([...(active?.data.sold ?? []), ...(active?.data.etfs ?? [])].map((e) => [e.code, shortName(e.name)])), [active]);
   const rank = useMemo(() => {
     const pctS = (x: number) => `${x > 0 ? "+" : ""}${(x * 100).toFixed(x !== 0 && Math.abs(x) < 0.1 ? 1 : 0)}%`;
     if (src === "trust") {

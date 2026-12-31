@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeMoves, activeRank, sortMoves, byPct, addSnap, buildActiveData, buildActiveDays, mergeLive, parseMoneyDjHoldings, etfBreakdown, etfHoldings, pickDays, activeCoverage, expectedHoldingDate, liveNeeded, type ActiveHist } from "../src/lib/activeEtf";
+import { activeMoves, activeRank, sortMoves, byPct, addSnap, buildActiveData, buildActiveDays, mergeLive, parseMoneyDjHoldings, etfBreakdown, etfHoldings, pickDays, activeCoverage, isSoldOut, soldOutDate, expectedHoldingDate, liveNeeded, type ActiveHist } from "../src/lib/activeEtf";
 
 // MoneyDJ「全部持股」頁的實際結構（10/27 從 GitHub Actions 探測取得，節錄）
 const html = `<div>首頁 / ETF介紹 / 個別ETF-全部持股</div><h3>主動統一台股增長(00981A.TW)-全部持股</h3><div>資料日期：2026/10/22</div>
@@ -245,5 +245,50 @@ describe("買賣超明細（12/29）", () => {
     expect(o("chg", true, false)).toBe("bca");
     expect(o("chg", false, false)).toBe("cba");
     expect(sortMoves([{ n: "x", amount: -1, pct: -0.1 }, { n: "y", amount: -5, pct: -0.9 }], "amount", true, true)[0].n).toBe("y");
+  });
+});
+
+describe("台股賣光的主動式 ETF（12/31：00998A 停在 12/10）", () => {
+  const row = (n: string, sh: string) => `<tr><td>${n}</td><td>1.0</td><td>${sh}</td></tr>`;
+  const page = (rows: string) => `<h3>主動復華金融股息(00998A.TW)-全部持股</h3><div>資料日期：2026/12/31</div><table>${rows}</table>`;
+  const foreign = ["UNICREDIT SPA(UCG.IM)", "ALPHA BANK SA(ALPHA.GA)", "BANCO BPM(BAMI.IM)", "INTESA(ISP.IM)", "AVIVA(AV.LN)"].map((x) => row(x, "1,000")).join("");
+  const p = parseMoneyDjHoldings(page(foreign))!;
+  let h: ActiveHist = { version: 1, etfs: {} };
+  h = addSnap(h, "00998A", "主動復華金融股息", { date: "20261209", shares: { "2882": 500 } });
+  h = addSnap(h, "00998A", "主動復華金融股息", { date: "20261210", shares: { "2882": 200 } });
+  h = addSnap(h, "A1", "甲", { date: "20261210", shares: { "2330": 1 } });
+  const prev = h.etfs["00998A"].snaps.at(-1)!;
+  it("頁面有海外持股、沒有台股才算賣光；讀不到幾列、或原本有很多台股就不算", () => {
+    expect(p).toMatchObject({ date: "20261231", rows: 5, shares: {} });
+    expect(isSoldOut(p, prev)).toBe(true);
+    expect(isSoldOut(parseMoneyDjHoldings(page(""))!, prev)).toBe(false);
+    expect(isSoldOut(p, { date: "20261210", shares: { "1": 1, "2": 1, "3": 1, "4": 1, "5": 1, "6": 1 } })).toBe(false);
+    expect(isSoldOut(p, undefined)).toBe(false);
+    expect(isSoldOut(p, { date: "20261211", shares: {} })).toBe(false);
+  });
+  it("漏記多天時算在上一份的下一個交易日，否則用頁面資料日", () => {
+    expect(soldOutDate("20261210", "20261231")).toBe("20261211");
+    expect(soldOutDate("20261224", "20261228")).toBe("20261228");
+  });
+  it("補上賣出，不算進應公布檔數；買回台股自動加回", () => {
+    const h2 = addSnap(h, "00998A", "主動復華金融股息", { date: "20261211", shares: {} });
+    const d = buildActiveData(h2, "t");
+    expect(d.days[0].flows["2882"]).toEqual({ s: -200, b: [["00998A", -200]] });
+    expect(d.etfs.map((e) => e.code)).toEqual(["A1"]);
+    expect(activeCoverage(d)).toEqual({ date: "20261210", n: 1, of: 1 });
+    expect(d.sold).toEqual([{ code: "00998A", name: "主動復華金融股息", date: "20261211" }]);
+    expect(etfBreakdown(d, "2882", 1).rows[0]).toMatchObject({ name: "主動復華金融股息", delta: -200, before: 200, after: 0 });
+    expect(etfHoldings(d, "00998A", 1)).toMatchObject({ n: 0, hold: [], moves: [{ code: "2882", delta: -200 }] });
+    const d3 = buildActiveData(addSnap(h2, "00998A", "主動復華金融股息", { date: "20270104", shares: { "2881": 100 } }), "t");
+    expect(d3.sold).toBeUndefined();
+    expect(d3.days[0].flows["2881"].s).toBe(100);
+    expect(d3.etfs.map((e) => e.code)).toEqual(["00998A", "A1"]);
+  });
+  it("App 自己抓到賣光時也一樣處理，重複套用不會重算", () => {
+    const m = mergeLive(buildActiveData(h, "t"), [p]);
+    expect(m.latest!["00998A"]).toBeUndefined();
+    expect(m.sold?.[0].date).toBe("20261211");
+    expect(m.days[0].flows["2882"].s).toBe(-200);
+    expect(mergeLive(m, [p])).toBe(m);
   });
 });

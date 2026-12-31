@@ -1937,7 +1937,7 @@ function check(ok, name, detail = "") {
   check(["Claude 虛擬", "攻守輪動", "AI 供應鏈", "實單規則", "剛轉強"].every((n) => cmpTxt.includes(n)) && !["N5 觀察", "全個股", "權值強化", "共識股"].some((n) => cmpTxt.includes(n)) && /各組從自己的起始日算起/.test(cmpTxt), "總評比列出各組（11/30 拿掉 N5、全個股、權值強化、共識股）", cmpTxt.slice(0, 160));
   check(/剛轉強實單/.test(cmpTxt), "總評比的說明提到「剛轉強實單」（有成交後列進表格）", cmpTxt.slice(0, 300));
   if (drRecorded) check(/雙引擎實單/.test(cmpTxt), "總評比列出「雙引擎實單」（有成交紀錄後）", cmpTxt.slice(0, 300));
-  const allRow = await page.$eval('[data-testid="compare-all"] tbody tr', (e) => e.innerText.replace(/\s+/g, " "));
+  const allRow = await page.evaluate(() => (document.querySelector('[data-testid="compare-all"] tbody tr')?.innerText || "").replace(/\s+/g, " ")); // 12/31：$eval 曾因「different document」錯誤整台中斷，改直接在頁面裡讀
   check(/Claude 虛擬.*[+-]?\d+\.\d+%/.test(allRow), "總評比第一組（Claude 虛擬）顯示實際報酬", allRow);
   await page.waitForFunction(() => /年化/.test(document.querySelector('[data-testid="compare-bt"]')?.innerText || "") && /\d+\.\d+%/.test(document.querySelector('[data-testid="compare-bt"]')?.innerText || ""), null, { timeout: 30000 });
   const btTxt = await page.$eval('[data-testid="compare-bt"]', (e) => e.innerText.replace(/\s+/g, " "));

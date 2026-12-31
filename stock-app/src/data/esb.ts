@@ -69,24 +69,39 @@ export function esbBars(days: ReturnType<typeof parseEsbHist>): DayBar[] {
   });
 }
 
-/** 興櫃個股最近幾個月的日 K（過去的月份永久快取；本月收盤後與盤中各存一份） */
-export async function esbHistory(fetch: Fetcher, kv: KV, code: string, months = 6, now = Date.now()): Promise<DayBar[]> {
+/** 興櫃個股最近幾個月的日 K（過去的月份永久快取；本月收盤後與盤中各存一份）。
+ *  onPart：每多一個月就回報目前湊到的 K 線，畫面可以先畫最近的月份，不必等 9 個月都到齊 */
+export async function esbHistory(fetch: Fetcher, kv: KV, code: string, months = 6, now = Date.now(), onPart?: (bars: DayBar[], done: number, total: number) => void): Promise<DayBar[]> {
   const today = taipeiToday(now);
   let y = +today.slice(0, 4), m = +today.slice(4, 6);
-  const keys: string[] = [];
-  for (let i = 0; i < months; i++) { keys.unshift(`${y}${String(m).padStart(2, "0")}`); m--; if (m === 0) { m = 12; y--; } }
-  // 12/1 晚：櫃買中心偶爾回應很慢，原本一個月一個月照順序抓（9 個月最久要等 9 個 90 秒逾時，走勢圖整個卡住）。
-  // 改成 9 個月同時發出（net.ts 對同一主機仍會每秒放行一個請求，不會灌爆對方）；任何一個月失敗只少那個月，順序照月份排。
-  const parts = await Promise.all(keys.map(async (ym) => {
+  const keys: string[] = []; // 新到舊
+  for (let i = 0; i < months; i++) { keys.push(`${y}${String(m).padStart(2, "0")}`); m--; if (m === 0) { m = 12; y--; } }
+  // 12/1 晚：櫃買中心偶爾回應很慢，9 個月同時發出（net.ts 對同一主機仍會每秒放行一個請求，不會灌爆對方）；任何一個月失敗只少那個月。
+  // 1/1：改成最近的月份先送出，到一個月就先給畫面一次（原本要等最慢的那個月回來才有圖，最久超過 2 分鐘）。
+  const parts: (ReturnType<typeof parseEsbHist> | undefined)[] = keys.map(() => undefined); // undefined＝還沒回來
+  let done = 0;
+  await Promise.all(keys.map(async (ym, i) => {
     const thisMonth = ym === today.slice(0, 6);
     const key = `esb:h:${code}:${ym}${thisMonth ? ":" + today + (taipeiHour(now) >= 17 ? "c" : "") : ""}`;
+    const emptyKey = `esb:e:${code}:${ym}`; // 那個月還沒登錄興櫃（官方回空表）：記 7 天，不要每次打開都重問
     let part = await kv.get<ReturnType<typeof parseEsbHist>>(key);
-    if (!part) {
-      try { part = parseEsbHist(await fetch(esbHistUrl(code, ym))); } catch { part = undefined; }
-      if (part?.length) await kv.set(key, part);
+    if (!part && !(!thisMonth && now - ((await kv.get<number>(emptyKey)) ?? 0) < 7 * 864e5)) {
+      try {
+        const json = await fetch(esbHistUrl(code, ym));
+        part = parseEsbHist(json);
+        if (part.length) await kv.set(key, part);
+        else if (!thisMonth && Array.isArray(json?.tables?.[0]?.data)) await kv.set(emptyKey, now);
+      } catch { part = undefined; }
     }
-    return part ?? [];
+    parts[i] = part ?? [];
+    done++;
+    if (onPart) onPart(contiguousBars(parts), done, keys.length);
   }));
-  const days: ReturnType<typeof parseEsbHist> = parts.flat();
-  return esbBars(days);
+  return esbBars(parts.flatMap((p) => p ?? []));
+}
+
+/** 只取「從本月往回、已經回來」的連續月份，免得先畫的 K 線中間跳過一整個月 */
+function contiguousBars(parts: (ReturnType<typeof parseEsbHist> | undefined)[]): DayBar[] {
+  const end = parts.findIndex((p) => p === undefined);
+  return esbBars((end < 0 ? parts : parts.slice(0, end)).flatMap((p) => p ?? []));
 }

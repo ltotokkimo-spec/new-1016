@@ -369,7 +369,8 @@ function StockRow({ s, q, turn, quad, hw, onClick }: { s: Scored; q?: LiveQuote;
   return (
     <button class="item" onClick={onClick} data-live={q ? "1" : undefined}>
       <div style={{ minWidth: 0 }}>
-        <div class="name">{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <FlowTag code={s.code} compact />}{s.market === "US" && <ModelTag code={s.code} quiet />}</div>
+        {/* 1/1 使用者：標籤多時票數會被「…」蓋住 → 票數排最前面，放不下的標籤換到下一行，不裁掉 */}
+        <div class={`name${s.market !== "US" && !isEtf(s.code) ? " name-tags" : ""}`}>{s.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{s.code}</span>{s.market !== "US" && !isEtf(s.code) && <VoteTag code={s.code} />}{s.market !== "US" && <ActiveTag code={s.code} />}{s.market !== "US" && !isEtf(s.code) && <FlowTag code={s.code} compact />}{s.market === "US" && <ModelTag code={s.code} quiet />}</div>
         {/* 12/24 使用者：ETF 也顯示票數；ETF 名稱長、名稱那行不換行，放裡面會被裁掉，所以放下面一行 */}
         {s.market !== "US" && isEtf(s.code) && <div class="ttline etf-vote"><VoteTag code={s.code} /></div>}
         {s.market === "US" && <div class="ttline"><UsFactTags s={s} /></div>}
@@ -953,6 +954,7 @@ function EsbDetail({ h, onClose }: { h: { code: string; name: string; shares: nu
   const close = useStore((st) => st.prices[h.code]?.close);
   const [bars, setBars] = useState<CandleBar[] | null>(null);
   const [err, setErr] = useState("");
+  const [part, setPart] = useState("");
   useEffect(() => {
     const pull = () => refreshLive([h.code], [h.code]);
     pull();
@@ -962,7 +964,10 @@ function EsbDetail({ h, onClose }: { h: { code: string; name: string; shares: nu
   }, [h.code]);
   useEffect(() => {
     let alive = true;
-    esbHistory(getFetcher(), getKv(), h.code, 9).then((b) => { if (alive) setBars(b.slice(-200)); }).catch((e) => { if (alive) setErr(`走勢圖下載失敗：${e?.message ?? e}`); });
+    setBars(null); setErr(""); setPart("");
+    // 1/1 使用者：興櫃走勢圖載入慢 → 最近的月份先到先畫，較早的月份在背景補
+    esbHistory(getFetcher(), getKv(), h.code, 9, Date.now(), (b, done, total) => { if (alive && b.length >= 2) { setBars(b.slice(-200)); setPart(done < total ? `先顯示最近的走勢，較早的月份還在下載（${done}／${total}）` : ""); } })
+      .then((b) => { if (alive) { setBars(b.slice(-200)); setPart(""); } }).catch((e) => { if (alive) setErr(`走勢圖下載失敗：${e?.message ?? e}`); });
     return () => { alive = false; };
   }, [h.code]);
   const shown = useMemo(() => (bars ? (withLiveBar(bars, lq) as CandleBar[]) : bars), [bars, lq]);
@@ -1004,6 +1009,7 @@ function EsbDetail({ h, onClose }: { h: { code: string; name: string; shares: nu
               : err ? <div class="notice">{err}</div>
               : shown ? <div class="notice">還沒有足夠的興櫃成交資料可以畫走勢圖。</div>
               : <div class="muted">下載走勢中…</div>}
+            {part && <div class="muted" style={{ fontSize: "12px", marginTop: "6px" }} data-testid="esb-part">{part}</div>}
             <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6, marginTop: "6px" }} data-testid="esb-kline-note">
               興櫃沒有開盤價與收盤價：K 線的開＝前一日均價、收＝當日均價（盤中那一根收盤用最新成交價）；影線是當天最高與最低成交價，若前日均價在範圍外，影線會延伸到前日均價。
             </div>

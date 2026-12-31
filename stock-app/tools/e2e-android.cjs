@@ -937,6 +937,19 @@ function check(ok, name, detail = "") {
     } else log("處置倒數標籤：選股列表目前沒有倒數標籤（資料過期或名單裡沒有）");
   }
 
+  // 1/1 使用者：標籤多的股票，票數不能被「…」蓋住：每張卡片的票數（或「模型未評」）整個在名稱區裡、沒有被裁掉，而且排在其他標籤前面
+  {
+    const vt = await page.evaluate(() => [...document.querySelectorAll(".list .item")].slice(0, 60).map((it) => {
+      const nm = it.querySelector(".name"), t = nm?.querySelector('[data-testid="vote-tag"], [data-testid="vote-unrated"]'); if (!t) return null;
+      const a = nm.getBoundingClientRect(), b = t.getBoundingClientRect(), tags = nm.querySelectorAll(".mvtag, .pill, .ftag");
+      return { name: nm.innerText.replace(/\s+/g, " ").slice(0, 60), n: tags.length, ok: b.width > 20 && b.left >= a.left - 1 && b.right <= a.right + 1 && b.bottom <= a.bottom + 2 && nm.scrollWidth <= nm.clientWidth + 1, first: tags[0] === t, h: Math.round(it.getBoundingClientRect().height) };
+    }).filter(Boolean));
+    const multi = vt.filter((x) => x.n >= 2);
+    log("選股卡片票數", JSON.stringify({ n: vt.length, multi: multi.length, sample: multi.slice(0, 4), maxH: Math.max(0, ...vt.map((x) => x.h)) }));
+    if (vt.length) check(vt.every((x) => x.ok && x.first), "選股卡片的票數整個看得到、排在最前面（標籤多時換行，不被裁掉）", JSON.stringify(vt.filter((x) => !x.ok || !x.first).slice(0, 3)));
+    if (multi.length) { await page.evaluate((n) => [...document.querySelectorAll(".list .item")].find((it) => it.querySelector(".name")?.innerText.replace(/\s+/g, " ").startsWith(n))?.scrollIntoView({ block: "center" }), multi[0].name.slice(0, 12)); await sleep(300); await shot("02d2-選股票數與標籤"); }
+  }
+
   // 12/14：模型池沒收錄的股票顯示灰色「模型未評」（不是 0 票）；「模型未評」篩選只留這些
   try {
     const un0 = await page.evaluate(() => ({ unrated: document.querySelectorAll('[data-testid="vote-unrated"]').length, voted: document.querySelectorAll('[data-testid="vote-tag"]').length, chip: !!document.querySelector('[data-testid="vote-filter-none"]') }));
@@ -1263,8 +1276,24 @@ function check(ok, name, detail = "") {
   const nightGap = tpeMin >= 13 * 60 + 45 && tpeMin < 15 * 60 + 5;
   const futCards = macro.filter((m) => /^台指期 (日盤|夜盤)/.test(m));
   log("台指期", JSON.stringify(futCards));
+  let futNone = false;
+  if (!futCards.length && dowTw(tpeNow) % 6 === 0) { // 休市日（1/1 實測）：期交所可能把日夜盤報價都清空。直接問期交所，確定沒有任何成交價與結算價才算例外；有價而 App 沒顯示仍算失敗
+    const raw = await page.evaluate(async () => {
+      const out = [];
+      for (const MarketType of ["0", "1"]) {
+        try {
+          const r = await window.Capacitor.Plugins.CapacitorHttp.post({ url: "https://mis.taifex.com.tw/futures/api/getQuoteList", headers: { "Content-Type": "application/json;charset=UTF-8", Origin: "https://mis.taifex.com.tw", Referer: "https://mis.taifex.com.tw/futures/" }, data: { MarketType, SymbolType: "F", KindID: "1", CID: "TXF", ExpireMonth: "", RowSize: "全部", PageNo: "", SortColumn: "", AscDesc: "A" }, connectTimeout: 20000, readTimeout: 30000 });
+          const j = typeof r.data === "string" ? JSON.parse(r.data) : r.data, q = j?.RtData?.QuoteList;
+          out.push({ MarketType, status: r.status, list: Array.isArray(q) ? q.length : null, priced: (q ?? []).filter((x) => /^TXF[A-L]\d-[FM]$/.test(x?.SymbolID ?? "") && (Number(x.CLastPrice) > 0 || (MarketType === "0" && Number(x.CRefPrice) > 0))).length, sample: JSON.stringify(q?.[0] ?? j).slice(0, 300) });
+        } catch (e) { out.push({ MarketType, err: String(e?.message ?? e) }); }
+      }
+      return out;
+    });
+    log("台指期：休市日直接問期交所", JSON.stringify(raw));
+    futNone = raw.length === 2 && raw.every((x) => x.err || x.status >= 400 || x.priced === 0);
+  }
   const futOk = (name) => futCards.some((m) => new RegExp(`^台指期 ${name} [\\d,]{5,} [+-]?\\d+（[+-]?\\d+\\.\\d\\d%）`).test(m));
-  check(futOk("夜盤") || (nightGap && futOk("日盤")), "數據頁顯示台指期夜盤（價格、漲跌、漲跌幅）；日盤收盤到夜盤開盤的空檔例外", `${nightGap ? "空檔・" : ""}${JSON.stringify(futCards)}`);
+  check(futOk("夜盤") || (nightGap && futOk("日盤")) || futNone, "數據頁顯示台指期夜盤（價格、漲跌、漲跌幅）；日盤收盤到夜盤開盤的空檔、休市日期交所沒有報價例外", `${futNone ? "休市日期交所沒有報價・" : ""}${nightGap ? "空檔・" : ""}${JSON.stringify(futCards)}`);
   // 12/24 run 727：畫面是 08:57 讀的、跑到這裡已經 09:10，用「現在幾點」判斷會誤報 → 也看期貨報價自己的時間（日期不是今天的會寫「收盤」，不會有 08:xx）
   const futT = /・(\d\d):(\d\d)・/.exec(futCards.find((m) => /日盤/.test(m)) || ""), futMin = futT ? +futT[1] * 60 + +futT[2] : tpeMin;
   const beforeSpot = (x) => x >= 8 * 60 + 45 && x < 9 * 60 + 5;
@@ -2808,7 +2837,7 @@ function check(ok, name, detail = "") {
   check((/\d+ 檔虧損/.test(rec) && recItems.length > 0 && recItems.every((t) => /(停損換股|攤平|續抱設條件)/.test(t) && /回本價 [$\d.,]+（含手續費與證交稅），現價還要漲 \d+\.\d%/.test(t))) || /沒有虧損/.test(rec),
     "持股分頁有「持股分析與建議」：虧損持股列出動作與回本價", JSON.stringify({ rec, first: recItems[0] }).slice(0, 300));
   // 詳細理由（11/9）：展開後下載日 K，停損換股的那檔要有支撐、壓力、原股 vs 換股標的比較
-  const secOk = await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="recovery-section"]')].some((e) => /支撐：/.test(e.innerText)), null, { timeout: 45000 }).then(() => true).catch(() => false);
+  const secOk = await page.waitForFunction(() => [...document.querySelectorAll('[data-testid="recovery-section"]')].some((e) => /支撐：/.test(e.innerText)), null, { timeout: 120000 }).then(() => true).catch(() => false); // 1/1：興櫃股的日 K 要排在走勢圖後面下載，45 秒不夠
   const secs = await page.$$eval('[data-testid="recovery-section"]', (els) => els.map((e) => e.innerText.replace(/\s+/g, " "))).catch(() => []);
   log("持股分析詳細理由", JSON.stringify(secs.slice(0, 4)).slice(0, 800));
   // 12/18：虧損的只有測試買的興櫃股（貝爾威勒 7861）時，興櫃沒有日 K 也沒有評分 → 寫「資料不足」＋「沒有評分資料」也算對

@@ -67,4 +67,31 @@ describe("興櫃 個股歷史行情 → K 線", () => {
     await esbHistory(fetcher, kv, "7861", 3, now);
     expect(urls.length).toBe(3); // 第二次全部走快取
   });
+  const mem = () => { const store = new Map<string, unknown>(); return { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, v); }, del: async () => {} } as any; };
+  const month = (roc: string) => ({ stat: "ok", tables: [{ data: [[`${roc}/05`, "1,000", "1", "11", "9", "10"], [`${roc}/06`, "1,000", "1", "12", "10", "11"]] }] });
+  it("最近的月份先到先畫；較早的月份先回來時不畫，免得中間缺一個月", async () => {
+    const wait: Record<string, (v: unknown) => void> = {};
+    const fetcher = (u: string) => new Promise<any>((r) => { wait[/date=(\d{4})%2F(\d{2})/.exec(u)!.slice(1).join("")] = r; });
+    const seen: [number, number][] = [];
+    const p = esbHistory(fetcher, mem(), "7861", 3, Date.UTC(2026, 9, 30, 2), (b, done) => seen.push([b.length, done]));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(Object.keys(wait).length).toBe(3);
+    wait["202609"](month("115/09")); await new Promise((r) => setTimeout(r, 5));
+    expect(seen).toEqual([[0, 1]]);
+    wait["202610"](month("115/10")); await new Promise((r) => setTimeout(r, 5));
+    expect(seen[1]).toEqual([4, 2]); // 8 月還沒回來，10 月＋9 月先畫
+    wait["202608"](month("115/08"));
+    const all = await p;
+    expect(all.map((b) => b.date)).toEqual(["20260805", "20260806", "20260905", "20260906", "20261005", "20261006"]);
+  });
+  it("還沒登錄興櫃的月份（官方回空表）記 7 天不重問；下載失敗的月份下次會再抓", async () => {
+    const kv = mem(), urls: string[] = [];
+    const fetcher = async (u: string) => { urls.push(u); if (u.includes("%2F10%2F")) return month("115/10"); if (u.includes("%2F09%2F")) return { tables: [{ data: [] }] }; throw new Error("逾時"); };
+    const now = Date.UTC(2026, 9, 30, 2);
+    await esbHistory(fetcher, kv, "7861", 3, now); expect(urls.length).toBe(3);
+    await esbHistory(fetcher, kv, "7861", 3, now); expect(urls.length).toBe(4); // 只重抓失敗的 8 月
+    urls.length = 0;
+    await esbHistory(fetcher, kv, "7861", 3, now + 8 * 864e5); // 過 7 天（11 月）：11 月、9 月都問
+    expect(urls.some((u) => u.includes("%2F09%2F"))).toBe(true);
+  });
 });

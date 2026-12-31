@@ -91,6 +91,12 @@ main { flex: 1; overflow-y: auto; overflow-x: hidden; padding: 12px 16px 24px; -
 .item:last-child { border-bottom: 0; }
 .item:active { background: var(--surface-2); }
 .item .name { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .name.name-tags { white-space: normal; overflow: visible; line-height: 1.75; }
+.item .name.name-tags > .num { margin-right: 6px; }
+.item .name.name-tags .mvtag { max-width: 100%; white-space: normal; margin-left: 0; margin-right: 4px; }
+.item .name.name-tags .mvtag, .item .name.name-tags .pill, .item .name.name-tags .ftag { line-height: 1.35; vertical-align: middle; }
+.item .name.name-tags .ftag { margin-left: 0; margin-right: 4px; }
+.item .name.name-tags .pill { white-space: nowrap; margin-left: 0 !important; margin-right: 4px; }
 .item .sub { font-size: 12px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item .px { text-align: right; }
 .item .px .p { font-weight: 600; }

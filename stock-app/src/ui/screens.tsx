@@ -13,11 +13,12 @@ import { EtfFlowView } from "./etfFlow";
 import { HighWinInfo, HighWinView } from "./highWin";
 import { highWinCount, type HighWinStock } from "../engine/highWin";
 import { dashDate, holdDaysText, readBuyDate } from "../engine/holdDays";
+import { cardDays, cellSize, shortAdvice } from "../engine/holdAdvice";
 import { StockNoteLine } from "./stockNote";
 import { holdRefStop } from "../engine/holdStop";
 import { holdWeights, recommendedWeight } from "../engine/holdWeight";
 import { FlowTag, IndexPosLine } from "./refTags";
-import { holdingDetailText, ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, VoteTag, voteOf, voteClass, UNRATED_WHY } from "./modelView";
+import { holdingDetailText, ModelIcon, ModelAnalysisButton, ModelCaveat, ModelNoteText, ModelTag, ShapLine, VoteTag, voteOf, voteClass, UNRATED_WHY } from "./modelView";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import {
   LIVE_MS,
@@ -63,13 +64,13 @@ import { INDEX_CH } from "../data/twIndexLive";
 // 數據頁可點進去看日 K 與詳細報價的國際指標（CNBC 代號）：美股指數、亞洲大盤、原物料期貨
 const US_INDEX_SYMBOLS = [".SPX", ".IXIC", ".SOX", ".DJI", ".VIX"];
 const CHART_SYMBOLS = new Set([...US_INDEX_SYMBOLS, ...MACRO_SYMBOLS.filter((m) => m.group === "亞洲" || m.group === "原物料" || m.group === "虛擬幣").map((m) => m.symbol)]);
-import { addDays, nyParts, pretty, prettyW, taipeiToday, usQuoteHours, usSession } from "../lib/dates";
+import { addDays, nyParts, pretty, prettyW, taipeiHour, taipeiToday, usQuoteHours, usSession } from "../lib/dates";
 import { latestNotes } from "../lib/notes";
 import { fmtNtd, ntd, usdTwdRate } from "../lib/fx";
 import type { BacktestResult } from "../engine/backtest";
 import type { QuadPick, QuadResult } from "../engine/quad";
 import type { TurnPick } from "../engine/turning";
-import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, lots, Markdown, Progress, RatingPill, Sheet } from "./common";
+import { cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, lots, Markdown, Progress, RatingPill, Sheet } from "./common";
 import { limitFromChg } from "../lib/limit";
 import { StockHeat, ThemeHeatTab, ThemeTags } from "./themeTags";
 import { EtfUnitsLine } from "./etfUnits";
@@ -764,7 +765,7 @@ export function StockDetail({ s, onClose, nav }: { s: Scored; onClose: () => voi
           <div class="num" style={{ marginTop: "4px", fontSize: "13px" }} data-testid="detail-price-note">
             {lq
               ? <><div class="muted" data-testid="detail-session">{s.market === "US" ? `${lq.session ?? "收盤"}${lq.date ? ` ${prettyW(lq.date)}` : ""}` : quoteLabel(lq)}</div>{old && <div class="px-old" data-testid="detail-stale">⚠ {old}</div>}<div data-testid="detail-chg" class={dim ? "px-stale" : ""}><span class={cls(dayChg)}>{fmtPct(dayChg)}</span></div></>
-              : <span class="muted">收盤價 {snapAsOf ? pretty(snapAsOf) : ""}（還沒抓到即時價）</span>}
+              : <span class="muted">收盤價 {snapAsOf ? pretty(snapAsOf) : ""}{s.market === "US" ? usSession() === "盤中" && "（還沒抓到即時價）" : (isTradingDay(today) && taipeiHour() >= 9 && (snapAsOf ?? "") < today) ? "（還沒抓到即時價）" : ""}</span>}
           </div>
           <div class="muted" data-testid="detail-market" style={{ marginTop: "6px", fontSize: "13px" }}>{s.sector}・{s.market === "US" ? "美股" : `${s.market === "TPEX" ? "上櫃" : "上市"}${isEtf(s.code) ? " ETF" : ""}`}{s.market !== "US" && <DisposalTag code={s.code} />}</div>
           {s.market !== "US" && !isEtf(s.code) && <div style={{ marginTop: "4px" }} data-testid="detail-themes"><ThemeTags code={s.code} /><StockHeat code={s.code} /></div>}
@@ -1429,55 +1430,74 @@ function UsFactTags({ s }: { s: { aboveMa200?: boolean; rsVsIndex3m?: number } }
   return <>{usFacts(s).map((f) => <span class={`usf ${f.up ? "usf-up" : "usf-dn"}`} data-testid="us-fact">{f.text}</span>)}</>;
 }
 
-/** 持股一列：左邊是名稱、損益金額（含報酬率）、建議；右邊是現價、今日漲跌、（美股盤前盤後）；賺紅賠綠 */
+/** 持股卡片的一格：小灰字標題、粗體數字、旁邊（放不下就換行）小字補充 */
+function HCell({ k, v, c = "", sub, id, subId, rec }: { k: string; v: string; c?: string; sub?: any; id: string; subId?: string; rec?: boolean }) {
+  return <div class="hc-cell" data-testid={id} data-rec={rec ? "1" : undefined}><div class="hc-k">{k}</div><div class="hc-l"><b class={`hc-v num ${c} ${cellSize(v)}`}>{v}</b>{sub ? <span class="hc-s num" data-testid={subId}>{sub}</span> : null}</div></div>;
+}
+
+/** 參考停損一行；怎麼算、「僅供參考」這類固定說明點了才顯示（1/1 使用者選「範本 2：完整資料卡」） */
+function RefStopLine({ v }: { v: any }) {
+  const [open, setOpen] = useState(false);
+  // 12/14 使用者：個股加「參考停損」＝均價 −8%；12/15 改移動停損：加入後最高價 −12% 比較高就用它（只升不降，只顯示，不會自動賣出）
+  const r = holdRefStop(v.code, v.market, v.cost, v.price, v.peak);
+  if (!r) return null;
+  const md = (d?: string) => (d && d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}` : "");
+  const how = r.trail ? `移動停損：${md(v.since)} 加入後最高 ${fmtPrice(r.peak!)} −12%` : `成本 −8%${v.since ? `；${md(v.since)} 加入後最高價 −12% 超過它就往上移` : ""}`;
+  const push = r.broken && v.since && v.since >= "20261221";
+  return <>
+    <div class={`hc-stop${r.broken ? " broken" : ""}`} role="button" tabIndex={0} aria-expanded={open} data-testid="hold-refstop" data-broken={r.broken ? "1" : undefined} data-trail={r.trail ? "1" : undefined} data-notify={push ? "1" : undefined}
+      onClick={(e) => { e.stopPropagation(); e.preventDefault(); setOpen(!open); }}>
+      {r.broken ? `已跌破參考停損 ${fmtPrice(r.stop)}` : `參考停損 ${fmtPrice(r.stop)}${Number.isFinite(r.dist) ? `（還差 ${(r.dist * 100).toFixed(1)}%）` : ""}`}<span class="hc-i" aria-hidden="true">{open ? "▴" : "ⓘ"}</span>
+    </div>
+    {open && <div class="hc-note" data-testid="hold-refstop-how">{how}。僅供參考，不會自動賣出，也不下單{push ? "（背景檢查會推播通知）" : ""}</div>}
+  </>;
+}
+
+/**
+ * 持股卡片（1/1 使用者選「範本 2：完整資料卡」；原本文字都擠在左半邊，一檔約 550px 高）：
+ * 第一行名稱＋現價＋狀態，標籤一行，3 欄 × 2 列數字，評語、停損、提示都用整張卡片寬度；沒有的就不佔行。只改排版，資料與計算照舊。
+ */
 function HoldingRow({ v, open, onEsb, fx, brokers, w, rec }: { v: any; open: (s: Scored) => void; onEsb?: (v: any) => void; fx?: number; brokers?: Broker[]; w?: number; rec?: number }) {
   const isEsb = useStore((st) => !!st.esb[v.code]);
+  const us = v.market === "US", etf = !us && isEtf(v.code);
+  const signed = (x: number) => (us && fx ? fmtNtd(x, fx) : fmtSigned(x, v.market));
+  const amt = (x: number) => (!Number.isFinite(x) ? "—" : us ? (fx ? `NT$${Math.round(x * fx).toLocaleString("en-US")}` : `$${Math.round(x).toLocaleString("en-US")}`) : Math.round(x).toLocaleString("en-US"));
+  // 12/3 使用者：今日損益金額＝股數 ×（現價 − 昨收）；現價與漲幅跟著即時報價走
+  const day = Number.isFinite(v.chg) && Number.isFinite(v.price) && v.chg > -1 ? v.shares * (v.price - v.price / (1 + v.chg)) : NaN;
+  const cost = v.shares * v.cost, value = v.shares * v.price;
+  const days = holdDaysText(v, taipeiToday());
+  const p1 = (x: number) => `${(x * 100).toFixed(1)}%`;
+  const gap = w !== undefined && rec !== undefined ? w - rec : 0;
+  const hint = gap > 0.05 ? "高於" : gap < -0.05 ? "低於" : "接近";
+  const broken = !!holdRefStop(v.code, v.market, v.cost, v.price, v.peak)?.broken;
+  const tip = shortAdvice(v.advice, broken);
   return (
-    <button class="item" data-testid="hold-row" onClick={() => { if (v.scored) return open(v.scored); if (isEsb) return onEsb?.(v); const u = v.market !== "US" ? unscoredStock(v.code, v.name, v.price) : undefined; if (u) open(u); }}>
-      <div style={{ minWidth: 0 }}>
-        <div class="name">{v.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{v.code}</span>{v.market !== "US" ? <ModelTag code={v.code} /> : <><ModelTag code={v.code} quiet />{v.scored && <UsFactTags s={v.scored} />}</>}{brokers && <span class="muted" style={{ fontWeight: 400, fontSize: "11px", marginLeft: "6px" }} data-testid="hold-brokers">{brokers.map((b) => BROKERS.find((x) => x.key === b)!.label).join("＋")}</span>}</div>
-        {/* 12/20 使用者：持股也標處置／注意與題材（含題材熱度）；放名稱下面自己一行（名稱那行不換行，放裡面會被裁掉看不到） */}
-        {v.market !== "US" && <div class="ttline hold-tags" data-testid="hold-tags"><DisposalTag code={v.code} />{!isEtf(v.code) && <><ThemeTags code={v.code} /><StockHeat code={v.code} /></>}</div>}
-        <div class={`num ${cls(v.pnl)}`} style={{ fontSize: "13px", fontWeight: 600, marginTop: "2px" }} data-testid="hold-pnl"><span class="lbl" style={{ fontFamily: "var(--font)", fontSize: "11px", fontWeight: 400, color: "var(--muted)", marginRight: "4px" }}>累計損益</span>{v.market === "US" && fx ? fmtNtd(v.pnl, fx) : fmtSigned(v.pnl, v.market)}<span style={{ whiteSpace: "nowrap" }}>（{fmtPct(v.pnlPct)}）</span></div>
-        <div class="muted num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-avg">{v.shares.toLocaleString()} 股・均價 {v.market === "US" ? "$" : ""}{fmtPrice(v.cost, v.market === "US" ? "US" : undefined)}</div>
-        {(() => { const d = holdDaysText(v, taipeiToday()); return d && <div class="muted num" style={{ fontSize: "12px" }} data-testid="hold-days" data-sure={d.sure ? "1" : undefined}>{d.text}</div>; })()}
-        {v.costUnknown && <div class="muted" style={{ fontSize: "12px" }} data-testid="hold-costunknown">成本未知，從起算價計算</div>}
-        {w !== undefined && (() => {
-          const p1 = (x: number) => `${(x * 100).toFixed(1)}%`;
-          const gap = rec !== undefined ? w - rec : 0;
-          const hint = rec === undefined ? "" : gap > 0.05 ? "高於推薦" : gap < -0.05 ? "低於推薦" : "接近推薦";
-          return <div class="num" style={{ fontSize: "12px", marginTop: "2px" }} data-testid="hold-weight" data-rec={rec !== undefined ? "1" : undefined}>
-            <span class="muted">佔比</span> <b>{p1(w)}</b><span class="muted">・推薦佔比</span> {rec !== undefined ? <><b>{p1(rec)}</b>{hint && <span style={{ marginLeft: "4px", color: hint === "高於推薦" ? "var(--warn, #b45309)" : "var(--muted)" }}>（{hint}）</span>}</> : <span class="muted">{v.market === "US" ? "美股無資料" : "無資料"}</span>}
-          </div>;
-        })()}
-        {v.market !== "US" && <ModelNoteText code={v.code} />}
-        <CostValue shares={v.shares} avgCost={v.cost} price={v.price} us={v.market === "US"} fx={fx} />
-        {(() => {
-          // 12/14 使用者：個股加「參考停損」＝均價 −8%；12/15 改移動停損：加入後最高價 −12% 比較高就用它（只升不降，只顯示，不會自動賣出）
-          const r = holdRefStop(v.code, v.market, v.cost, v.price, v.peak);
-          if (!r) return null;
-          const note = "僅供參考，不會自動賣出，也不下單";
-          const md = (d?: string) => (d && d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))}` : "");
-          const how = r.trail ? `移動停損：${md(v.since)} 加入後最高 ${fmtPrice(r.peak!)} −12%` : `成本 −8%${v.since ? `；${md(v.since)} 加入後最高價 −12% 超過它就往上移` : ""}`;
-          return r.broken
-            ? <div class="sub" style={{ whiteSpace: "normal", color: "var(--warn, #b45309)", fontWeight: 600 }} data-testid="hold-refstop" data-broken="1" data-trail={r.trail ? "1" : undefined} data-notify={v.since && v.since >= "20261221" ? "1" : undefined}>已跌破參考停損 {fmtPrice(r.stop)}（{how}・{note}）{v.since && v.since >= "20261221" ? "（背景檢查會推播通知）" : ""}</div>
-            : <div class="sub muted" style={{ whiteSpace: "normal" }} data-testid="hold-refstop" data-trail={r.trail ? "1" : undefined}>參考停損 {fmtPrice(r.stop)}{Number.isFinite(r.dist) ? `（現價離停損 ${r.dist >= 0 ? "+" : ""}${(r.dist * 100).toFixed(1)}%）` : ""}・{how}，{note}</div>;
-        })()}
-        <div class="sub" style={{ whiteSpace: "normal", overflow: "visible", textOverflow: "clip" }} data-testid="hold-advice">{v.advice.join("；")}</div>
+    <button class="item hcard" data-testid="hold-row" onClick={() => { if (v.scored) return open(v.scored); if (isEsb) return onEsb?.(v); const u = !us ? unscoredStock(v.code, v.name, v.price) : undefined; if (u) open(u); }}>
+      <div class="hc-top">
+        <div class="name">{v.name} <span class="muted num hc-code">{v.code}</span>{brokers && " "}{brokers && <span class="muted hc-br" data-testid="hold-brokers">{brokers.map((b) => BROKERS.find((x) => x.key === b)!.label).join("＋")}</span>}</div>
+        <div class="px">
+          <span class="p num"><span class="lbl" data-testid="hold-label">{v.liveLabel}</span><LimitPx s={(v as any).limit}>{fmtPrice(v.price, v.market)}</LimitPx></span>
+          {Number.isFinite(v.chg) && <span class={`c num ${cls(v.chg)}`} data-testid="hold-day" aria-label={`今日漲跌 ${fmtPct(v.chg)}`}>{fmtPct(v.chg)}</span>}
+          <RatingPill rating={v.rating} />
+          {"ext" in v && v.ext && <span class={`c num hc-ext ${cls(v.ext.chg)}`} data-testid="hold-ext"><span class="lbl">{v.ext.label}</span>{fmtPrice(v.ext.price, v.market)} {fmtPct(v.ext.chg)}</span>}
+        </div>
       </div>
-      <div class="px">
-        <div class="p num"><span class="lbl" data-testid="hold-label">{v.liveLabel}</span><LimitPx s={(v as any).limit}>{fmtPrice(v.price, v.market)}</LimitPx></div>
-        {Number.isFinite(v.chg) && <div class={`c num ${cls(v.chg)}`} data-testid="hold-day"><span class="lbl">今日</span>{fmtPct(v.chg)}</div>}
-        {Number.isFinite(v.chg) && Number.isFinite(v.price) && v.chg > -1 && (() => {
-          // 12/3 使用者：今日漲幅下面加「損益」金額＝股數 ×（現價 − 昨收）；現價與漲幅跟著即時報價走，這裡也就即時連動
-          const day = v.shares * (v.price - v.price / (1 + v.chg));
-          return <div class={`c num ${cls(day)}`} data-testid="hold-day-pnl"><span class="lbl">今日損益</span>{v.market === "US" && fx ? fmtNtd(day, fx) : fmtSigned(day, v.market)}</div>;
-        })()}
-        {"ext" in v && v.ext && <div class={`c num ${cls(v.ext.chg)}`} data-testid="hold-ext"><span class="lbl">{v.ext.label}</span>{fmtPrice(v.ext.price, v.market)} {fmtPct(v.ext.chg)}</div>}
+      {/* 12/20 使用者：持股也標處置／注意與題材；1/1 起只先顯示第一個題材，其餘（含個股熱度）收進「+N」 */}
+      <div class="ttline hold-tags" data-testid="hold-tags"><ModelTag code={v.code} quiet={us} brief />{us ? v.scored && <UsFactTags s={v.scored} /> : <><DisposalTag code={v.code} />{!etf && <ThemeTags code={v.code} max={1} heat />}</>}</div>
+      <div class="hc-grid">
+        <HCell id="hold-pnl" k="累計損益" v={signed(v.pnl)} c={cls(v.pnl)} sub={Number.isFinite(v.pnlPct) && <span class={cls(v.pnl)}>（{fmtPct(v.pnlPct)}）</span>} />
+        <HCell id="hold-day-pnl" k="今日損益" v={signed(day)} c={cls(day)} />
+        <HCell id="hold-shares" k="持有" v={`${v.shares.toLocaleString()} 股`} sub={days && <span data-testid="hold-days" data-sure={days.sure ? "1" : undefined}>{cardDays(days.text)}</span>} />
+        <HCell id="hold-cost" k="買進成本" v={amt(cost)} subId="hold-avg" sub={<>均價 {us ? "$" : ""}{fmtPrice(v.cost, us ? "US" : undefined)}</>} />
+        <HCell id="hold-value" k="目前市值" v={amt(value)} c={Number.isFinite(value) ? cls(value - cost) : ""} />
+        {w !== undefined ? <HCell id="hold-weight" rec={rec !== undefined} k="佔比" v={p1(w)} subId="hold-rec" sub={rec !== undefined ? <span style={hint === "高於" ? { color: "var(--warn, #b45309)" } : undefined}>{hint}推薦 {p1(rec)}</span> : us ? "美股無推薦" : "無推薦值"} /> : <HCell id="hold-weight-none" k="佔比" v="—" />}
       </div>
-      <RatingPill rating={v.rating} rebound={v.scored?.rebound} />
+      {!us && <ModelNoteText code={v.code} card />}
+      {v.costUnknown && <div class="hc-tip" data-testid="hold-costunknown">成本未知，從起算價計算</div>}
+      {tip && <div class="hc-tip" data-testid="hold-advice">{tip}</div>}
       {/* 12/24 使用者：持股頁的 ETF 也加單位數 */}
-      {v.market !== "US" && isEtf(v.code) && <EtfUnitsLine code={v.code} />}
+      {etf && <EtfUnitsLine code={v.code} />}
+      {!us && <div class="hc-foot"><RefStopLine v={v} /><ShapLine code={v.code} card /></div>}
     </button>
   );
 }

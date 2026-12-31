@@ -36,11 +36,13 @@ export function freshNote(n: ModelNote | undefined, today = taipeiToday()): Mode
   return (ms(today) - ms(n.date)) / 86_400_000 <= 5 ? n : undefined;
 }
 /** 使用者貼回的逐檔文字評語（只存本機）：顯示在股名下面，超過 5 天不顯示 */
-export function ModelNoteText({ code }: { code: string }) {
+export function ModelNoteText({ code, card = false }: { code: string; card?: boolean }) {
   const n = useStore((s) => s.modelNotes?.[code]);
-  if (!n) return <ShapLine code={code} />;
+  if (!n) return card ? null : <ShapLine code={code} />;
   if (!freshNote(n)) return null;
   const label = n.stance === "buy" ? "買進" : n.stance === "sell" ? "不看好" : "觀望";
+  // 持股卡片：標籤、日期、評語接在同一段（整張卡片寬度）；「模型為什麼這樣排」由卡片放在最下面
+  if (card) return <div class="hc-text" data-testid="model-note"><span class={`mvtag ${n.stance}`} style={{ marginLeft: 0 }}>評語：{label}</span> <span class="muted num">{Number(n.date.slice(4, 6))}/{Number(n.date.slice(6, 8))}</span>　{n.text}</div>;
   return (
     <div style={{ fontSize: "12px", lineHeight: 1.6, fontWeight: 400, whiteSpace: "normal", margin: "3px 0" }} data-testid="model-note">
       <span class={`mvtag ${n.stance}`} style={{ marginLeft: 0 }}>評語：{label}</span> <span class="muted num">{Number(n.date.slice(4, 6))}/{Number(n.date.slice(6, 8))}</span>
@@ -54,13 +56,13 @@ export function shapLists(sh?: { plus?: string[]; minus?: string[]; plus_d?: str
   const pick = (d?: string[], f?: string[]) => ((d ?? []).filter(Boolean).length ? d! : (f ?? [])).filter(Boolean);
   return { plus: pick(sh?.plus_d, sh?.plus), minus: pick(sh?.minus_d, sh?.minus) };
 }
-export function ShapLine({ code }: { code: string }) {
+export function ShapLine({ code, card = false }: { code: string; card?: boolean }) {
   const sh = useStore((s) => s.insights?.data.shap?.[code]);
   const { plus, minus } = shapLists(sh);
   if (!plus.length && !minus.length) return null;
   return (
     <details style={{ fontSize: "11.5px", lineHeight: 1.6, fontWeight: 400, margin: "2px 0" }} data-testid="model-shap" onClick={(e) => e.stopPropagation()}>
-      <summary class="muted">模型為什麼這樣排（參考）</summary>
+      <summary class="muted">模型為什麼這樣排{card ? "" : "（參考）"}</summary>
       <div class="muted" data-testid="model-shap-intro">加分＝這一項讓模型更看好；扣分＝這一項讓模型比較不看好。只說明模型怎麼算分，不代表利多或利空。</div>
       {plus.length > 0 && <div><span class="up">✅ 拉高排名：</span>{plus.join("、")}</div>}
       {minus.length > 0 && <div style={{ color: "var(--warn, #b45309)" }} data-testid="model-shap-minus"><b>⚠ 拉低排名：</b>{minus.join("、")}</div>}
@@ -183,7 +185,7 @@ export function ModelCaveat({ codes }: { codes: string[] }) {
   if (!codes.some((c) => modelViewOf(mv, c))) return <MarketAlertCard />;
   return <><MarketAlertCard /><div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.6, margin: "2px 2px 6px" }} data-testid="model-caveat"><ModelIcon />模型判讀：{mv?.caveat || "參考用：兩模型投票未通過交易驗證"}。「不看好」＝兩個模型都沒排進前 30%，不是賣出訊號。歷史對照：2 票 52.9%、0 票 47.9%。</div></>;
 }
-export function ModelTag({ code, note = false, quiet = false }: { code: string; note?: boolean; quiet?: boolean }) {
+export function ModelTag({ code, note = false, quiet = false, brief = false }: { code: string; note?: boolean; quiet?: boolean; brief?: boolean }) {
   const mv = useStore((s) => s.modelViews?.data);
   const v = modelViewOf(mv, code);
   // 12/18 使用者：美股也要模型評分 → 研究對話在 model-views.json 用美股代號（AAPL…）提供時才顯示；沒有就什麼都不顯示（quiet，不標「模型未評」）
@@ -197,7 +199,7 @@ export function ModelTag({ code, note = false, quiet = false }: { code: string; 
   const extra = [d.length === 8 ? `${Number(d.slice(4, 6))}/${Number(d.slice(6, 8))} 收盤判讀` : "", vv.shown !== undefined && v.of ? `${v.of} 個模型 ${vv.shown} 個看多${vv.deducted ? `（高波動已扣 1 票，原 ${vv.orig} 票・試驗 44，僅供參考）` : ""}` : "", v.rank ? `名次 ${v.rank}` : "", v.note ?? ""].filter(Boolean).join("・");
   return (
     <>
-      <span class={`mvtag ${stance}`} data-testid="model-view" data-stance={stance}><ModelIcon />模型：{label}{vo?.deducted ? <span style={{ fontWeight: 400, marginLeft: "3px" }} data-testid="model-view-deducted">（高波動已扣 1 票，原 {vo.orig} 票）</span> : null}</span>
+      <span class={`mvtag ${stance}`} data-testid="model-view" data-stance={stance}><ModelIcon />模型：{label}{vo?.deducted && !brief ? <span style={{ fontWeight: 400, marginLeft: "3px" }} data-testid="model-view-deducted">（高波動已扣 1 票，原 {vo.orig} 票）</span> : null}</span>
       {note && extra && <div class="muted" style={{ fontSize: "11.5px", lineHeight: 1.5, fontWeight: 400 }} data-testid="model-view-note">{extra}</div>}
     </>
   );

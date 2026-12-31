@@ -409,3 +409,44 @@ button.flow-row { border: 0; border-top: 1px solid var(--line); background: none
 .flow-head > span { text-align: left; }
 .flow-head button { border: 0; background: none; padding: 6px 0; text-align: right; color: var(--muted); font-size: 12px; white-space: nowrap; cursor: pointer; }
 .flow-head button[aria-pressed="true"] { color: var(--accent); font-weight: 700; }
+
+/* 持股卡片（1/1 使用者選「完整資料卡」）：整張卡片寬度都用到，一檔約 280px 以內 */
+.item.hcard { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 10px 12px; }
+.hcard .hc-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.hcard .name { flex: 1 1 0; min-width: 84px; white-space: normal; overflow-wrap: anywhere; font-size: 16px; line-height: 1.3; }
+.hcard .hc-code { font-weight: 400; font-size: 12.5px; }
+.hcard .hc-br { font-weight: 400; font-size: 11px; white-space: nowrap; }
+.hcard .px { flex: 0 1 auto; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 2px 7px; }
+.hcard .px .p { font-size: 17px; font-weight: 700; white-space: nowrap; }
+.hcard .px .c { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.hcard .px .pill { min-width: 0; padding: 2px 7px; }
+.hcard .px .hc-ext { flex-basis: 100%; text-align: right; font-size: 12px; font-weight: 400; }
+.hcard .hold-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0; line-height: 1.5; }
+.hcard .hold-tags [data-testid="theme-tags"] { display: contents; }
+.hcard .hold-tags .mvtag, .hcard .hold-tags .ttag, .hcard .hold-tags .dt-flag, .hcard .hold-tags .sheat, .hcard .hold-tags .usf { margin: 0; max-width: 100%; }
+.hcard .hold-tags .dt-why { flex-basis: 100%; }
+.hc-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px 6px; background: var(--surface-2); border-radius: 10px; padding: 7px 9px; }
+.hc-cell { min-width: 0; }
+.hc-k { font-size: 11px; color: var(--muted); line-height: 1.35; }
+.hc-l { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 4px; line-height: 1.35; }
+.hc-v { font-size: 14.5px; font-weight: 700; overflow-wrap: anywhere; }
+.hc-v.s { font-size: 12px; }
+.hc-v.xs { font-size: 11.5px; }
+.hc-s { font-size: 11px; letter-spacing: -0.3px; color: var(--muted); font-weight: 400; overflow-wrap: anywhere; }
+.hc-cell .hc-s .up, .hc-cell .hc-s .down { font-weight: 600; }
+.hcard .hc-text { font-size: 12.5px; line-height: 1.55; font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
+.hcard .hc-stop { font-size: 12.5px; line-height: 1.4; color: var(--muted); padding: 5px 0; cursor: pointer; }
+.hcard .hc-stop.broken { color: var(--warn, #b45309); font-weight: 600; }
+.hcard .hc-i { margin-left: 5px; opacity: .75; }
+.hcard .hc-note, .hcard .hc-tip { font-size: 12px; line-height: 1.5; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }
+.hcard .hc-note { margin: -2px 0 4px; }
+.hcard > .eunits { margin-top: -2px; }
+.hc-foot { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 8px; margin: -4px 0; }
+.hc-foot:empty { display: none; }
+.hc-foot > .hc-note, .hc-foot > details[open] { flex-basis: 100%; }
+.hc-foot > .hc-note { order: 2; }
+.hc-foot > details { margin: 0 0 0 auto !important; }
+.hc-foot > details[open] { order: 3; }
+.hc-foot > details > summary { text-align: right; padding: 5px 0; }
+.hc-grid .num, .hcard .hc-stop { font-family: var(--font); font-variant-numeric: tabular-nums; letter-spacing: -0.2px; }
+.hc-grid .hc-s, .hc-grid .hc-s .num { letter-spacing: -0.5px; }

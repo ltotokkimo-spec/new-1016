@@ -2487,7 +2487,7 @@ function check(ok, name, detail = "") {
   const hold = await page.$eval(".list .item", (e) => e.innerText.replace(/\s+/g, " "));
   log("持股", hold);
   check(/台積電/.test(hold) && /(買入|觀望|離場)/.test(hold) && /%/.test(hold), "持股顯示現價、損益與評等", hold);
-  const twHold = await page.$eval(".list .item", (e) => ({ label: e.querySelector('[data-testid="hold-label"]')?.innerText.trim() || "", avg: e.querySelector('[data-testid="hold-avg"]')?.innerText.replace(/\s+/g, " ").trim() || "", px: e.querySelector(".px")?.innerText.replace(/\s+/g, " ") || "" }));
+  const twHold = await page.$eval(".list .item", (e) => ({ label: e.querySelector('[data-testid="hold-label"]')?.innerText.trim() || "", avg: `${(e.querySelector('[data-testid="hold-shares"] .hc-v')?.innerText || "").trim()}・${(e.querySelector('[data-testid="hold-avg"]')?.innerText || "").replace(/\s+/g, " ").trim()}`, px: e.querySelector(".px")?.innerText.replace(/\s+/g, " ") || "" }));
   check(/^(盤中|收盤|試搓)$/.test(twHold.label) && !/\d\d:\d\d/.test(twHold.px), "台股持股現價標盤中／收盤（不顯示時間）", `${twHold.label} | ${twHold.px}`);
   check(/^[\d,]+ 股・均價 2,000$/.test(twHold.avg), "台股持股顯示股數與均價（輸入成本 2,000）", twHold.avg);
   // 12/28：持有天數。新增預設今天買；編輯改成 10 天前就要寫「持有 10 天」，股數、均價不變
@@ -2502,10 +2502,10 @@ function check(ok, name, detail = "") {
     await page.click('[data-testid="hold-save"]');
     await sleep(800);
     const d1 = await days();
-    const avg = await page.$eval('[data-testid="hold-avg"]', (e) => e.innerText.replace(/\s+/g, " ").trim()).catch(() => "");
+    const avg = await page.$eval('[data-testid="hold-row"]', (e) => `${(e.querySelector('[data-testid="hold-shares"] .hc-v')?.innerText || "").trim()}・${(e.querySelector('[data-testid="hold-avg"]')?.innerText || "").replace(/\s+/g, " ").trim()}`).catch(() => "");
     const md = `${+past.slice(5, 7)}/${+past.slice(8, 10)}`;
     log("持有天數", JSON.stringify({ d0, d1, avg }));
-    check(d0 === "今天買" && d1.startsWith("持有 10 天（") && d1.endsWith(`${md} 買）`) && avg === twHold.avg, "持股卡片顯示持有天數，改買進日期後跟著變、股數均價不變", JSON.stringify({ d0, d1, avg }));
+    check(d0 === "今天買" && d1.startsWith("10 天（") && d1.endsWith(`${md} 買）`) && avg === twHold.avg, "持股卡片顯示持有天數，改買進日期後跟著變、股數均價不變", JSON.stringify({ d0, d1, avg }));
     await page.$eval('[data-testid="hold-days"]', (e) => e.scrollIntoView({ block: "center" })).catch(() => {});
     await sleep(600);
     await shot("05c3-持有天數");
@@ -2572,7 +2572,7 @@ function check(ok, name, detail = "") {
   }
   log("持股（含 ETF／興櫃）", JSON.stringify(holds));
   const row = (c) => holds.find((h) => h.includes(c)) || "";
-  const hasPrice = (r) => /(盤中|收盤|試搓)\s*\d[\d,]*(\.\d+)?/.test(r) && /損益\s*[+-]?\$?[\d,]+（[+-]?\d+(\.\d)?%）/.test(r) && !/—/.test(r);
+  const hasPrice = (r) => /(盤中|收盤|試搓)\s*\d[\d,]*(\.\d+)?/.test(r) && /累計損益\s*[+-]?\$?[\d,]+\s*（[+-]?\d+(\.\d)?%）/.test(r) && !/(盤中|收盤|累計損益|目前市值)\s*—/.test(r);
   // 12/3 使用者：個股卡片今日漲幅下面加「損益」金額（股數 ×（現價 − 昨收）），正負號要和漲跌幅一致
   const dayPnl = await page.$$eval(".list .item", (xs) => xs.map((e) => ({ day: e.querySelector('[data-testid="hold-day"]')?.textContent || "", pnl: e.querySelector('[data-testid="hold-day-pnl"]')?.textContent || "" })).filter((r) => r.day));
   log("今日損益金額", JSON.stringify(dayPnl).slice(0, 600));
@@ -2684,23 +2684,28 @@ function check(ok, name, detail = "") {
   const usHold = await page.evaluate(() => {
     const it = [...document.querySelectorAll(".list .item")].find((e) => /AAPL/.test(e.innerText));
     const t = (el) => (el ? el.innerText.replace(/\s+/g, " ").trim() : "");
-    return { label: t(it?.querySelector('[data-testid="hold-label"]')), avg: t(it?.querySelector('[data-testid="hold-avg"]')), px: t(it?.querySelector(".px")), pnl: t(it?.querySelector('[data-testid="hold-pnl"]')), cardText: t([...document.querySelectorAll(".card")].find((c) => /美股市值/.test(c.innerText))), note: document.body.innerText.replace(/\s+/g, " ") };
+    return { label: t(it?.querySelector('[data-testid="hold-label"]')), avg: `${t(it?.querySelector('[data-testid="hold-shares"] .hc-v'))}・${t(it?.querySelector('[data-testid="hold-avg"]'))}`, px: t(it?.querySelector(".px")), pnl: t(it?.querySelector('[data-testid="hold-pnl"]')), cardText: t([...document.querySelectorAll(".card")].find((c) => /美股市值/.test(c.innerText))), note: document.body.innerText.replace(/\s+/g, " ") };
   });
   log("美股持股", JSON.stringify(usHold));
-  check(/損益\s*[+-]NT\$[\d,]+（[+-]?\d+(\.\d)?%）/.test(usHold.pnl) && !/\$[\d,]+（/.test(usHold.pnl.replace(/NT\$/g, "")), "美股持股累計損益用台幣 NT$", usHold.pnl);
+  check(/損益\s*[+-]NT\$[\d,]+\s*（[+-]?\d+(\.\d)?%）/.test(usHold.pnl) && !/\$[\d,]+\s*（/.test(usHold.pnl.replace(/NT\$/g, "")), "美股持股累計損益用台幣 NT$", usHold.pnl);
   check(/^(盤中|收盤)$/.test(usHold.label) && !/\d\d:\d\d/.test(usHold.px), "美股持股現價改標盤中／收盤（不顯示時間）", `${usHold.label} | ${usHold.px}`);
   check(/^[\d,]+ 股・均價 \$[\d,]+\.\d\d$/.test(usHold.avg), "美股持股顯示股數與均價", usHold.avg);
   check(/美股市值 NT\$[\d,]+/.test(usHold.cardText) && /累計損益 [+-]NT\$[\d,]+/.test(usHold.cardText), "美股市值卡片的市值、累計損益都用台幣 NT$", usHold.cardText);
   const advWrap = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-advice"]')].map((e) => { const c = getComputedStyle(e); return { ws: c.whiteSpace, ov: c.overflow, cut: e.scrollWidth > e.clientWidth + 1 }; }));
   check(advWrap.every((a) => a.ws !== "nowrap" && !a.cut), "持股每檔的建議文字自動換行、不被切掉", JSON.stringify(advWrap.slice(0, 3)));
   // 12/14 使用者：持股頁個股加「參考停損」＝均價 −8%（ETF、美股不顯示；只顯示，不自動賣）
-  const hrs = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => { const code = it?.querySelector(".name .num")?.textContent?.trim() || ""; const avg = /均價 \$?([\d,.]+)/.exec(it?.querySelector('[data-testid="hold-avg"]')?.innerText || "")?.[1]; return { code, avg: avg ? Number(avg.replace(/,/g, "")) : NaN, t: it?.querySelector('[data-testid="hold-refstop"]')?.innerText.replace(/\s+/g, " ") || "" }; }));
+  // 1/1 使用者：固定說明改成點停損那行才顯示 → 先全部點開（點了不可以跳去個股頁）再對文字
+  const howBefore = await page.$$eval('[data-testid="hold-refstop-how"]', (xs) => xs.length);
+  await page.$$eval('[data-testid="hold-refstop"]', (xs) => xs.forEach((x) => x.click())); await sleep(300);
+  check(howBefore === 0 && !(await page.$(".sheet")) && (await page.$$eval('[data-testid="hold-refstop-how"]', (xs) => xs.length)) === (await page.$$eval('[data-testid="hold-refstop"]', (xs) => xs.length)), "持股參考停損：點那一行才顯示怎麼算，不會跳去個股頁");
+  const hrs = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => { const code = it?.querySelector(".name .num")?.textContent?.trim() || ""; const avg = /均價 \$?([\d,.]+)/.exec(it?.querySelector('[data-testid="hold-avg"]')?.innerText || "")?.[1]; return { code, avg: avg ? Number(avg.replace(/,/g, "")) : NaN, t: [it?.querySelector('[data-testid="hold-refstop"]')?.innerText.replace(/[ⓘ▴]/g, "").trim(), it?.querySelector('[data-testid="hold-refstop-how"]')?.innerText.trim()].filter(Boolean).join("｜") }; }));
+  await page.$$eval('[data-testid="hold-refstop"][aria-expanded="true"]', (xs) => xs.forEach((x) => x.click())); await sleep(200);
   log("持股參考停損", JSON.stringify(hrs));
   // 12/15 使用者：改移動停損，從加入持股那天起算：停損＝max（均價×0.92，加入後最高價×0.88）；這裡的持股都是今天加的
   const hrsOk = hrs.every((x) => {
     const stock = /^[1-9]\d{3}$/.test(x.code); if (!stock) return !x.t;
     const note = "僅供參考，不會自動賣出，也不下單", how = "(?:成本 −8%；(\\d+/\\d+) 加入後最高價 −12% 超過它就往上移|移動停損：(\\d+/\\d+) 加入後最高 ([\\d,.]+) −12%)";
-    const m = new RegExp(`^(?:參考停損 ([\\d,.]+)（現價離停損 [+-]\\d+\\.\\d%）・${how}，${note}|已跌破參考停損 ([\\d,.]+)（${how}・${note}）(?:（背景檢查會推播通知）)?)$`).exec(x.t);
+    const m = new RegExp(`^(?:參考停損 ([\\d,.]+)（還差 \\d+\\.\\d%）｜${how}。${note}|已跌破參考停損 ([\\d,.]+)｜${how}。${note}(?:（背景檢查會推播通知）)?)$`).exec(x.t);
     if (!m) return false;
     const num = (t) => Number(String(t).replace(/,/g, ""));
     const v = num(m[1] || m[5]), day = m[2] || m[3] || m[6] || m[7], peak = m[4] || m[8];
@@ -2711,15 +2716,22 @@ function check(ok, name, detail = "") {
     return (!peak || want > x.avg * 0.92) && Math.abs(v - want) <= Math.max(0.06, want * 0.0011);
   });
   check(hrs.length > 0 && hrsOk, "持股頁個股顯示「參考停損＝max（均價×0.92，加入後最高價×0.88）」移動停損、從加入那天起算，ETF／美股不顯示", JSON.stringify(hrs).slice(0, 300));
+  { // 1/1 使用者：卡片太長、右邊空白太多 → 完整資料卡：一檔約 280px 以內（有長評語、多標籤的可以再高一點）、數字格用滿寬度、任何一格都不超出
+    const cards = await page.$$eval('[data-testid="hold-row"]', (xs) => xs.map((e) => { const B = e.getBoundingClientRect(), g = e.querySelector(".hc-grid").getBoundingClientRect(); const cells = [...e.querySelectorAll(".hc-cell")];
+      return { code: e.querySelector(".name .num")?.textContent || "", h: Math.round(B.height), note: !!e.querySelector('[data-testid="model-note"]'), w: +(g.width / B.width).toFixed(2), cells: cells.length, over: [...e.querySelectorAll("*")].filter((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && (q.right > B.right + 1 || q.left < B.left - 1); }).length + cells.filter((c) => c.scrollWidth > c.clientWidth + 1).length }; }));
+    log("持股卡片高度", JSON.stringify({ vw: await page.evaluate(() => innerWidth), cards }));
+    check(cards.length > 0 && cards.every((c) => c.cells === 6 && c.over === 0 && c.w >= 0.88 && c.h <= (c.note ? 400 : 330)), "持股卡片是完整資料卡：高度縮短、6 格數字用滿寬度、沒有超出", JSON.stringify(cards));
+    await page.$eval('[data-testid="hold-row"]', (e) => e.scrollIntoView({ block: "start" })); await sleep(500); await shot("05d-持股卡片");
+  }
   { // 12/17 使用者：持股每檔卡片加「佔比」與「推薦佔比」；有價格的佔比加總約 100%，台股個股多半有推薦佔比（依波動 5%～13%）
     const hw = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ code: it?.querySelector(".name .num")?.textContent?.trim() || "", t: it?.querySelector('[data-testid="hold-weight"]')?.textContent?.replace(/\s+/g, " ").trim() || "", rec: it?.querySelector('[data-testid="hold-weight"]')?.getAttribute("data-rec") === "1" })));
     log("持股佔比", JSON.stringify(hw));
-    const fmtOk = hw.filter((x) => x.t).every((x) => /^佔比 \d+\.\d% ?・推薦佔比 ?(\d+\.\d%(（(高於|低於|接近)推薦）)?|美股無資料|無資料)$/.test(x.t));
-    const sum = hw.reduce((a, x) => a + Number(/^佔比 (\d+\.\d)%/.exec(x.t)?.[1] ?? 0), 0);
-    const recs = hw.filter((x) => x.rec).map((x) => Number(/推薦佔比 ?(\d+\.\d)%/.exec(x.t)?.[1]));
+    const fmtOk = hw.filter((x) => x.t).every((x) => /^佔比 ?\d+\.\d% ?((高於|低於|接近)推薦 \d+\.\d%|美股無推薦|無推薦值)$/.test(x.t));
+    const sum = hw.reduce((a, x) => a + Number(/^佔比 ?(\d+\.\d)%/.exec(x.t)?.[1] ?? 0), 0);
+    const recs = hw.filter((x) => x.rec).map((x) => Number(/推薦 (\d+\.\d)%/.exec(x.t)?.[1]));
     const note = await page.evaluate(() => document.querySelector('[data-testid="hold-weight-note"]')?.textContent || "");
     check(hw.length > 0 && hw.filter((x) => x.t).length >= Math.min(1, hw.length) && fmtOk && Math.abs(sum - 100) <= 0.5 + 0.05 * hw.length && recs.every((r) => r >= 4.9 && r <= 13.1) && /推薦佔比/.test(note),
-      "持股每檔顯示「佔比 X%・推薦佔比 Y%」，佔比加總約 100%、推薦佔比在 5%～13%", JSON.stringify({ sum: sum.toFixed(1), recs, hw: hw.slice(0, 4) }).slice(0, 300));
+      "持股每檔顯示「佔比 X%」與「高於／低於／接近推薦 Y%」，佔比加總約 100%、推薦佔比在 5%～13%", JSON.stringify({ sum: sum.toFixed(1), recs, hw: hw.slice(0, 4) }).slice(0, 300));
   }
   { // 12/17 研究對話要求（使用者同意分帳戶列）：「現有持股分析」複製文字附上每檔帳戶、股數、均價
     const mt = await page.evaluate(() => document.querySelector('[data-testid="model-analysis-hold-text"]')?.innerText || "");
@@ -2732,7 +2744,7 @@ function check(ok, name, detail = "") {
   // 12/14 使用者：持股頁的處置股也加一樣的「處置 起～迄」標示（在股票名稱那一行）
   const hdsp = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-pnl"]')].map((p) => p.closest(".item")).map((it) => ({ name: it?.querySelector(".name")?.textContent || "", t: it?.querySelector('[data-testid="disposal-tag"]')?.textContent || "", w: it?.querySelector('[data-testid="disposal-tag"]')?.dataset.watch || "", inName: !!it?.querySelector('.name [data-testid="disposal-tag"]') })).filter((x) => x.t));
   log("持股處置標示", JSON.stringify(hdsp));
-  check(hdsp.every((x) => (/^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) || (x.w && /處置/.test(x.t))) && x.inName), "持股頁的處置股在名稱旁標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(hdsp).slice(0, 200));
+  check(hdsp.every((x) => (/^處置( \d+\/\d+～\d+\/\d+)?$/.test(x.t) || (x.w && /處置/.test(x.t)))), "持股頁的處置股在名稱下面標「處置 起～迄」（沒有處置股就不標）", JSON.stringify(hdsp).slice(0, 200));
   { // 12/15 使用者：風險溫度計改白話「第 N 級・等級」（綠／黃／紅），不再顯示「次高」這類舊名稱
     const rk = await page.evaluate(() => { const e = document.querySelector('[data-testid="risk-level"]'); return e ? { t: e.textContent, tone: e.getAttribute("data-tone"), all: document.querySelector('[data-testid="market-alert-risk"]')?.textContent || "" } : null; });
     log("風險溫度計", JSON.stringify(rk));
@@ -2758,13 +2770,13 @@ function check(ok, name, detail = "") {
     await sleep(300);
   }
   // 買進成本（台幣）÷（股數 × 美元均價）＝匯率，要在合理範圍，畫面不顯示匯率
-  const usCv = await page.evaluate(() => { const it = [...document.querySelectorAll(".list .item")].find((e) => /AAPL/.test(e.innerText)); return it?.querySelector('[data-testid="cost-value"]')?.innerText.replace(/\s+/g, " ") || ""; });
+  const usCv = await page.evaluate(() => { const it = [...document.querySelectorAll(".list .item")].find((e) => /AAPL/.test(e.innerText)); const t = (q) => it?.querySelector(q)?.innerText.replace(/\s+/g, " ").trim() || ""; return `${t('[data-testid="hold-cost"]')} ${t('[data-testid="hold-value"]')}`; });
   const usCost = Number((/買進成本 NT\$([\d,]+)/.exec(usCv) || [])[1]?.replace(/,/g, ""));
   const impliedRate = usCost / (10 * 100);
   check(impliedRate > 20 && impliedRate < 50 && /目前市值 NT\$[\d,]+/.test(usCv) && !/今日匯率/.test(usHold.note), "美股買進成本、目前市值用台幣（匯率合理），畫面不顯示匯率", `${usCv}（約 ${impliedRate.toFixed(1)}）`);
   // 每檔持股多一行「買進成本 → 目前市值」（11/11），買進成本＝股數 × 均價
   const cv = await page.evaluate(() => [...document.querySelectorAll(".list .item")].filter((e) => e.querySelector('[data-testid="hold-avg"]')).map((e) => ({
-    avg: e.querySelector('[data-testid="hold-avg"]')?.innerText.replace(/\s+/g, " ") || "", cv: e.querySelector('[data-testid="cost-value"]')?.innerText.replace(/\s+/g, " ") || "" })));
+    avg: `${(e.querySelector('[data-testid="hold-shares"] .hc-v')?.innerText || "").trim()}・${(e.querySelector('[data-testid="hold-avg"]')?.innerText || "").replace(/\s+/g, " ").trim()}`, cv: `${e.querySelector('[data-testid="hold-cost"] .hc-k')?.innerText} ${e.querySelector('[data-testid="hold-cost"] .hc-v')?.innerText} ${e.querySelector('[data-testid="hold-value"] .hc-k')?.innerText} ${e.querySelector('[data-testid="hold-value"] .hc-v')?.innerText}`.replace(/\s+/g, " ") })));
   log("買進成本與目前市值", JSON.stringify(cv.slice(0, 3)));
   const cvOk = cv.length > 0 && cv.every((x) => {
     const a = /([\d,]+) 股・均價 (\$?)([\d,.]+)/.exec(x.avg), c = /買進成本 (NT\$)?([\d,]+)( 元)? 目前市值 ((NT\$)?[\d,]+( 元)?|—)/.exec(x.cv);
@@ -2773,7 +2785,7 @@ function check(ok, name, detail = "") {
     if (a[2] === "$") return !!c[1] && got / want > 20 && got / want < 50; // 美股：成本是台幣，÷（股數×美元均價）＝匯率
     return !c[1] && Math.abs(want - got) <= Math.max(1, got * 0.005); // 均價畫面四捨五入過，容許 0.5%
   });
-  check(cvOk, "持股每檔顯示「買進成本」下一行「目前市值」，買進成本＝股數 × 均價", JSON.stringify(cv.slice(0, 2)));
+  check(cvOk, "持股每檔顯示「買進成本」與「目前市值」，買進成本＝股數 × 均價", JSON.stringify(cv.slice(0, 2)));
   // 12/20 使用者：持股也標題材（含題材熱度）與處置／注意；放名稱下面自己一行，整個看得到
   try {
     const tjH = await new Promise((res) => require("https").get("https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/theme-tags.json", (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));

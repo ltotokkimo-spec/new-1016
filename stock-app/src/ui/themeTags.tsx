@@ -10,13 +10,14 @@ import { SimpleStockDetail } from "./screens";
 const ROLE_LABEL = { core: "主要", related: "相關", edge: "沾邊" } as const;
 
 /** 小卡上的題材標籤（最多 2 個＋「+N」）；點標籤打開該題材的相關股清單（不會打開整列的個股頁） */
-export function ThemeTags({ code }: { code: string }) {
+export function ThemeTags({ code, max = 2, heat = false }: { code: string; max?: number; heat?: boolean }) {
   const d = useStore((s) => s.themeTags?.data);
   const latest = useStore((s) => s.tw.asOf ?? "");
   const [all, setAll] = useState(false);
   useEffect(() => { void refreshThemeTags(); }, []);
-  const r = themeTagsOf(d, code, latest, all ? 99 : 2);
-  if (!r) return null;
+  const r = themeTagsOf(d, code, latest, all ? 99 : max);
+  if (!r) return heat ? <StockHeat code={code} /> : null; // heat：個股熱度也收在「+N」裡（持股卡片）；沒有題材時直接顯示
+  const more = r.more + (heat && !all && stockHeatOf(d, code, latest) ? 1 : 0);
   const stop = (ev: Event) => { ev.stopPropagation(); ev.preventDefault(); };
   return <span data-testid="theme-tags" data-stale={r.stale ? "1" : "0"}>
     {r.tags.map((t) => (
@@ -25,8 +26,9 @@ export function ThemeTags({ code }: { code: string }) {
         {themeTagText(t, themeHeat(d, t.theme))}
       </span>
     ))}
-    {r.more > 0 && <span class="ttag tt-more" role="button" tabIndex={0} data-testid="theme-more" onClick={(ev) => { stop(ev); setAll(true); }}>+{r.more}</span>}
+    {more > 0 && <span class="ttag tt-more" role="button" tabIndex={0} data-testid="theme-more" onClick={(ev) => { stop(ev); setAll(true); }}>+{more}</span>}
     {r.stale && <span class="muted" style={{ fontSize: "10.5px", marginLeft: "3px" }} data-testid="theme-stale">題材 {pretty(r.asOf)}</span>}
+    {heat && all && <StockHeat code={code} />}
   </span>;
 }
 

@@ -17,7 +17,7 @@ const LOTS_KEY = /(庫存張數|持有張數|張數)/;
 const NOT_SHARES = /(可下單|可賣|可用|委託)/;
 const CODE_RE = /(?<![\d.,])(00\d{3,4}[A-Z]?|\d{4,5}[A-Z]?)(?![\d.,%])/;
 const NUM_RE = /-?\d{1,3}(?:,\d{3})+(?:\.\d+)?|-?\d+(?:\.\d+)?/g;
-const HEAD_WORD = /(名稱|股票|庫存|持有|代號|商品|市價|股價|現價|均價|成本|股數|張數|數量|可下單|損益|報酬|市值|漲跌|淨值|參考|成交|幣別)/;
+const HEAD_WORD = /(名稱|股票|庫存|持有|代號|商品|市價|股價|現價|均價|成本|股數|張數|數量|可下單|損益|報酬|市值|漲跌|淨值|參考|成交|幣別|^.益$)/; // 「^.益$」：「損益」被讀成「捐益」時整欄會消失，損益的數字被當成股數（12/31 e2e）
 const LABEL_ONLY = /^([現现見][股殷服]|現|现|股|融資|融券|零股|下單|資|券|[>＞›〉v])$/; // 「現股」也會被讀成簡體「现股」
 
 const num = (s: string) => Number(s.replace(/,/g, ""));
@@ -376,7 +376,11 @@ export function parseOcrHoldings(lines: OcrLine[], codeOfName: (name: string) =>
     const t = two.find((x) => near(x, h));
     if (!t) return h;
     used.add(t);
-    if (h.miss) return t.miss ? { ...h, code: h.code || t.code } : t;
+    if (h.miss) {
+      if (!t.miss) return t;
+      // 兩種都少均價、股數卻不同：兩列法的股數固定取第一列、靠右對齊的位置，比較可靠（12/31：欄位法把損益 915 當股數，實際 15）
+      return t.miss === "cost" && t.shares !== h.shares ? { ...t, code: t.code || h.code } : { ...h, code: h.code || t.code };
+    }
     if (h.cost === t.cost && h.shares === t.shares) return h.code ? h : { ...h, code: t.code, name: t.code ? t.name : h.name };
     const eh = costGap(h.cost, h.shares, t.pnl, t.pct), et = costGap(t.cost, t.shares, t.pnl, t.pct);
     if (!t.miss && eh !== undefined && et !== undefined && et < eh) return t;

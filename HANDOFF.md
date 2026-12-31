@@ -190,6 +190,7 @@
   - （12/31，1.0.742）未評分股票的個股頁 6 格：`src/engine/unscored.ts`（`retCell`／`flowCell`／`noScoreWhy`）用同頁日 K 與 `useRecentFlows`（flows.tsx，和法人分頁同一份快取）計算；每格各自判斷天數。`twHistory` 多了 `onIncomplete`，更早月份下載失敗時不能當成「上市未滿」。`prices` 多存 `value`、`hasMonth` 用來寫沒評分的原因。只影響顯示，不改評分與流動性門檻。
   - （12/31，1.0.743）台股休市日：`src/lib/marketDays.ts`（內建表 `BUILTIN_CLOSED`、`isTradingDay`、臨時休市 `noQuotesToday`）＋雲端表 `virtual/market-holidays.json`（App 每 6 小時下載，存 kv `marketHolidays`；推送不觸發 CI）。`nextWeekday`／`orderDay`／`addWeekdays`／`weekdaysAfter` 都已改成台股交易日；**美股仍用 `isWeekday`**。颱風臨時休市可直接在 JSON 加一天。**每年 12 月證交所公布隔年開休市日期後，JSON 與內建表要一起更新**（測試會比對兩份一致；工具 `get_market_holiday_schedule`）。`AlertWorker` 只用日期是今天的報價。
   - （12/31，1.0.744）主動式 ETF 台股賣光：00998A 只剩海外股（46 列都不是台股），舊程式「沒有台股就略過」所以一直停在 12/10、「已公布 N／38 檔」永遠到不了滿。`isSoldOut`（頁面 ≥5 列、上一份台股 ≤5 檔）成立時記一份空持股，`active-etf.json` 多 `sold` 清單，不算進應公布檔數；買回台股自動加回。漏記多天時賣出算在上一份的下一個交易日（`soldOutDate`）。原本持有很多台股卻突然 0 檔＝可疑，沿用上一份並寫在 Actions 紀錄。
+  - （12/31，1.0.744）元大截圖：表頭「損益」被讀成「捐益」時整欄消失、損益被當股數（均價「--」那檔 15→915）；`HEAD_WORD` 加 `^.益$`，且欄位法與兩列法都缺均價、股數不同時用兩列法。
   - 11/14 全功能健檢（Fable）：321 項全過，修了截斷、單位、千分位等 7 個小問題；數據頁、新聞頁截圖因紀錄只抓得到頭尾段，沒有逐張看。e2e 截圖在單數 run 倒著印，兩次合起來可以看完全部。
   - **虛擬 ETF 規則 11/14 使用者選 A**：核心股（狀態檔 `core`：2330、2317、2308）要「連續 2 天收盤跌破停損」才排賣出（`closeDay` 的 `stopWatch`），衛星照舊；DAILY.md 3b 已改。
   - 常見 CI 失敗多半是外部：證交所連不上（週末清晨、盤中）、櫃買營收表漏公司、Nasdaq 偶發失敗、模擬器開機當機；先看 FATAL/TAIL 再決定，重跑一次後再失敗要問使用者。

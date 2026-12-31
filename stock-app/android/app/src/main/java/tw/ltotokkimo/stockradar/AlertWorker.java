@@ -59,10 +59,10 @@ public class AlertWorker extends Worker {
                 if (ch.length() > 0) ch.append('|');
                 ch.append(key);
             }
-            Map<String, Double> px = fetchPrices(ch.toString());
             SimpleDateFormat df = new SimpleDateFormat("yyyyMMdd", Locale.US);
             df.setTimeZone(tz);
             String today = df.format(now.getTime());
+            Map<String, Double> px = fetchPrices(ch.toString(), today);
             SharedPreferences.Editor ed = sp.edit();
             for (int i = 0; i < items.length(); i++) {
                 JSONObject it = items.getJSONObject(i);
@@ -115,7 +115,7 @@ public class AlertWorker extends Worker {
     static String fmt(double x) { return x >= 100 ? String.format(Locale.US, "%.1f", x) : String.format(Locale.US, "%.2f", x); }
 
     /** 證交所即時價：成交價 z（沒成交時是 "-"，改用最佳買價第一檔） */
-    static Map<String, Double> fetchPrices(String exCh) throws Exception {
+    static Map<String, Double> fetchPrices(String exCh, String today) throws Exception {
         Map<String, Double> out = new HashMap<>();
         URL u = new URL("https://mis.twse.com.tw/stock/api/getStockInfo.jsp?json=1&delay=0&ex_ch=" + java.net.URLEncoder.encode(exCh, "UTF-8"));
         HttpURLConnection c = (HttpURLConnection) u.openConnection();
@@ -129,6 +129,8 @@ public class AlertWorker extends Worker {
         if (arr == null) return out;
         for (int i = 0; i < arr.length(); i++) {
             JSONObject q = arr.getJSONObject(i);
+            String qd = q.optString("d");
+            if (qd.length() == 8 && !qd.equals(today)) continue; // 休市日（國定假日、颱風）證交所回的是上一個交易日的價格，不能拿來通知
             double p = num(q.optString("z"));
             if (!(p > 0)) { JSONObject t = q.optJSONObject("trade"); if (t != null && t.optString("t").compareTo("09:00:00") >= 0) p = num(t.optString("z")); } // 12/29：最後一筆成交
             if (!(p > 0)) { String b = q.optString("b"); p = num(b.contains("_") ? b.substring(0, b.indexOf('_')) : b); }

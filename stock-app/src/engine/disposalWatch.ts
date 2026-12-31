@@ -2,17 +2,18 @@
 // 資料：研究對話每天收盤後算的 gold-radar-compute/app/disposal-watch.json（公開資料，無持股）。
 // status：注意（days_min 2～4＝最快幾個交易日後進處置）／即將處置／處置中；asOf 超過 3 個交易日就不用。
 
+import { isTradingDay } from "../lib/marketDays";
 export interface WatchEntry { name?: string; status: "注意" | "即將處置" | "處置中"; label: string; days_min?: number; need_more?: number; rule?: string; reason?: string; start?: string; end?: string; noticed_today?: boolean;
   /** 12/18 歷史參考（研究對話：2018～2026 處置後表現的白話說明；只是提醒，不進評分）與處置期間外資＋投信買超占成交值 */
   history?: string; ff_pre?: number; ff_during?: number }
 export interface DisposalWatchData { version: number; asOf: string; updated?: string; rule?: string; caveat?: string; errors?: string[]; stocks: Record<string, WatchEntry> }
 
 const ms = (d: string) => Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8));
-/** asOf 之後到 today（含）經過幾個平日（不扣國定假日，寧可早一點不顯示） */
+/** asOf 之後到 today（含）經過幾個台股交易日（連假不算，春節後標籤不會被誤認過期） */
 export function weekdaysAfter(asOf: string, today: string): number {
   if (!/^\d{8}$/.test(asOf) || !/^\d{8}$/.test(today)) return Infinity;
   let n = 0;
-  for (let t = ms(asOf) + 86_400_000; t <= ms(today); t += 86_400_000) { const w = new Date(t).getUTCDay(); if (w !== 0 && w !== 6) n++; }
+  for (let t = ms(asOf) + 86_400_000; t <= ms(today); t += 86_400_000) if (isTradingDay(new Date(t).toISOString().slice(0, 10).replace(/-/g, ""))) n++;
   return n;
 }
 

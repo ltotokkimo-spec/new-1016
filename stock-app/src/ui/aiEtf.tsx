@@ -22,7 +22,8 @@ import { DUAL_REAL, dualExitOrders, dualOrders, soldSinceDecision, trimTargets, 
 import { limitFromChg } from "../lib/limit";
 import { isEtf } from "../data/tw";
 import { parseModelNotes, applySwapGate, SWAP_GATE, type SwapBlock, emptyEtf, pnlStatement, realizedSince, TRAIL, trailStopPx, type AiEtf, type PnlPeriod, type Valuation } from "../engine/aiEtf";
-import { addWeekdays, isWeekday, nextWeekday, openedOn, orderDay, pretty, prettyW, taipeiClock, taipeiHour, taipeiToday, weekdaysBack } from "../lib/dates";
+import { addWeekdays, nextWeekday, openedOn, orderDay, pretty, prettyW, taipeiClock, taipeiHour, taipeiToday, tradingDaysBack } from "../lib/dates";
+import { isTradingDay, noQuotesToday } from "../lib/marketDays";
 import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan } from "../engine/virtualEtf";
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdown } from "./common";
@@ -396,7 +397,7 @@ function DateHint({ asOf, latest, what = "這份建議" }: { asOf?: string; late
   if (!asOf) return null;
   return (
     <div class="date-hint" data-testid="date-hint">
-      📅 {what}根據 <b>{prettyW(asOf)}</b> 收盤資料，建議 <b>{prettyW(orderDay(asOf))}</b> 盤中下單（9:00～13:30，用限價單；遇國定假日順延）
+      📅 {what}根據 <b>{prettyW(asOf)}</b> 收盤資料，建議 <b>{prettyW(orderDay(asOf))}</b> 盤中下單（9:00～13:30，用限價單；已跳過休市日，臨時休市順延）
       {latest && latest > asOf && <div class="warn" style={{ marginTop: "4px" }}>之後已經有 {prettyW(latest)} 的新資料，價格可能變了，下單前可以再檢視一次。</div>}
     </div>
   );
@@ -1063,7 +1064,7 @@ function TurnAcctScreen() {
   // 12/30 使用者：現金閒置太多 → 已持有、低於目標占比的補到目標比例（分 3 天）；下單日和下面清單標的日期同一套算法
   const sizing = useStore((s) => s.sizing?.data);
   useEffect(() => { void refreshSizing(); }, []);
-  const td = taipeiToday(), openDay = isWeekday(td) ? td : nextWeekday(td), judged = d?.asOf ? nextWeekday(d.asOf) : openDay;
+  const td = taipeiToday(), openDay = isTradingDay(td) ? td : nextWeekday(td), judged = d?.asOf ? nextWeekday(d.asOf) : openDay;
   const listDay = judged > openDay ? judged : openDay;
   const plan: ReturnType<typeof turnAcctOrders> = twReady ? turnAcctOrders({ etf, newBuys, fillers, price: (c) => (heldSet.has(c) ? etfPrice(c) : orderPx(c)), weak, name, topUp: { weight: (c) => recommendedWeight(sizing, c, undefined, taipeiToday()), price: orderPx, day: listDay } }) : { orders: [], skipped: [] };
   const topUps = plan.orders.filter((o) => o.kind === "topup"), top = plan.topUp;
@@ -1410,16 +1411,17 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dua
   const addTrades = acct === "turn" ? addTurnAcctTrades : addDualTrades;
   // 11/24 使用者：和「我的實單」一樣，判斷日收盤後算出的單要等下一個交易日 09:00 開盤後才能記；同一天照清單只能記一次（剩下沒成交的隔天再記，或用「手動新增一筆成交」）
   // 11/28 使用者：清單標明是幾號的單，而且一律要等那天 09:00 開盤後才能記（以前判斷日的隔天之後就不限時間，清晨也能記到還沒成交的單）
-  // 這張清單是「今天」的單（週末算下一個平日），但不早於判斷日的下一個交易日；收盤後仍算今天（記今天的成交）
+  // 這張清單是「今天」的單（週末、休市日算下一個交易日），但不早於判斷日的下一個交易日；收盤後仍算今天（記今天的成交）
   const todayD = taipeiToday();
-  const tradingDay = isWeekday(todayD) ? todayD : nextWeekday(todayD);
+  const tradingDay = isTradingDay(todayD) ? todayD : nextWeekday(todayD);
   const judgeNext = targetsDate ? nextWeekday(targetsDate) : undefined;
   const tradeDay = judgeNext && judgeNext > tradingDay ? judgeNext : tradingDay;
   // 11/27 使用者：早上先記了出場清單的賣出，新清單（買進）就整張被「今天已記錄過」擋住。改成逐筆判斷：今天已經記過同一檔同方向的才擋，其他照常可記
   const todayTrades = useStore((s) => (acct === "turn" ? s.turnAcct : s.dualReal)?.trades.filter((t) => t.date === taipeiToday()) ?? []);
   const doneKey = new Set(todayTrades.map((t) => `${t.side}:${t.code}`));
   const gateOff = !!(globalThis as any).__srIgnoreOrderGate; // 自動測試用
-  const early = !gateOff && !openedOn(tradeDay);
+  const quiet = useStore((s) => noQuotesToday(s.live, todayD)) && tradeDay === todayD && !gateOff; // 開盤後抓到的報價都不是今天的：臨時休市
+  const early = !gateOff && (!openedOn(tradeDay) || quiet);
   const isDone = (o: { side: string; code: string }) => !gateOff && doneKey.has(`${o.side}:${o.code}`);
   const already = orders.length > 0 && orders.every(isDone);
   const fresh = (o: DualOrder) => ({ ...o, keep: !isDone(o), sharesText: String(o.shares), priceText: String(o.price) });
@@ -1437,6 +1439,7 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dua
   };
   const save = async () => {
     const off = !!(globalThis as any).__srIgnoreOrderGate;
+    if (quiet && !off) return setErr(QUIET);
     if (early && !off) return setErr(`這是 ${prettyW(tradeDay!)} 要下的單，開盤（09:00）後才能記錄成交`);
     if (already && !off) return setErr("這張清單今天都記錄過了，同一筆不能再記一次");
     const dup = rows.filter((r) => r.keep && isDone(r));
@@ -1483,16 +1486,17 @@ function DualFill({ orders, groups, flags = {}, onSkip, targetsDate, acct = "dua
       ))}
       {err && <div class="error">{err}</div>}
       {done && <div class="notice" style={{ fontSize: "13px" }}>{done}</div>}
-      {early && <div class="notice" style={{ fontSize: "13px" }} data-testid="dualreal-early">⏰ 這是 {prettyW(tradeDay)} 要下的單：等 {prettyW(tradeDay)} 09:00 開盤、實際成交後才能記錄（開盤前不能先記，免得記到還沒成交的單）。</div>}
+      {quiet && <div class="notice" style={{ fontSize: "13px" }} data-testid="order-quiet">⚠ {QUIET}</div>}
+      {early && !quiet && <div class="notice" style={{ fontSize: "13px" }} data-testid="dualreal-early">⏰ 這是 {prettyW(tradeDay)} 要下的單：等 {prettyW(tradeDay)} 09:00 開盤、實際成交後才能記錄（開盤前不能先記，免得記到還沒成交的單）。</div>}
       {already && !done && <div class="notice" style={{ fontSize: "13px" }} data-testid="dualreal-already">✅ 這張清單今天都記錄過了，同一筆不能再記一次，免得重複下單。沒成交完的明天再記；真的還有別的成交，請用「手動新增一筆成交」。</div>}
       {!already && doneKey.size > 0 && orders.some(isDone) && <div class="muted" style={{ fontSize: "12.5px" }} data-testid="dualreal-partial">今天已記過的那幾筆不能再勾，其他的照常記錄。</div>}
-      <button class="btn block" onClick={save} disabled={early || already} data-testid="dualreal-save">{early ? `${prettyW(tradeDay!)} 開盤後才能記錄` : already ? "這張清單今天都記錄過了" : "記錄勾選的成交"}</button>
+      <button class="btn block" onClick={save} disabled={early || already} data-testid="dualreal-save">{quiet ? "今天沒有行情，不能記錄" : early ? `${prettyW(tradeDay!)} 開盤後才能記錄` : already ? "這張清單今天都記錄過了" : "記錄勾選的成交"}</button>
     </div>
   );
 }
 
-/** 預設成交日：今天；週末打開就用最近的平日 */
-const tradeDay = () => weekdaysBack(taipeiToday(), 1)[0];
+/** 預設成交日：今天；週末與休市日打開就用最近的交易日 */
+const tradeDay = () => tradingDaysBack(taipeiToday(), 1)[0];
 const doneText = (side: "buy" | "sell", r: { name: string; shares: number; price: number; date: string }) =>
   `已記錄：${side === "buy" ? "買進" : "賣出"} ${r.name} ${r.shares.toLocaleString()} 股 @${r.price.toLocaleString()}${r.date !== tradeDay() ? `（${prettyW(r.date)} 成交）` : ""}${side === "sell" ? "（賣出會減少持股；要新增持股請選「買進」）" : ""}`;
 /** 12/23 使用者：可以補登前幾天的成交；預設今天、不能選未來 */
@@ -1544,16 +1548,20 @@ function DualManual({ acct = "dual" }: { acct?: "dual" | "turn" }) {
   );
 }
 
+const QUIET = "今天到現在沒有任何台股行情，可能臨時休市（例如颱風），所以先不開放記錄。如果其實有開盤，請按「帶入現價」重抓報價，或用「手動新增一筆成交」。";
+
 /** 照 Claude 的清單填入實際成交 */
 function PlanFill({ items, planKey, cash, stops, source, asOf, at }: { items: PlanItem[]; planKey: string; cash: number; stops: Record<string, number>; source: string; asOf?: string; at?: number }) {
   const fitted = useMemo(() => fitBudget(items, etfPrice, cash), [items]);
   // 這份建議是在下單前問的：你可能已經先下了單、記過了（11/20 使用者：「持股買賣搭不上，我已賣過」）。已經記錄過的筆預設取消勾選，並標出原因，免得重複記或賣到沒有的持股
-  // 下單日固定是資料日的下一個平日（以前用 orderDay，下單日收盤後會跳到再下一天，導致當天已記的成交沒被認出來）
+  // 下單日固定是資料日的下一個交易日（以前用 orderDay，下單日收盤後會跳到再下一天，導致當天已記的成交沒被認出來）
   // 11/24 使用者：收盤後（13:30 起）才解析出的買賣，最早明天開盤後才能執行：下單日取「資料日下一個平日」和「解析當下的下一個可下單日」較晚者
   const since = asOf ? [nextWeekday(asOf), at ? orderDay(asOf, at) : ""].sort().at(-1)! : taipeiToday();
   // 11/24 使用者：明天要下的單，要等明天開盤後才能記；同一個下單日照建議記過一次，重新解析出新建議也不能再記
   const appliedDay = useStore((s) => s.aiEtf.appliedDay);
-  const early = !!asOf && !openedOn(since);
+  const today0 = taipeiToday();
+  const quiet = useStore((s) => noQuotesToday(s.live, today0)) && since === today0; // 臨時休市
+  const early = !!asOf && (!openedOn(since) || quiet);
   const already = !!asOf && appliedDay === since;
   const doneNote = (it: PlanItem): string => {
     const tr = getState().aiEtf.trades;
@@ -1579,6 +1587,7 @@ function PlanFill({ items, planKey, cash, stops, source, asOf, at }: { items: Pl
   };
   const total = rows.filter((r) => r.keep).reduce((a, r) => a + (r.side === "buy" ? 1 : -1) * Number(r.shares) * Number(r.price), 0);
   const save = async () => {
+    if (asOf && quiet) return setErr(QUIET);
     if (early) return setErr(`這份建議是 ${prettyW(since)} 要下的單，開盤（09:00）後才能記錄成交`);
     if (already) return setErr(`${prettyW(since)} 已經照建議記錄過成交，同一天不能再記一次`);
     const ok = rows.filter((r) => r.keep);
@@ -1591,7 +1600,7 @@ function PlanFill({ items, planKey, cash, stops, source, asOf, at }: { items: Pl
       if (Number(r.shares) > h) return setErr(`${getState().prices[r.code]?.name ?? r.code} 賣出 ${Number(r.shares).toLocaleString()} 股超過目前持股 ${h.toLocaleString()} 股${h ? "，請改小" : "（這檔已經沒有持股，是不是已經記過這筆賣出了？），請取消勾選"}`);
       heldNow.set(r.code, h - Number(r.shares));
     }
-    const today = taipeiToday();
+    const today = tradeDay(); // 休市日、週末補記：算最近一個交易日的成交
     // 停損價：Claude 對「不動」持股給的，加上這次每筆買進填的
     const st = { ...stops };
     for (const r of ok) if (r.side === "buy" && Number(r.stopText) > 0) st[r.code] = Number(r.stopText);
@@ -1601,7 +1610,8 @@ function PlanFill({ items, planKey, cash, stops, source, asOf, at }: { items: Pl
     <div class="card stack" data-testid="plan-fill">
       <b>照 {source} 的建議下單後，在這裡填入實際成交</b>
       {asOf && <div class="muted" style={{ fontSize: "12px" }}>預填的成交價是 {prettyW(asOf)} 收盤價，請改成你 {prettyW(since)} 實際成交的價格。</div>}
-      {early && <div class="notice" style={{ fontSize: "13px" }} data-testid="plan-early">⏰ 這是 {prettyW(since)} 要下的單：等 {prettyW(since)} 09:00 開盤、實際成交後才能記錄。現在可以先看，儲存按鈕會在開盤後打開。</div>}
+      {early && quiet && <div class="notice" style={{ fontSize: "13px" }} data-testid="order-quiet">⚠ {QUIET}</div>}
+      {early && !quiet && <div class="notice" style={{ fontSize: "13px" }} data-testid="plan-early">⏰ 這是 {prettyW(since)} 要下的單：等 {prettyW(since)} 09:00 開盤、實際成交後才能記錄。現在可以先看，儲存按鈕會在開盤後打開。</div>}
       {already && <div class="notice" style={{ fontSize: "13px" }} data-testid="plan-already">✅ 你 {prettyW(since)} 已經照 Claude 的建議記錄過成交了；重新解析出的新建議不能再記一次，免得重複下單。如果真的還有別的成交，請用「手動新增一筆成交」。</div>}
       {rows.length > 0 && rows.every((r) => r.done) && <div class="notice" style={{ fontSize: "13px" }} data-testid="plan-all-done">這份建議的買賣，你都已經記錄過了，不用再填。</div>}
       <button class="btn secondary block" onClick={() => fillLive(rows.map((_, i) => i))} data-testid="plan-px-all">↻ 全部帶入現價</button>
@@ -1622,7 +1632,7 @@ function PlanFill({ items, planKey, cash, stops, source, asOf, at }: { items: Pl
       ))}
       <div class="num" style={{ fontSize: "13px" }}>淨買進金額約 {fmtMoney(total)}（不含手續費）・可用現金 {fmtMoney(cash)}</div>
       {err && <div class="error">{err}</div>}
-      <button class="btn block" onClick={save} disabled={early || already} data-testid="plan-save">{early ? `${prettyW(since)} 開盤後才能記錄` : already ? "這個下單日已記錄過" : "我已照這樣成交，儲存"}</button>
+      <button class="btn block" onClick={save} disabled={early || already} data-testid="plan-save">{early && quiet ? "今天沒有行情，不能記錄" : early ? `${prettyW(since)} 開盤後才能記錄` : already ? "這個下單日已記錄過" : "我已照這樣成交，儲存"}</button>
     </div>
   );
 }
@@ -2034,9 +2044,8 @@ function CompareChart({ series, waiting = [] }: { series: { label: string; pts: 
 function UpdateStamp({ asOf, updatedAt, fetchedAt, lagging, stopped }: { asOf?: string; updatedAt?: number; fetchedAt?: number; lagging?: string[]; stopped?: string }) {
   const today = taipeiToday();
   const stamp = (t: number) => `${taipeiToday(t) === today ? "今天" : prettyW(taipeiToday(t))} ${taipeiClock(t)}`;
-  const weekday = (ymd: string) => { const d = new Date(Date.UTC(+ymd.slice(0, 4), +ymd.slice(4, 6) - 1, +ymd.slice(6))).getUTCDay(); return d > 0 && d < 6; };
   // 今天是交易日、資料還停在之前：17:00 前說「今天約 17:00～17:30」，18:00 後還沒有就是延遲
-  const todayPending = !!asOf && asOf < today && weekday(today);
+  const todayPending = !!asOf && asOf < today && isTradingDay(today);
   const late = todayPending && taipeiHour() >= 18;
   const next = todayPending ? "今天" : asOf ? prettyW(addWeekdays(asOf, 1)) : "今天";
   return (
@@ -2046,7 +2055,7 @@ function UpdateStamp({ asOf, updatedAt, fetchedAt, lagging, stopped }: { asOf?: 
       {fetchedAt ? <span class="muted">（手機下載 {stamp(fetchedAt)}）</span> : null}
       <br />
       {stopped ? <span data-testid="update-stopped">{stopped}</span> : late ? <span class="warn">今天的收盤更新比平常晚（通常 17:00～17:30），可以稍後按 ↻ 或「重新下載」</span>
-        : <>下次更新：約 <b>{next} 17:00～17:30</b>（遇國定假日順延）</>}
+        : <>下次更新：約 <b>{next} 17:00～17:30</b>（已跳過休市日；臨時休市順延）</>}
       {lagging?.length ? <><br /><span class="muted">還沒更新到最新資料日：{lagging.join("、")}</span></> : null}
     </div>
   );

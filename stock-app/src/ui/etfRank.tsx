@@ -1,5 +1,6 @@
 // ETF排行分頁：個股被 ETF 買賣超的排名，今天、近 5 日買超與賣超前 20 名（依金額排名）。
 // 兩種來源：主動式 ETF（每天比對各主動式 ETF 公布的持股，經理人實際加減碼）、投信全部（證交所／櫃買投信買賣超，含被動 ETF 與一般基金）。
+import { isTradingDay } from "../lib/marketDays";
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { activeCoverage, activeRank, etfBreakdown, liveNeeded, type RankSort } from "../lib/activeEtf";
 import { flowRank } from "../engine/etfRank";
@@ -129,10 +130,10 @@ export function useActiveFresh() {
   useEffect(() => {
     const t = setInterval(() => {
       const st = getState().activeEtf;
-      const cov = activeCoverage(st?.data), now = new Date(Date.now() + 8 * 3600_000), dow = now.getUTCDay();
+      const cov = activeCoverage(st?.data), now = new Date(Date.now() + 8 * 3600_000);
       const h = taipeiHour() + now.getUTCMinutes() / 60;
       const incomplete = !cov || cov.date < taipeiToday() || cov.n < cov.of;
-      if (st && !st.liveProgress && dow >= 1 && dow <= 5 && h >= 15.5 && incomplete) refreshActiveLive();
+      if (st && !st.liveProgress && isTradingDay(taipeiToday()) && h >= 15.5 && incomplete) refreshActiveLive();
     }, AUTO_MS);
     return () => clearInterval(t);
   }, []);

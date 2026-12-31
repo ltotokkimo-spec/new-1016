@@ -1,5 +1,7 @@
 // 證交所「基本市況報導」即時報價（mis.twse.com.tw），上市、上櫃都可以查；收盤後回傳當天收盤價。
 // 不知道代號是上市還是上櫃，所以兩種都問，查不到的會自動略過。
+import { isTradingDay } from "../lib/marketDays";
+import { taipeiToday } from "../lib/dates";
 import { limitState, type Limit } from "../lib/limit";
 
 export interface LiveQuote {
@@ -86,8 +88,8 @@ export function liveStamp(live: Record<string, LiveQuote>, today: string, now = 
 /** 台北時間是不是在開盤前試搓時段（平日 8:30～9:00） */
 export function preOpen(now = Date.now()): boolean {
   const d = new Date(now + 8 * 3600_000);
-  const w = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return w >= 1 && w <= 5 && m >= 8 * 60 + 30 && m < 9 * 60;
+  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return isTradingDay(taipeiToday(now)) && m >= 8 * 60 + 30 && m < 9 * 60;
 }
 
 /** 要不要定時更新台股即時報價：試搓時段加上交易時段（8:30～13:35） */
@@ -101,8 +103,8 @@ export function isLiveNow(q: LiveQuote, today: string, now = Date.now()): boolea
 /** 台北時間是不是在交易時段（平日 9:00～13:35，含收盤集合競價後幾分鐘） */
 export function marketOpen(now = Date.now()): boolean {
   const d = new Date(now + 8 * 3600_000);
-  const w = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return w >= 1 && w <= 5 && m >= 9 * 60 && m <= 13 * 60 + 35;
+  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return isTradingDay(taipeiToday(now)) && m >= 9 * 60 && m <= 13 * 60 + 35;
 }
 
 /** 試搓價的標籤：開盤前叫「試搓」；開盤後還是試搓價代表盤中價還沒抓到（證交所沒回應），標「試搓舊價」提醒不是現價 */

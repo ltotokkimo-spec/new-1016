@@ -10,6 +10,6 @@ describe("個股熱度", () => {
   });
   it("資料比台股舊標 stale，超過 5 個交易日不顯示", () => {
     expect(stockHeatOf(d, "6263", "20261221")?.stale).toBe(true);
-    expect(stockHeatOf(d, "6263", "20261228")).toBeUndefined();
+    expect(stockHeatOf(d, "6263", "20261229")).toBeUndefined(); // 12/25 休市不算
   });
 });

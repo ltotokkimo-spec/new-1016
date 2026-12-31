@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { TwLoader, type FRow } from "../data/twLoader";
 import { buildFlowSeries, flowDates, FLOW_DAYS, sumFlows, type FlowDay } from "../engine/flowSeries";
 import type { FlowPair, LoadState } from "../engine/unscored";
-import { isWeekday, pretty, taipeiHour, taipeiToday } from "../lib/dates";
+import { isTradingDay } from "../lib/marketDays";
+import { pretty, taipeiHour, taipeiToday } from "../lib/dates";
 import { getFetcher, getKv } from "../store";
 
 type Who = "total" | "foreign" | "trust" | "dealer";
@@ -25,7 +26,7 @@ export function useRecentFlows(code: string, market: "TWSE" | "TPEX", bars: { da
   const loader = useMemo(() => new TwLoader(getFetcher(), getKv()), []);
   const [r, setR] = useState<{ days: FlowPair[]; state: LoadState }>({ days: [], state: "loading" });
   const today = taipeiToday();
-  const dates = on && bars ? flowDates(bars.map((b) => b.date), today, taipeiHour(), isWeekday(today), NEED_DAYS + 1) : [];
+  const dates = on && bars ? flowDates(bars.map((b) => b.date), today, taipeiHour(), isTradingDay(today), NEED_DAYS + 1) : [];
   const key = dates.join(",");
   useEffect(() => {
     if (!on) return;
@@ -60,7 +61,7 @@ export function FlowsPanel({ code, market, bars, livePrice }: { code: string; ma
   const flowsRef = useRef(flows);
   const loader = useMemo(() => new TwLoader(getFetcher(), getKv()), []);
   const now = Date.now();
-  const dates = useMemo(() => flowDates(bars.map((b) => b.date), taipeiToday(now), taipeiHour(now), isWeekday(taipeiToday(now))), [bars]);
+  const dates = useMemo(() => flowDates(bars.map((b) => b.date), taipeiToday(now), taipeiHour(now), isTradingDay(taipeiToday(now))), [bars]);
 
   const loadOne = async (d: string, isToday: boolean) => {
     const get = () => (market === "TPEX" ? loader.tpexFlows(d) : loader.twseFlows(d));

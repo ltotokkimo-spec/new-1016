@@ -1,4 +1,5 @@
 // 選股頁「當沖」分頁（11/12 使用者）：盤中成交量即時排名前 15 名，停在這頁時每 10 秒更新名次與成交量。
+import { isTradingDay } from "../lib/marketDays";
 import { useMemo, useState } from "preact/hooks";
 import { dtPull, dtSetEtf, RANK_MS, TOP, useDtRank } from "../data/dtRank";
 import { flagOf, type DtFlag } from "../engine/dtFlags";
@@ -48,8 +49,7 @@ export function DayTradeRank({ open }: { open: (s: Scored, list?: Scored[]) => v
   const today = taipeiToday();
   const isOpen = marketOpen();
   // 證交所的資料日期比今天舊：週末休市、平日開盤前（11/13 使用者 05:59 看到「今天沒有交易」是錯的）、或平日收盤後仍是舊日期（休市日）
-  const wd = new Date(Date.now() + 8 * 3600_000).getUTCDay();
-  const oldWhy = wd === 0 || wd === 6 ? "今天休市" : beforeOpen() ? "還沒開盤" : "今天休市";
+  const oldWhy = !isTradingDay(today) ? "今天休市" : beforeOpen() ? "還沒開盤" : "今天休市";
   const state = !live ? (st.asOf ? `還沒有今天的成交，先列 ${pretty(st.asOf)} 收盤的排名` : "")
     : snap!.date && snap!.date < today ? `${oldWhy}，先列 ${pretty(snap!.date)} 收盤的排名`
     : isOpen ? `${snap!.time?.slice(0, 8) ?? ""} 即時・每 10 秒更新` : `今天收盤的排名（${snap!.time?.slice(0, 5) ?? ""}）`;

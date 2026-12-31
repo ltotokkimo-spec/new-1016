@@ -6,6 +6,7 @@ import { BOOK_INFO, type PickBook, type PickPerfFile } from "./engine/pickLog";
 import { INTRADAY_FLOW_URL, parseIntradayFlow, type IntradayFlow } from "./data/intradayFlow";
 import { adjustReturns, type ExMap } from "./engine/exdiv";
 import { noScoreWhy } from "./engine/unscored";
+import { applyHolidays, isTradingDay } from "./lib/marketDays";
 // App 狀態：資料快照、評分結果、持股、設定。全部存在手機的 IndexedDB。
 import { useEffect, useState } from "preact/hooks";
 import { indexedKV, type KV } from "./lib/kv";
@@ -79,6 +80,7 @@ import { addDone, applyPending, readPending, type PendingDone, type PendingItem 
 import type { CodeBook } from "./engine/codeCheck";
 export interface ModelView { stance: "buy" | "watch" | "sell"; votes?: number; of?: number; rank?: number; note?: string; date?: string; vol_pct?: number }
 export interface ModelViewsData { version: number; asOf: string; caveat?: string; views: Record<string, ModelView>; research_url?: string; research_title?: string }
+export const HOLIDAYS_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/market-holidays.json"; // 台股休市日（內建表的更新版）
 export const VIRTUAL_URL = "https://raw.githubusercontent.com/ltotokkimo-spec/new-1016/claude/ui-calculator-interface-t3x9kh/stock-app/virtual/v-2wy3g7efad1c.json";
 // N5 觀察組合（0050 五成＋方案 A 五成）：每天回測工作流程跑完後發布，同樣的格式
 export const WATCH_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/n5.json";
@@ -217,6 +219,7 @@ export interface State {
   picksPerf: Partial<Record<PickBook, PicksPerfEntry>>; // 推薦績效追蹤（台股、ETF、美股）
   /** 大盤強弱（11/24 使用者）：0050 收盤是否跌破 20 日線；weakDays＝近半年 0050 收盤在 20 日線下的日子（標記推薦績效用） */
   mktRegime?: { asOf: string; close: number; ma20: number; weak: boolean; weakDays: string[] };
+  holidaysAt?: number; // 休市日雲端表套用的時間（變動時讓畫面重算日期）
   exdiv?: { data: ExFile; fetchedAt: number }; // 除權息事件（雲端每天整理）：評分還原除權息、ETF 配息資訊
   activeEtf?: { data: ActiveEtfData; fetchedAt: number; error?: string; liveAt?: number; liveProgress?: { done: number; total: number }; liveFound?: number; liveHoldings?: { code: string; name: string; date: string; shares: Record<string, number> }[] };
   steady?: { data: SteadyLite; fetchedAt: number };
@@ -380,6 +383,8 @@ async function initInner() {
   if (sd) set({ steady: sd });
   const bt = await kv.get<State["backtest"]>("backtest");
   if (bt) set({ backtest: bt });
+  const hd0 = await kv.get<unknown>("marketHolidays");
+  if (hd0) applyHolidays(hd0);
   const ex0 = await kv.get<State["exdiv"]>("exdiv");
   if (ex0) set({ exdiv: ex0 });
   // 舊版快照沒有 ETF，直接當作沒有資料重抓
@@ -420,6 +425,7 @@ export function autoRefresh() {
   if (!state.maGap || Date.now() - state.maGap.fetchedAt > 3 * 3600_000) void refreshMaGap();
   if (!state.quad || Date.now() - state.quad.fetchedAt > 3 * 3600_000) void refreshQuad();
   if (!state.exdiv || Date.now() - state.exdiv.fetchedAt > 6 * 3600_000) refreshExdiv();
+  if (!state.holidaysAt || Date.now() - state.holidaysAt > 6 * 3600_000) void refreshHolidays();
 }
 
 function pricesOf(stocks: { code: string; name: string; close: number; market?: string; sector?: string; value?: number; ret1m?: number }[]) {
@@ -609,8 +615,8 @@ export async function refreshTurnover() {
 
 /** 盤中即時成交金額：開盤到收盤後 1 小時（官方每日資料出來前）每分鐘最多抓一次 */
 export async function refreshTurnoverLive() {
-  const now = Date.now(), d = new Date(now + 8 * 3600e3), m = d.getUTCHours() * 60 + d.getUTCMinutes(), wd = d.getUTCDay();
-  if (wd === 0 || wd === 6 || m < 9 * 60 || m > 14 * 60 + 30) return;
+  const now = Date.now(), d = new Date(now + 8 * 3600e3), m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  if (!isTradingDay(taipeiToday(now)) || m < 9 * 60 || m > 14 * 60 + 30) return;
   if (state.twTurnoverLive && now - state.twTurnoverLive.at < 55_000) return;
   try {
     const t = parseTurnoverLive(await fetcher(twTurnoverLiveUrl()));
@@ -1090,6 +1096,16 @@ export async function refreshSizing() {
     if (data?.version !== 1 || !data.weights || typeof data.weights !== "object") throw new Error("格式不對");
     set({ sizing: { data, fetchedAt: Date.now() } });
   } catch { /* 沒下載到就不顯示建議部位 */ }
+}
+
+/** 台股休市日雲端表；抓不到就沿用上次存的或內建表 */
+export async function refreshHolidays() {
+  try {
+    const f = await fetchData(HOLIDAYS_URL);
+    if (!applyHolidays(f)) return;
+    await kv.set("marketHolidays", f);
+    set({ holidaysAt: Date.now() });
+  } catch { /* 用內建表 */ }
 }
 
 /** 下載 Claude 的虛擬自組 ETF；失敗就沿用上次下載的 */

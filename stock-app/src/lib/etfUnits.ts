@@ -2,6 +2,7 @@
 // 今日與較前日：證交所 MIS all_etf.txt 的 c（已發行受益權單位數，單位：個）與 d（與前日已發行單位數之差異數）。
 // 歷史回補：證交所 MI_QFIIS（外資持股日報）與櫃買每日收盤行情的「發行股數」。兩邊日期不同步（0050 同一天、00406A 的 MIS 慢一個交易日），
 // 所以不能直接拿日期相減：要 c 與 c−d 都精確對上官方序列、而且只有一種可能，才拿來算 5 日；否則顯示「累積中」。
+import { isTradingDay } from "./marketDays";
 export const UNITS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/etf-units.json";
 
 export type MisRow = [c: number, d: number]; // 已發行單位數、較前日增減
@@ -77,9 +78,9 @@ function isSplitJump(a: number, b: number, date: string, sp: UnitSplit): boolean
 }
 const factor = (a: number, b: number, date: string, sps: UnitSplit[]) => sps.find((s) => isSplitJump(a, b, date, s))?.ratio ?? 1;
 
-/** 兩個日期之間有沒有漏掉的平日（可能是漏抓、也可能是假日，分不出來就不算 5 日） */
+/** 兩個日期之間有沒有漏掉的交易日（休市日不算漏） */
 function weekdayBetween(a: string, b: string): boolean {
-  for (let t = toMs(a) + 864e5; t < toMs(b); t += 864e5) { const w = new Date(t).getUTCDay(); if (w !== 0 && w !== 6) return true; }
+  for (let t = toMs(a) + 864e5; t < toMs(b); t += 864e5) if (isTradingDay(new Date(t).toISOString().slice(0, 10).replace(/-/g, ""))) return true;
   return false;
 }
 

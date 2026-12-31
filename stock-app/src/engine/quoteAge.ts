@@ -1,6 +1,7 @@
 // 12/23 使用者（漢翔截圖）：證交所逾時後，大字停在十幾分鐘前的報價，畫面卻只寫「盤中」，和走勢圖兩個價格矛盾。
 // 新舊用「最後一次成功抓到的時間」（at）判斷，不用報價本身的 time：冷門股沒成交時 time 可能不會前進，
 // 證交所資料本身也常慢約 1 分鐘（10/28 實測），用 time 判斷會誤報。沒有 at 的（舊版存下來的）才退回用 time。
+import { isTradingDay } from "../lib/marketDays";
 import type { LiveQuote } from "../data/twLive";
 
 export const STALE_MS = 120_000;
@@ -26,8 +27,8 @@ export interface QuoteAge { state: "live" | "stale" | "closed" | "missed"; min: 
 export function quoteAge(q: Q, now = Date.now(), close = "13:30"): QuoteAge {
   const clock = (q.time ?? "").slice(0, 5), at = quoteAt(q);
   if (isClosing(q, close)) return { state: "closed", min: 0, clock };
-  const wd = tpe(now).getUTCDay(), t = hhmm(now), end = tpeMs(q.date, close) + 5 * 60_000;
-  const open = q.date === ymd(now) && wd >= 1 && wd <= 5 && t >= "09:00" && now <= end;
+  const t = hhmm(now), end = tpeMs(q.date, close) + 5 * 60_000;
+  const open = q.date === ymd(now) && isTradingDay(ymd(now)) && t >= "09:00" && now <= end;
   if (open) return now - at > STALE_MS ? { state: "stale", min: Math.floor((now - at) / 60_000), clock } : { state: "live", min: 0, clock };
   if (q.date === ymd(now) && t < "09:00") return { state: "live", min: 0, clock }; // 開盤前試搓
   return { state: "missed", min: 0, clock };

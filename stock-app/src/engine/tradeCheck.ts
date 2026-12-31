@@ -2,6 +2,7 @@
 import type { EtfTrade } from "./aiEtf";
 import { positions } from "./aiEtf";
 import { isWeekday } from "../lib/dates";
+import { isHoliday } from "../lib/marketDays";
 
 export interface TradeInput { code: string; side: "buy" | "sell"; shares: string; price: string; date: string }
 export type TradeCheck =
@@ -42,6 +43,7 @@ export function checkTrade(x: TradeInput, prices: Prices, trades: EtfTrade[], to
     if (shares > held + 1e-6) return { ok: false, err: `你只有 ${held.toLocaleString()} 股，賣出股數不能超過` };
     if (!Number.isInteger(shares) && Number.isInteger(now.shares)) return { ok: false, err: "股數要是整數。股數和成交價是不是填反了？" };
     if (!isWeekday(x.date)) return { ok: false, err: "成交日期是週末，沒有交易" };
+    if (isHoliday(x.date)) return { ok: false, err: "成交日期是休市日，沒有交易" };
     return { ok: true, code: now.code, name: prices[now.code]?.name ?? now.name, shares, price, date: x.date };
   }
 
@@ -55,6 +57,7 @@ export function checkTrade(x: TradeInput, prices: Prices, trades: EtfTrade[], to
   const px = prices[code].close, near = (v: number, r: number) => px > 0 && Math.abs(v / px - 1) <= r;
   if (px > 0 && !near(price, 0.5) && near(shares, 0.2)) return { ok: false, err: `${prices[code].name}最近收盤 ${px.toLocaleString()} 元。股數和成交價是不是填反了？` };
   if (!isWeekday(x.date)) return { ok: false, err: "成交日期是週末，沒有交易" };
+  if (isHoliday(x.date)) return { ok: false, err: "成交日期是休市日，沒有交易" };
   return { ok: true, code, name: prices[code].name, shares, price, date: x.date };
 }
 

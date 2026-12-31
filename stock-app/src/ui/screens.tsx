@@ -49,6 +49,7 @@ import { BUY10 } from "../engine/pickLog";
 import { DataStamp } from "./dataStamp";
 import { UsIntradayChart } from "./usIntraday";
 import { FlowsPanel, useRecentFlows } from "./flows";
+import { isTradingDay } from "../lib/marketDays";
 import { flowCell, noScoreWhy, RET_DAYS, retCell, streakOf, type Cell, type LoadState } from "../engine/unscored";
 import { EtfHoldingsPanel, isActiveEtf } from "./etfHoldings";
 import { isEtf } from "../data/tw";
@@ -79,8 +80,8 @@ import { StockNewsPanel } from "./stockNews";
 function PreMarket() {
   const macro = useStore((s) => s.macro);
   const fut = useStore((s) => s.futures);
-  const d8 = new Date(Date.now() + 8 * 3600_000), w = d8.getUTCDay(), m = d8.getUTCHours() * 60 + d8.getUTCMinutes();
-  const show = w >= 1 && w <= 5 && m >= 5 * 60 && m < 13 * 60 + 30;
+  const d8 = new Date(Date.now() + 8 * 3600_000), m = d8.getUTCHours() * 60 + d8.getUTCMinutes();
+  const show = isTradingDay(taipeiToday()) && m >= 5 * 60 && m < 13 * 60 + 30;
   useEffect(() => {
     if (!show) return;
     if (!macro.at || Date.now() - macro.at > 10 * 60_000) void refreshMacro();

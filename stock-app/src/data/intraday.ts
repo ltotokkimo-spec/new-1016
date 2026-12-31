@@ -1,5 +1,7 @@
 // 個股「即時走勢」（當日分時圖）：Yahoo 的 1 分鐘線（上市 .TW、上櫃 .TWO）＋證交所即時價補上最新一分鐘。
 // Yahoo 的分鐘線可能比證交所慢幾分鐘，所以最後一段用 App 每 30 秒抓的即時價接上（畫面上標「即時」）。
+import { isTradingDay } from "../lib/marketDays";
+import { taipeiToday } from "../lib/dates";
 import type { Fetcher } from "../lib/net";
 
 export interface IntraPoint { m: number; price: number; vol: number } // m＝09:00 起第幾分鐘（0～270），vol＝這一分鐘的成交股數
@@ -124,8 +126,8 @@ export function avgLine(points: IntraPoint[]): number[] {
 /** 興櫃交易中（平日 09:00～15:00，多給 5 分鐘讓最後一筆進來） */
 export function esbOpen(now = Date.now()): boolean {
   const d = new Date(now + 8 * 3600_000);
-  const w = d.getUTCDay(), m = d.getUTCHours() * 60 + d.getUTCMinutes();
-  return w >= 1 && w <= 5 && m >= 9 * 60 && m <= 15 * 60 + 5;
+  const m = d.getUTCHours() * 60 + d.getUTCMinutes();
+  return isTradingDay(taipeiToday(now)) && m >= 9 * 60 && m <= 15 * 60 + 5;
 }
 
 export const clockOf = (m: number) => `${String(9 + Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;

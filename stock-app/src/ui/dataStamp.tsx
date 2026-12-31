@@ -23,7 +23,7 @@ export function DataStamp({ asOf, generatedAt, fetchedAt, label = "資料", id, 
       {fetchedAt ? <span class="muted">（手機下載 {stamp(fetchedAt)}）</span> : null}
       <br />
       {u.late ? <span class="warn" data-testid="data-stamp-late">⚠ {u.lateNote}；也可以回首頁按 ↻ 重新下載</span>
-        : <>下次更新：約 <b>{nextName} {u.window}</b>（遇國定假日順延）</>}
+        : <>下次更新：約 <b>{nextName} {u.window}</b>（已跳過休市日；臨時休市順延）</>}
     </div>
   );
 }

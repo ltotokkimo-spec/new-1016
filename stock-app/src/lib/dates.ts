@@ -1,4 +1,6 @@
 // 日期一律用台北時間的 YYYYMMDD 字串，避免手機或模擬器時區不同造成錯日。
+import { isTradingDay } from "./marketDays";
+
 const DAY = 86_400_000;
 
 export function taipeiToday(now = Date.now()): string {
@@ -28,10 +30,10 @@ export function isWeekday(ymd: string): boolean {
   return w !== 0 && w !== 6;
 }
 
-/** ymd 之後第 n 個平日（只排除週末；國定假日不知道，實際會順延） */
+/** ymd 之後第 n 個台股交易日（排除週末與休市日） */
 export function addWeekdays(ymd: string, n: number): string {
   let d = ymd;
-  for (let k = 0; k < n; k++) { d = addDays(d, 1); while (!isWeekday(d)) d = addDays(d, 1); }
+  for (let k = 0; k < n; k++) { d = addDays(d, 1); while (!isTradingDay(d)) d = addDays(d, 1); }
   return d;
 }
 
@@ -46,6 +48,13 @@ export function weekdaysBack(ymd: string, n: number): string[] {
   return out;
 }
 
+/** 從 ymd（含）往前的台股交易日，最多 n 個 */
+export function tradingDaysBack(ymd: string, n: number): string[] {
+  const out: string[] = [];
+  for (let d = ymd; out.length < n; d = addDays(d, -1)) if (isTradingDay(d)) out.push(d);
+  return out;
+}
+
 export const dash = (ymd: string) => `${ymd.slice(0, 4)}-${ymd.slice(4, 6)}-${ymd.slice(6, 8)}`;
 export const pretty = (ymd: string) => `${+ymd.slice(4, 6)}/${+ymd.slice(6, 8)}`;
 
@@ -56,22 +65,22 @@ export function prettyW(ymd: string): string {
 }
 
 /**
- * 依收盤資料日期，建議的下單日：資料日之後的第一個平日；
- * 如果那天已經過了（或今天已收盤 13:30 後），就往後找。國定假日沒有列入，遇到要順延。
+ * 依收盤資料日期，建議的下單日：資料日之後的第一個台股交易日；
+ * 如果那天已經過了（或今天已收盤 13:30 後），就往後找。休市日已排除；颱風等臨時休市要順延。
  */
 export function orderDay(asOf: string, now = Date.now()): string {
   const today = taipeiToday(now);
   const d8 = new Date(now + 8 * 3600_000);
   const closed = d8.getUTCHours() * 60 + d8.getUTCMinutes() >= 13 * 60 + 30;
   let d = addDays(asOf, 1);
-  while (!isWeekday(d) || d < today || (d === today && closed)) d = addDays(d, 1);
+  while (!isTradingDay(d) || d < today || (d === today && closed)) d = addDays(d, 1);
   return d;
 }
 
-/** 收盤資料日之後的第一個平日（固定不隨現在時間往後跳；國定假日沒有列入） */
+/** 收盤資料日之後的第一個台股交易日（固定不隨現在時間往後跳；已排除休市日） */
 export function nextWeekday(asOf: string): string {
   let d = addDays(asOf, 1);
-  while (!isWeekday(d)) d = addDays(d, 1);
+  while (!isTradingDay(d)) d = addDays(d, 1);
   return d;
 }
 

@@ -3,6 +3,11 @@
 const { _android: android } = require("playwright");
 const { execSync } = require("child_process");
 const fs = require("fs");
+// 台股休市日（和 App 同一份）：dow(日期物件) 休市日回 0，當成週末
+const CLOSED_DAYS = new Set(JSON.parse(fs.readFileSync(require("path").join(__dirname, "../virtual/market-holidays.json"), "utf8")).closed);
+const dowTw = (d) => (CLOSED_DAYS.has(d.toISOString().slice(0, 10).replace(/-/g, "")) ? 0 : d.getUTCDay());
+/** 「1/4（一）」→ 是不是台股交易日（年份取離今天最近的） */
+const isTradeMD = (s) => { const m = /(\d+)\/(\d+)/.exec(s || ""); if (!m) return false; const now = Date.now(); const d = [-1, 0, 1].map((k) => new Date(Date.UTC(new Date(now).getUTCFullYear() + k, +m[1] - 1, +m[2]))).sort((a, b) => Math.abs(a - now) - Math.abs(b - now))[0]; const w = dowTw(d); return w >= 1 && w <= 5; };
 
 const PKG = "tw.ltotokkimo.stockradar";
 const apk = process.argv[2];
@@ -209,7 +214,7 @@ function check(ok, name, detail = "") {
     const tw = () => new Date(Date.now() + 8 * 3600_000);
     const mins = (hm) => { const [h, m] = hm.split(":").map(Number); return h * 60 + m; };
     const d0 = tw(), m0 = d0.getUTCHours() * 60 + d0.getUTCMinutes();
-    if (d0.getUTCDay() >= 1 && d0.getUTCDay() <= 5 && m0 >= 9 * 60 + 3 && m0 <= 13 * 60 + 24) {
+    if (dowTw(d0) >= 1 && dowTw(d0) <= 5 && m0 >= 9 * 60 + 3 && m0 <= 13 * 60 + 24) {
       const before = await page.evaluate(() => [...document.querySelectorAll(".list .item")].map((e) => (e.innerText.match(/現價 (\d\d:\d\d)/) || [])[1]).filter(Boolean));
       await sleep(75000);
       const times = await page.evaluate(() => [...document.querySelectorAll(".list .item")].map((e) => (e.innerText.match(/現價 (\d\d:\d\d)/) || [])[1]).filter(Boolean));
@@ -504,7 +509,7 @@ function check(ok, name, detail = "") {
     const getJ = (u) => new Promise((res) => require("https").get(u, (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));
     const RAW = "https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/";
     const [ipJ, ftJ] = await Promise.all([getJ(RAW + "index-position.json"), getJ(RAW + "flow-tags.json")]);
-    const wdAfter = (a) => { let n = 0; const t0 = Date.UTC(+a.slice(0, 4), +a.slice(4, 6) - 1, +a.slice(6, 8)); const tw = new Date(Date.now() + 8 * 3600_000); const t1 = Date.UTC(tw.getUTCFullYear(), tw.getUTCMonth(), tw.getUTCDate()); for (let t = t0 + 864e5; t <= t1; t += 864e5) { const w = new Date(t).getUTCDay(); if (w && w !== 6) n++; } return n; };
+    const wdAfter = (a) => { let n = 0; const t0 = Date.UTC(+a.slice(0, 4), +a.slice(4, 6) - 1, +a.slice(6, 8)); const tw = new Date(Date.now() + 8 * 3600_000); const t1 = Date.UTC(tw.getUTCFullYear(), tw.getUTCMonth(), tw.getUTCDate()); for (let t = t0 + 864e5; t <= t1; t += 864e5) { const w = dowTw(new Date(t)); if (w && w !== 6) n++; } return n; };
     const ip = await page.waitForSelector('[data-testid="index-pos"]', { state: "attached", timeout: 15000 }).then(() => page.$eval('[data-testid="index-pos"]', (e) => ({ t: e.innerText.replace(/\s+/g, " "), near: e.dataset.near }))).catch(() => null);
     if (ipJ && /^\d{8}$/.test(ipJ.asOf || "") && wdAfter(ipJ.asOf) <= 3) check(!!ip && ip.t.includes(ipJ.text) && ip.near === ((ipJ.near || []).length ? "1" : "0"), "選股頁上方顯示大盤位置（在均線下方 1.5% 內時黃色提示）", JSON.stringify(ip));
     else log("大盤位置資料太舊或抓不到，App 不顯示", JSON.stringify(ip));
@@ -848,7 +853,7 @@ function check(ok, name, detail = "") {
     const sortedVol = dtv.rows.every((r, i) => !i || r.lots <= dtv.rows[i - 1].lots);
     check(/名次 股票名稱 代號 成交價（元） 漲跌幅 名次 變化/.test(dtHead) && dtv.rows.length === 15 && sortedVol && dtv.rows.every((r) => /^\d+ .+ \d{4,6}[A-Z]? 成交量 [\d,]+ 張 成交值 [\d.,]+ (億|萬)元( ?(處置[^0-9]*[\d\/～]*|不可當沖|暫停先賣後買))* [\d.,]+ [+-]?\d+\.\d\d%/.test(r.t)), "當沖排行列出前 15 名，依成交量由大到小，每列有名次、名稱代號、成交量（張）、成交值（元）、現價、漲跌；表頭標明各欄單位", JSON.stringify(dtv.rows.slice(0, 3).map((r) => r.t)));
     // 平日 9:00 以前證交所還沒有今天的成交量：先列前一日收盤的排名是對的（11/13 08:20 的 run 361）
-    const dtTpe = new Date(Date.now() + 8 * 3600_000), dtPre = dtTpe.getUTCDay() >= 1 && dtTpe.getUTCDay() <= 5 && dtTpe.getUTCHours() < 9;
+    const dtTpe = new Date(Date.now() + 8 * 3600_000), dtPre = dowTw(dtTpe) >= 1 && dowTw(dtTpe) <= 5 && dtTpe.getUTCHours() < 9;
     check(/(\d\d:\d\d:\d\d 即時・每 10 秒更新|今天收盤的排名|(今天休市|還沒開盤)，先列 \d+\/\d+ 收盤的排名)/.test(dtv.state) && !/還沒有今天的成交/.test(dtv.state) || dtPre && /(還沒開盤|還沒有今天的成交)，先列 \d+\/\d+ 收盤的排名/.test(dtv.state), "當沖排行用的是證交所即時資料（盤中標示更新時間，收盤後標示今天收盤）", dtv.state);
     // 處置股、可當沖標的（11/12）：一天抓一次；上市可當沖標的上千檔，處置股來源要抓得到
     await page.waitForFunction(() => !!document.querySelector('[data-testid="dt-note"]')?.dataset.flags, null, { timeout: 40000 }).catch(() => {});
@@ -1263,7 +1268,7 @@ function check(ok, name, detail = "") {
   // 日盤開盤前（台灣時間 05:00～08:45，夜盤收完到日盤開盤）期交所只有昨結算價：App 會顯示「日盤 N 昨結算價」，這也算正確
   const settleOnly = futCards.some((m) => /^台指期 日盤 [\d,]{5,} 昨結算價/.test(m));
   // 週六、週日、週一開盤前（台灣時間）期交所沒有日盤，只剩週五夜盤的收盤資料：App 只顯示夜盤才是對的（12/20 週日晚上實測發現）
-  const tpeDow = tpeNow.getUTCDay(), futClosed = tpeDow === 6 || tpeDow === 0 || (tpeDow === 1 && tpeMin < 8 * 60 + 50);
+  const tpeDow = dowTw(tpeNow), futClosed = tpeDow === 6 || tpeDow === 0 || (tpeDow === 1 && tpeMin < 8 * 60 + 50);
   check(preOpen || futOk("日盤") || (futClosed && futOk("夜盤")) || (settleOnly && tpeMin < 8 * 60 + 50), "數據頁顯示台指期日盤（價格、漲跌、漲跌幅；開盤前顯示昨結算價；週末只有夜盤收盤資料）", preOpen ? "尚未開盤，略過" : JSON.stringify(futCards));
   // 收盤漲跌家數：上市、上櫃都要有「漲 N／跌 N」，且上市家數合理（普通股約 1000 檔以上）
   check(macro.some((m) => /^上市 漲 \d+／跌 \d+ 持平 \d+/.test(m)) && macro.some((m) => /^上櫃 漲 \d+／跌 \d+ 持平 \d+/.test(m)), "顯示收盤漲跌家數（上市、上櫃）", JSON.stringify(macro.filter((m) => /漲 \d+／跌/.test(m))));
@@ -1556,6 +1561,8 @@ function check(ok, name, detail = "") {
     const us = await page.$$eval('[data-testid="update-stamp"]', (es) => es.map((e) => e.innerText.replace(/\s+/g, " ")));
     log("更新時間（Claude 虛擬）", JSON.stringify(us));
     check(us.length > 0 && us.every((t) => /資料日 \d+\/\d+（.）\s?收盤/.test(t) && /更新於 (今天|\d+\/\d+（.）) \d\d:\d\d/.test(t) && /(下次更新：約 (今天|\d+\/\d+（.）) 17:00～17:30|比平常晚)/.test(t)), "Claude 虛擬頁面顯示資料日、更新時間與下次更新時間", JSON.stringify(us));
+    const nx = us.map((t) => /下次更新：約 (\d+\/\d+)/.exec(t)?.[1]).filter(Boolean);
+    check(nx.every(isTradeMD), "下次更新日是台股有開市的日子（跳過休市日）", JSON.stringify(nx));
   }
   // 攻守輪動（Claude 自訂規則）：由 Release 的 regime.json 顯示（11/30 使用者把 N5 併進攻守輪動，規則組合的共用區塊改在這裡檢查）
   await page.click('[data-testid="mode-regime"]');
@@ -1846,6 +1853,9 @@ function check(ok, name, detail = "") {
   if (drOrders > 0) { // 11/28：清單標明是幾號要下的單
     const ld = await page.$eval('[data-testid="dualreal-listday"]', (e) => e.innerText).catch(() => "");
     check(/\d+\/\d+（.）\s*要下的單/.test(ld), "雙引擎實單要下的單標明是幾號的單", ld);
+    const btn = await page.$eval('[data-testid="dualreal-save"]', (e) => e.innerText).catch(() => "");
+    log("下單日", JSON.stringify({ ld, btn }));
+    check(isTradeMD(ld) && (!/開盤後才能記錄/.test(btn) || isTradeMD(btn)), "雙引擎實單的下單日與記錄按鈕是台股有開市的日子（跳過休市日）", JSON.stringify({ ld, btn }));
   }
   log("雙引擎實單", drTxt.slice(0, 600), "下單筆數", drOrders);
   check(/雙引擎實單（照「雙引擎」/.test(drTxt) && /使用者 12\/19 指示/.test(drTxt) && /資金水位/.test(drTxt) && /投入 50\.0 萬/.test(drTxt) && (drOrders > 0 || /今天不用下單|還沒有目標配置/.test(drTxt)), "自組ETF 有「雙引擎實單」：本金 50 萬，12/19 起照原版雙引擎目標列出要下的單（有使用者指示註明）", drTxt.slice(drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0, (drTxt.indexOf("資金水位") >= 0 ? drTxt.indexOf("資金水位") : 0) + 120) + " … " + drTxt.slice(-260));

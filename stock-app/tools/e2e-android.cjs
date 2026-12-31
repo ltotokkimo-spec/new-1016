@@ -2513,22 +2513,31 @@ function check(ok, name, detail = "") {
 
   // ETF 與興櫃持股（使用者回報 0050、00406A、7861 顯示無資料）
   // 12/18：貝爾威勒 7861 當天轉上市（沒有漲跌幅限制、App 改當上市股）→ 興櫃股改成每次從櫃買中心「興櫃當日行情」挑成交量最大的 4 位數代號
-  const ESB = await page.evaluate(async () => {
+  // 12/31：櫃買中心偶爾 30 秒沒回應，只抓一次就整台中斷（1.0.743 三次裡兩次）→ 最多試 5 次、隔 20 秒，單數次抓當日行情、雙數次抓最新統計；仍逾時才算網路問題（外層 10 分鐘後重跑）
+  let ESB;
+  for (let k = 1; k <= 5; k++) {
+  ESB = await page.evaluate(async (statOnly) => {
     try {
+      const n = (x) => parseFloat(String(x ?? "").replace(/,/g, ""));
+      let rows = [];
+      if (!statOnly) {
       const r = await window.Capacitor.Plugins.CapacitorHttp.get({ url: "https://www.tpex.org.tw/www/zh-tw/emerging/latest?response=json", headers: { Accept: "application/json" }, connectTimeout: 20000, readTimeout: 30000 });
       const j = typeof r.data === "string" ? JSON.parse(r.data) : r.data;
-      const n = (x) => parseFloat(String(x ?? "").replace(/,/g, ""));
-      const rows = (j?.tables?.[0]?.data || []).filter((x) => /^\d{4}$/.test(String(x[0]).trim()) && n(x[10]) > 0 && n(x[9]) > 0);
+      rows = (j?.tables?.[0]?.data || []).filter((x) => /^\d{4}$/.test(String(x[0]).trim()) && n(x[10]) > 0 && n(x[9]) > 0);
       rows.sort((a, b) => n(b[13]) - n(a[13]));
       const x = rows[0];
       if (x) return { code: String(x[0]).trim(), name: String(x[1]).trim(), px: n(x[9]) };
+      }
       // 12/23：開盤前興櫃當日行情還沒有任何成交 → 改從 App 用的「最新統計」挑（價格沒有就用前日均價）
       const r2 = await window.Capacitor.Plugins.CapacitorHttp.get({ url: "https://www.tpex.org.tw/openapi/v1/tpex_esb_latest_statistics", headers: { Accept: "application/json" }, connectTimeout: 20000, readTimeout: 30000 });
       const l = (typeof r2.data === "string" ? JSON.parse(r2.data) : r2.data).map((q) => ({ code: String(q.SecuritiesCompanyCode ?? "").trim(), name: String(q.CompanyName ?? "").trim(), px: [q.LatestPrice, q.Average, q.PreviousAveragePrice].map(n).find((v) => v > 0), vol: n(q.TransactionVolume) || 0 })).filter((q) => /^\d{4}$/.test(q.code) && q.name && q.px > 0).sort((p, q) => q.vol - p.vol);
       return l[0] ? { ...l[0], preopen: true, n: l.length } : { err: `當日行情 ${rows.length} 筆、最新統計 0 筆` };
     } catch (e) { return { err: String(e?.message ?? e).slice(0, 120) }; }
-  }).catch((e) => ({ err: String(e).slice(0, 120) }));
-  log("興櫃測試股", JSON.stringify(ESB));
+  }, k % 2 === 0).catch((e) => ({ err: String(e).slice(0, 120) }));
+  log(`興櫃測試股（第 ${k} 次）`, JSON.stringify(ESB));
+  if (ESB?.code) break;
+  if (k < 5) await sleep(20000);
+  }
   if (!ESB?.code) throw new Error(`抓不到興櫃當日行情，挑不出興櫃測試股：${ESB?.err ?? ""}`);
   const esbCost = String(Math.round(ESB.px * 1.5)); // 均價高於現價：持股分析要有一檔虧損的
   const esbRe = new RegExp(ESB.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
@@ -3427,7 +3436,7 @@ function check(ok, name, detail = "") {
   .catch((e) => {
     console.error("E2E 失敗：", e.message); fatal = String(e.stack || e.message).slice(0, 1500);
     // 12/1 使用者選「網路失敗自動重試」：連不到證交所、第一次下載台股資料逾時（8 分鐘等不到清單）→ 結束碼 75，外層 tools/e2e-retry.sh 等 10 分鐘重跑
-    const net = /Timeout 480000ms exceeded|連不到證交所|ENOTFOUND|ERR_NAME_NOT_RESOLVED|NameResolution/.test(String(e.message)) || tailLog.slice(-6).some((l) => /連線測試 .*100% packet loss/.test(l));
+    const net = /Timeout 480000ms exceeded|抓不到興櫃當日行情.*(timeout|timed out|Failed to connect|Unable to resolve)|連不到證交所|ENOTFOUND|ERR_NAME_NOT_RESOLVED|NameResolution/.test(String(e.message)) || tailLog.slice(-6).some((l) => /連線測試 .*100% packet loss/.test(l));
     if (net) log("判斷為網路問題（連不到證交所或下載逾時），交給外層等一下重試");
     // 12/1：模擬器的 WebView 被系統關掉（頁面中斷）→ 結束碼 76，外層不清資料、馬上重跑一次
     // 12/1 晚：第 3 台只測 3 項（剛按完免責聲明）就 page.click 逾時 30 秒、沒被當成模擬器問題（也就沒重試）→ 剛開機的 App 還沒好的啟動階段逾時，也算模擬器／啟動不穩

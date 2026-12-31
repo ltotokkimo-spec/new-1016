@@ -436,7 +436,7 @@ function check(ok, name, detail = "") {
   // 12/23 使用者（漢翔截圖）：大字要標報價時間；停住超過 2 分鐘變灰並寫幾分鐘沒更新；走勢圖比較新就改用它的價格
   {
     const cd = (detail.title.match(/\b(\d{4,6})\b/) || [])[1] || "";
-    const read = () => page.evaluate(() => { const p = document.querySelector('[data-testid="detail-price"]'); return { px: p?.innerText || "", gray: !!p?.classList.contains("px-stale"), sess: document.querySelector('[data-testid="detail-session"]')?.innerText || "", old: document.querySelector('[data-testid="detail-stale"]')?.innerText || "" }; });
+    const read = () => page.evaluate(() => { const p = document.querySelector('[data-testid="detail-price"]'); return { px: p?.innerText || "", gray: !!p?.classList.contains("px-stale"), sess: document.querySelector('[data-testid="detail-session"]')?.innerText || "", old: document.querySelector('[data-testid="detail-stale"]')?.innerText || "", note: (document.querySelector('[data-testid="detail-price-note"]')?.innerText || "").replace(/\s+/g, " ") }; });
     const s0 = await read();
     await page.evaluate((c) => window.__srStale(c, 25), cd);
     await page.waitForTimeout(700);
@@ -448,7 +448,10 @@ function check(ok, name, detail = "") {
     const s2 = await read();
     log("報價新舊", JSON.stringify({ cd, s0, s1, s2 }));
     check(/^(盤中 \d\d:\d\d|收盤|試搓|最後報價)/.test(s0.sess) || !s0.sess, "個股頁大字標出報價時間（盤中 HH:MM）或收盤", JSON.stringify(s0));
-    check(!s0.sess || (s1.gray && (/報價已 2[45678] 分鐘沒更新/.test(s1.old) || /^最後報價 .*還沒抓到收盤價/.test(s1.sess))), "個股頁：報價停住時大字變灰，寫明幾分鐘沒更新（收盤後寫還沒抓到收盤價）", JSON.stringify(s1));
+    // 1/1：晚上官方收盤價已下載時，App 會丟掉停住的盤中報價、改用官方收盤價（usableQuote），本來就不該變灰 → 這時改驗「顯示的是收盤價、價格沒變、沒有變灰」
+    const official = !s1.sess && /^收盤價 \d+\/\d+/.test(s1.note);
+    if (official) check(s0.sess === "收盤" && !s1.gray && s1.px === s0.px, "個股頁：官方收盤價已下載時不用停住的舊報價，顯示收盤價、不變灰", JSON.stringify({ s0, s1 }));
+    else check(!s0.sess || (s1.gray && (/報價已 2[45678] 分鐘沒更新/.test(s1.old) || /^最後報價 .*還沒抓到收盤價/.test(s1.sess))), "個股頁：報價停住時大字變灰，寫明幾分鐘沒更新（收盤後寫還沒抓到收盤價）", JSON.stringify(s1));
     check(!s2.gray, "個股頁即時報價恢復後自動回到正常顯示", JSON.stringify(s2));
   }
   const cd = async () => page.evaluate(() => ({ info: document.querySelector('[data-testid="candle-info"]')?.innerText.replace(/\s+/g, " ") || "", ma: document.querySelector('[data-testid="candle-ma"]')?.innerText.replace(/\s+/g, " ") || "", ind: document.querySelector('[data-testid="candle-ind"]')?.innerText.replace(/\s+/g, " ") || "" }));

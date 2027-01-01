@@ -6,7 +6,7 @@ import { compositeLine, compositePick, passesGate, type CompositeCand } from "..
 export { modelAnalysisText, modelViewOf, MODEL_ANALYSIS_URL } from "./modelView";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, refreshSizing, refreshModelViews, saveModelNotes, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, benchCloseOn, editEtfPosition, hideEtfTrade, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore, refreshDisposalWatch,
+  LIVE_MS, refreshSizing, refreshModelViews, saveModelNotes, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, benchCloseOn, editEtfPosition, hideEtfTrade, bench50Closes, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore, refreshDisposalWatch,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, ocrFailReason, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
@@ -28,6 +28,7 @@ import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan 
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdown } from "./common";
 import { navStats } from "../engine/navStats";
+import { holdBench, spreadLabels } from "../engine/holdBench";
 import { MaGapWarn } from "./maGap";
 import { StaleNote } from "./staleNote";
 import { quoteAge, usableQuote } from "../engine/quoteAge";
@@ -174,13 +175,26 @@ function FlowEditor({ cash, flows, nav, bench }: { cash: number; flows: EtfFlow[
   );
 }
 
-function NavChart({ points, budget, mine = "我的自組 ETF", flows }: { points: { date: string; nav: number; bench: number }[]; budget: number; mine?: string; flows?: EtfFlow[] }) {
+const SYNC50 = "同步買賣元大台灣50", HOLD50 = "一直抱著元大台灣50";
+/** hold：三本實單才有，多一條「一直抱著元大台灣50」（1/1 使用者）；只用來顯示，不影響任何計算 */
+function NavChart({ points, budget, mine = "我的自組 ETF", flows, hold }: { points: { date: string; nav: number; bench: number }[]; budget: number; mine?: string; flows?: EtfFlow[]; hold?: boolean }) {
   const [all, setAll] = useState(false);
+  const [closes, setCloses] = useState<Map<string, number>>();
+  const first = points[0]?.date, asOf = useStore((s) => s.tw.asOf), ev = useStore((s) => s.exdiv?.data.ev["0050"]);
+  useEffect(() => {
+    if (!hold || !first) return;
+    let on = true;
+    void bench50Closes(first).catch(() => new Map<string, number>()).then((c) => { if (on) setCloses(c); });
+    return () => { on = false; };
+  }, [hold, first, asOf]);
   if (points.length < 2) return null;
+  const h = hold && closes ? holdBench(points.map((p) => p.date), closes, ev) : points.map(() => undefined);
+  const hi50 = h.reduce<number>((k, v, i) => (v !== undefined ? i : k), -1), hLast = hi50 >= 0 ? h[hi50] : undefined;
   const st = navStats(points, budget, flows)!;
   const W = 340, H = 190, padL = 40, padR = 46, padT = 10, padB = 20;
   const a = st.rows.map((r) => r.mineCum), b = st.rows.map((r) => r.benchCum);
-  let lo = Math.min(...a, ...b, 0), hi = Math.max(...a, ...b, 0);
+  const hv = h.filter((v): v is number => v !== undefined);
+  let lo = Math.min(...a, ...b, ...hv, 0), hi = Math.max(...a, ...b, ...hv, 0);
   const m = (hi - lo) * 0.12 || 0.005; lo -= m; hi += m;
   const n = points.length;
   const x = (i: number) => padL + (i / (n - 1)) * (W - padL - padR);
@@ -188,6 +202,8 @@ function NavChart({ points, budget, mine = "我的自組 ETF", flows }: { points
   const line = (vs: number[]) => vs.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   const ticks = [0, 1, 2, 3].map((k) => lo + ((hi - lo) * k) / 3);
   const dateIdx = [...new Set([0, 1, 2, 3].map((k) => Math.round(((n - 1) * k) / 3)))];
+  // 缺收盤價的日子斷開不畫
+  const holdPath = h.map((v, i) => (v === undefined ? "" : `${i && h[i - 1] !== undefined ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`)).join("");
   // 兩線之間的色塊：我的組合在上＝贏（紅），在下＝輸（綠）
   const gaps = [];
   for (let i = 0; i < n - 1; i++) {
@@ -200,7 +216,7 @@ function NavChart({ points, budget, mine = "我的自組 ETF", flows }: { points
   return (
     <div class="card stack" style={{ padding: "12px" }} data-testid="nav-chart">
       <div style={{ fontSize: "14px", lineHeight: 1.7 }} data-testid="nav-headline">
-        {mine}從 {pretty(st.rows[0].date)} 起累積 <b class={`num ${cls(st.mine)}`}>{fmtPct(st.mine, 2)}</b>（<span class={`num ${cls(st.pnl)}`}>{fmtSigned(st.pnl)} 元</span>）；{"同樣的錢買 0050 是 "}<b class={`num ${cls(st.bench)}`}>{fmtPct(st.bench, 2)}</b>，<b>{head}</b>。
+        {mine}從 {pretty(st.rows[0].date)} 起累積 <b class={`num ${cls(st.mine)}`}>{fmtPct(st.mine, 2)}</b>（<span class={`num ${cls(st.pnl)}`}>{fmtSigned(st.pnl)} 元</span>）；{hold ? `${SYNC50}是 ` : "同樣的錢買 0050 是 "}<b class={`num ${cls(st.bench)}`}>{fmtPct(st.bench, 2)}</b>，<b>{hold ? head.replace(" 0050 ", "同步買賣") : head}</b>。
       </div>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="自組 ETF 與 0050 報酬率走勢">
         {ticks.filter((t) => Math.abs(y(t) - y(0)) > 12).map((t) => <g key={t}>
@@ -219,8 +235,13 @@ function NavChart({ points, budget, mine = "我的自組 ETF", flows }: { points
         <path d={line(a)} fill="none" stroke="var(--accent)" stroke-width="2.4" />
         {a.map((v, i) => <circle key={`a${i}`} cx={x(i)} cy={y(v)} r={n > 20 ? 0 : 2.8} fill="var(--accent)" />)}
         {b.map((v, i) => <circle key={`b${i}`} cx={x(i)} cy={y(v)} r={n > 20 ? 0 : 2.4} fill="var(--bench)" />)}
-        {/* 最新一天兩條線的數字，兩個太近時錯開 */}
-        {(() => {
+        {holdPath && <path d={holdPath} fill="none" stroke="var(--hold50)" stroke-width="2.2" stroke-dasharray="6 3" data-testid="nav-hold" />}
+        {/* 最新一天各條線的數字，太近時錯開 */}
+        {hLast !== undefined ? (() => {
+          const ls: [number, string][] = [[a[n - 1], "var(--accent)"], [b[n - 1], "var(--bench)"], [hLast, "var(--hold50)"]];
+          const ys = spreadLabels(ls.map(([v]) => y(v) + 3), 12, padT + 6, H - padB);
+          return ls.map(([v, c], i) => <text key={c} x={x(n - 1) + 5} y={ys[i]} font-size="10.5" font-weight="700" fill={c} data-testid="nav-end">{fmtPct(v, 2)}</text>);
+        })() : (() => {
           const ya = y(a[n - 1]), yb = y(b[n - 1]), gap = Math.abs(ya - yb) < 11;
           const aY = gap ? (ya <= yb ? ya - 6 : ya + 8) : ya + 3, bY = gap ? (ya <= yb ? yb + 8 : yb - 6) : yb + 3;
           return <>
@@ -230,13 +251,19 @@ function NavChart({ points, budget, mine = "我的自組 ETF", flows }: { points
         })()}
         {dateIdx.map((i) => <text key={i} x={Math.min(W - padR, Math.max(padL + 6, x(i)))} y={H - 4} font-size="10" fill="var(--muted)" text-anchor="middle">{pretty(points[i].date)}</text>)}
       </svg>
-      <div class="row" style={{ fontSize: "12px", gap: "14px", flexWrap: "wrap" }}>
+      {hold ? <div class="stack" style={{ gap: "4px", fontSize: "13px" }} data-testid="nav-three">
+        {([["━", "var(--accent)", mine, st.mine], ["━", "var(--bench)", SYNC50, st.bench], ["┅", "var(--hold50)", HOLD50, hLast]] as [string, string, string, number | undefined][]).map(([m, c, name, v]) =>
+          <div key={name} class="row" style={{ justifyContent: "space-between" }} data-testid="nav-three-row"><span><b style={{ color: c }}>{m}</b> {name}</span>{v !== undefined ? <b class={`num ${cls(v)}`}>{fmtPct(v, 2)}</b> : <span class="muted">{closes ? "收盤價還沒下載到" : "讀取中…"}</span>}</div>)}
+        {hi50 >= 0 && hi50 < n - 1 && <div class="muted" style={{ fontSize: "12px" }}>「一直抱著」算到 {pretty(points[hi50].date)}，之後的收盤價還沒出來。</div>}
+        <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="nav-three-note">你贏「同步買賣」＝股票挑得比較好；「同步買賣」輸給「一直抱著」＝進出時間點吃虧。</div>
+        <div class="row" style={{ fontSize: "12px", gap: "14px", flexWrap: "wrap" }}><span class="up">▮ 領先同步買賣</span><span class="down">▮ 落後同步買賣</span></div>
+      </div> : <div class="row" style={{ fontSize: "12px", gap: "14px", flexWrap: "wrap" }}>
         <span><b style={{ color: "var(--accent)" }}>━</b> {mine}</span><span><b style={{ color: "var(--bench)" }}>━</b> 同樣的錢買 0050</span>
         <span class="up">▮ 領先 0050</span><span class="down">▮ 落後 0050</span>
-      </div>
+      </div>}
       <div class="grid2">
         <div class="metric"><div class="k">累積報酬</div><div class={`v num ${cls(st.mine)}`}>{fmtPct(st.mine, 2)}</div><div class="d muted">相對起始資金 {fmtMoney(budget)}</div></div>
-        <div class="metric"><div class="k">比 0050</div><div class={`v num ${cls(st.diff)}`}>{st.diff >= 0 ? "+" : ""}{(st.diff * 100).toFixed(2)} 點</div><div class="d muted">我的組合減 0050 的累積報酬</div></div>
+        <div class="metric"><div class="k">{hold ? "比同步買賣" : "比 0050"}</div><div class={`v num ${cls(st.diff)}`}>{st.diff >= 0 ? "+" : ""}{(st.diff * 100).toFixed(2)} 點</div><div class="d muted">我的組合減 0050 的累積報酬</div></div>
         <div class="metric"><div class="k">最大回檔</div><div class={`v num ${cls(st.maxDd)}`}>{fmtPct(st.maxDd, 2)}</div><div class="d muted">從最高點往下最多跌多少；0050 是 {fmtPct(st.benchMaxDd, 2)}</div></div>
         <div class="metric"><div class="k">贏過 0050 的天數</div><div class="v num">{st.winDays} / {st.days} 天</div><div class="d muted">當天報酬比 0050 好才算</div></div>
         <div class="metric"><div class="k">最好的一天</div><div class={`v num ${cls(st.best!.mineDay)}`}>{fmtPct(st.best!.mineDay, 2)}</div><div class="d muted">{pretty(st.best!.date)}</div></div>
@@ -259,7 +286,7 @@ function NavChart({ points, budget, mine = "我的自組 ETF", flows }: { points
         </tbody>
       </table>
       {st.rows.length > 8 && <button class="chip" onClick={() => setAll(!all)} style={{ justifySelf: "start" }}>{all ? "只看最近 8 天" : `展開全部 ${st.rows.length} 天`}</button>}
-      <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>報酬＝（當天淨值 ÷ 起始資金）− 1，淨值是現金加持股市值，已扣手續費與證交稅。虛線 0% 就是本金，不賺不賠。灰線是「每次買賣都拿同樣金額買賣 0050」的對照；「點」是百分點，例如 −1.6% 比 −1.0% 少 0.6 點。</div>
+      <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>報酬＝（當天淨值 ÷ 起始資金）− 1，淨值是現金加持股市值，已扣手續費與證交稅。虛線 0% 就是本金，不賺不賠。橘線是「每次買賣都拿同樣金額買賣 0050」的對照；{hold ? "虛線「一直抱著」是從第一天收盤全部買進 0050 後不動，配息已加回、不含手續費，也不受存提款影響；下面表格的 0050 是「同步買賣」。" : ""}「點」是百分點，例如 −1.6% 比 −1.0% 少 0.6 點。</div>
     </div>
   );
 }
@@ -1126,7 +1153,7 @@ function TurnAcctScreen() {
       <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="turnacct-pnl" />
       {etf.nav.length >= 2 && <details open={navOpen} onToggle={(e) => setNavOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="turnacct-nav-box">
         <summary class="section-title" style={{ cursor: "pointer", listStyle: "none" }}><span>{navOpen ? "▾" : "▸"} 報酬走勢</span><span>{etf.nav.length} 天・點開看圖</span></summary>
-        {navOpen && <NavChart points={etf.nav} budget={etf.budget} flows={etf.flows} mine="剛轉強實單" />}
+        {navOpen && <NavChart points={etf.nav} budget={etf.budget} flows={etf.flows} mine="剛轉強實單" hold />}
       </details>}
 
       <div class="section-title"><span>要下的單</span><span>{d?.asOf ? `依 ${prettyW(d.asOf)} 判斷` : ""}</span></div>
@@ -1310,7 +1337,7 @@ function DualRealScreen() {
 
       {etf.nav.length >= 2 && <details open={navOpen} onToggle={(e) => setNavOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="dualreal-nav-box">
         <summary class="section-title" style={{ cursor: "pointer", listStyle: "none" }}><span>{navOpen ? "▾" : "▸"} 報酬走勢</span><span>{etf.nav.length} 天・點開看圖</span></summary>
-        {navOpen && <NavChart points={etf.nav} budget={etf.budget} mine="雙引擎實單" />}
+        {navOpen && <NavChart points={etf.nav} budget={etf.budget} mine="雙引擎實單" hold />}
       </details>}
 
       <div class="section-title"><span>要下的單</span><span>{d?.targetsDate ? `依 ${prettyW(d.targetsDate)} 判斷` : ""}{nextJudge ? <>・<b data-testid="dualreal-nextjudge">下次 {prettyW(nextJudge.day)} {nextJudge.big ? "20 日" : "5 日"}</b></> : null}</span></div>
@@ -2927,7 +2954,7 @@ function RealEtfScreen() {
 
       <PnlCard etf={etf} nav={v.nav} bench={v.bench} tid="real-pnl" />
 
-      {etf.nav.length >= 2 && <><div class="section-title"><span>報酬走勢</span><span>{etf.nav.length} 天</span></div><NavChart points={etf.nav} budget={etf.budget} flows={etf.flows} /></>}
+      {etf.nav.length >= 2 && <><div class="section-title"><span>報酬走勢</span><span>{etf.nav.length} 天</span></div><NavChart points={etf.nav} budget={etf.budget} flows={etf.flows} mine="我的實單" hold /></>}
 
       {pos.length > 0 && (
         <>

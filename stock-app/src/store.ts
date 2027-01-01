@@ -1588,6 +1588,13 @@ async function benchCloses(first: string): Promise<Closes> {
   if (asOf && px) closes.set(asOf, px);
   return closes;
 }
+/** 「一直抱著元大台灣50」用：從 first 那個月起的 0050 收盤價 */
+export const bench50Closes = (first: string): Promise<Closes> => benchCloses(first);
+// 模擬器測試用：暫時換上假帳看畫面，只在記憶體、不存進手機；回傳原本的內容供換回
+if (typeof window !== "undefined") (window as unknown as Record<string, unknown>).__srBooks = (b: Pick<State, "aiEtf" | "dualReal" | "turnAcct">) => {
+  const old = { aiEtf: state.aiEtf, dualReal: state.dualReal, turnAcct: state.turnAcct };
+  set(b); return old;
+};
 // 模擬器測試用：用真實的 0050 收盤價校正一本假帳，只回傳結果、不存
 if (typeof window !== "undefined") (window as unknown as Record<string, unknown>).__srBenchFix = async (etf: AiEtf) => {
   const closes = await benchCloses(etf.trades[0].date);

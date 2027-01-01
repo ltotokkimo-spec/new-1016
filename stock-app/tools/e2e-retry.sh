@@ -8,6 +8,8 @@
 apk="$1"
 PKG=tw.ltotokkimo.stockradar
 EMU_OPTS="-no-window -gpu ${E2E_GPU:-swangle_indirect} -no-snapshot -noaudio -no-boot-anim -timezone Asia/Taipei"
+# 1/1：第 3 台測試全過，關模擬器時 crashpad_handler 沒結束，整台卡到 82 分鐘上限被判失敗 → 結束時先請它結束（不影響結束碼）
+trap 'pkill -INT -f crashpad_handler 2>/dev/null || true' EXIT
 REBOOTED=0
 reboot_emulator() {
   REBOOTED=1

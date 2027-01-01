@@ -212,26 +212,26 @@ function NavChart({ points, budget, mine = "我的自組 ETF", flows }: { points
         {gaps}
         {/* 存提款那天：直虛線＋「存」「領」 */}
         {(flows ?? []).map((f) => { const i = points.findIndex((p) => p.date >= f.date); return i < 0 ? null : <g key={f.id} data-testid="flow-mark">
-          <line x1={x(i)} x2={x(i)} y1={padT} y2={H - padB} stroke="var(--warn, #b7791f)" stroke-dasharray="2 3" />
-          <text x={x(i)} y={padT + 9} font-size="10" font-weight="700" fill="var(--warn, #b7791f)" text-anchor="middle">{f.amount > 0 ? "存" : "領"}</text>
+          <line x1={x(i)} x2={x(i)} y1={padT} y2={H - padB} stroke="var(--fg)" stroke-dasharray="2 3" />
+          <text x={x(i)} y={padT + 9} font-size="10" font-weight="700" fill="var(--fg)" text-anchor="middle">{f.amount > 0 ? "存" : "領"}</text>
         </g>; })}
-        <path d={line(b)} fill="none" stroke="var(--muted)" stroke-width="1.6" />
+        <path d={line(b)} fill="none" stroke="var(--bench)" stroke-width="2.2" data-testid="nav-bench" />
         <path d={line(a)} fill="none" stroke="var(--accent)" stroke-width="2.4" />
         {a.map((v, i) => <circle key={`a${i}`} cx={x(i)} cy={y(v)} r={n > 20 ? 0 : 2.8} fill="var(--accent)" />)}
-        {b.map((v, i) => <circle key={`b${i}`} cx={x(i)} cy={y(v)} r={n > 20 ? 0 : 2.2} fill="var(--muted)" />)}
+        {b.map((v, i) => <circle key={`b${i}`} cx={x(i)} cy={y(v)} r={n > 20 ? 0 : 2.4} fill="var(--bench)" />)}
         {/* 最新一天兩條線的數字，兩個太近時錯開 */}
         {(() => {
           const ya = y(a[n - 1]), yb = y(b[n - 1]), gap = Math.abs(ya - yb) < 11;
           const aY = gap ? (ya <= yb ? ya - 6 : ya + 8) : ya + 3, bY = gap ? (ya <= yb ? yb + 8 : yb - 6) : yb + 3;
           return <>
             <text x={x(n - 1) + 5} y={aY} font-size="10.5" font-weight="700" fill="var(--accent)">{fmtPct(a[n - 1], 2)}</text>
-            <text x={x(n - 1) + 5} y={bY} font-size="10.5" fill="var(--muted)">{fmtPct(b[n - 1], 2)}</text>
+            <text x={x(n - 1) + 5} y={bY} font-size="10.5" font-weight="700" fill="var(--bench)">{fmtPct(b[n - 1], 2)}</text>
           </>;
         })()}
         {dateIdx.map((i) => <text key={i} x={Math.min(W - padR, Math.max(padL + 6, x(i)))} y={H - 4} font-size="10" fill="var(--muted)" text-anchor="middle">{pretty(points[i].date)}</text>)}
       </svg>
       <div class="row" style={{ fontSize: "12px", gap: "14px", flexWrap: "wrap" }}>
-        <span><b style={{ color: "var(--accent)" }}>━</b> {mine}</span><span class="muted">━ 同樣的錢買 0050</span>
+        <span><b style={{ color: "var(--accent)" }}>━</b> {mine}</span><span><b style={{ color: "var(--bench)" }}>━</b> 同樣的錢買 0050</span>
         <span class="up">▮ 領先 0050</span><span class="down">▮ 落後 0050</span>
       </div>
       <div class="grid2">
@@ -1900,7 +1900,7 @@ function CompareRank({ rows }: { rows: GroupRow[] }) {
 }
 
 type MiniSeries = { label: string; pts: { date: string; r: number }[]; own: { date: string; r: number }[] };
-/** 範本 C：每組一張小走勢，實線＝組合、虛線＝同進出的 0050，兩線之間紅＝領先、綠＝落後 */
+/** 範本 C：每組一張小走勢，紫線＝組合、橘線＝同進出的 0050，兩線之間紅＝領先、綠＝落後 */
 function CompareMinis({ series, rows }: { series: MiniSeries[]; rows: GroupRow[] }) {
   const diffOf = (label: string) => rows.find((r) => r.label === label)?.all?.diff ?? 0;
   const list = series.filter((x) => x.pts.length >= 1).sort((a, b) => diffOf(b.label) - diffOf(a.label));
@@ -1927,7 +1927,7 @@ function CompareMinis({ series, rows }: { series: MiniSeries[]; rows: GroupRow[]
               <svg viewBox={`0 0 ${W} ${H}`} style={{ width: "100%", height: "auto", display: "block" }} aria-label={`${x.label} 走勢`}>
                 {pts.slice(1).map((p, k) => { const q = pts[k], win = q.a - q.b + p.a - p.b >= 0; return <path key={k} d={`M${X(k)},${Y(q.a)}L${X(k + 1)},${Y(p.a)}L${X(k + 1)},${Y(p.b)}L${X(k)},${Y(q.b)}Z`} fill={win ? "var(--up)" : "var(--down)"} fill-opacity="0.18" />; })}
                 <line x1={P} x2={W - P} y1={Y(0)} y2={Y(0)} stroke="var(--line)" stroke-width="1" />
-                <path d={line("b")} fill="none" stroke="var(--muted)" stroke-width="1.2" stroke-dasharray="3 2" />
+                <path d={line("b")} fill="none" stroke="var(--bench)" stroke-width="1.6" />
                 <path d={line("a")} fill="none" stroke="var(--accent)" stroke-width="1.8" />
               </svg>
             ) : <div class="muted" style={{ fontSize: "11px", padding: "18px 0" }}>明天收盤後開始畫線</div>}

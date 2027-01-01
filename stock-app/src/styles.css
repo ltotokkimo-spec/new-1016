@@ -11,6 +11,7 @@
   --accent: #b9a0f7;
   --fill: #7a57cf; --on-fill: #ffffff;
   --tag-fg: #d9caff; --tag-line: #8b6fd0; --tag-bg: #43346e; /* 新聞標籤 */
+  --bench: #ffa63d; /* 走勢圖裡 0050 的線（1/1 使用者選橘色，和自己的紫線分開） */
   --warn: #f0a04b;
   --up: #ff5a5f;
   --down: #2fbf71;
@@ -27,7 +28,7 @@
   :root {
     --bg: #f4f1fa; --surface: #ffffff; --surface-2: #ece6f7; --line: #dcd4ec;
     --fg: #211a33; --muted: #675f7d; --accent: #6541b8; --fill: #6541b8; --warn: #b45309;
-    --tag-fg: #4a2f96; --tag-line: #8b6fd0; --tag-bg: #e9defc;
+    --tag-fg: #4a2f96; --tag-line: #8b6fd0; --tag-bg: #e9defc; --bench: #e07a00;
     --up: #d0213a; --down: #0f7f48; --hold: #946000; --up-solid: #d0213a; --down-solid: #0f7f48;
     --up-bg: rgba(215, 38, 61, 0.09); --down-bg: rgba(19, 131, 74, 0.1); --hold-bg: rgba(168, 109, 0, 0.1);
     color-scheme: light;

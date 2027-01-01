@@ -108,9 +108,12 @@ const mk=(ft,kind)=>(g,w,h,t)=>{TH=THS[kind];SPACE(g,w,h,t,kind);{const k=1-sg(t
  const s=Math.min(w*.21,w*.74/(ft.L.w/1000)),ty=h*.6,G=ft.G,sol=sg(t,2.5,2.8);if(t>1.7&&sol<1){g.save();g.globalCompositeOperation='lighter';const n=Math.min(1000,G.length);for(let i=0;i<n;i++){const q=G[Math.floor(i/n*G.length)],d=rnd(i+500)*.3+(q[0]+1.7)*.07,m=io(sg(t,1.7+d,2.2+d));if(!m)continue;const a=P*(.04+.42*rnd(i+600)),b=S(m*Math.PI)*w*.09*(rnd(i+700)-.5)*2;g.globalAlpha=cl(m*5)*(1-sol)*(.5+.5*rnd(i+60));g.fillStyle=i%5?TH.dust[1]:TH.dust[2];g.beginPath();g.arc(mix(x+C(a)*R,x+q[0]*s,m)+b,mix(y+S(a)*R,ty+q[1]*s,m),w*.0026*(.7+rnd(i+70)*.8),0,P);g.fill()}g.restore()}
  if(sol){beams(g,'t'+kind,x,y,g=>{g.fillStyle=TH.ray;ft.p.forEach((p,i)=>put(g,p,x+ft.L.a[i]*s/1000,ty,s))},sol*(1.15+.25*S(t*2.3)+1.1*boost(t)),.42);title(g,w,t,x,ty,s,ft,sol)}
  year(g,w,t,x,ty+s*1.72,Math.min(s*.95,w*.56/(ft.D.w/1000)),ft,2,x,y);MIST(g,w,h,t,kind);wisp(g,w,h,t,1,16);sparks(g,w,t,x,ty+s*1.72,Math.min(s*.95,w*.56/(ft.D.w/1000)))};
-const draw=mk(FONTS[0],kind),g=cx(cv);let W,H,w,c2=null,g2=g,tiny=null,stopped=false;
+/* 用處理器畫時，Android 上直接畫在交出來的畫布會是全黑（1/1 測試機截圖確認）：改畫在另一張畫布，每格再貼到螢幕那張。
+   貼法有兩種：預設由背景執行緒貼；via=bmp 是把圖送回主畫面貼（只給自動測試比較） */
+const work=SOFT?mkC():cv,bmp=SOFT&&inWorker&&/[?&]via=bmp/.test(SRC),scr=SOFT&&!bmp?cv.getContext('2d'):null;
+const draw=mk(FONTS[0],kind),g=cx(work);let W,H,w,c2=null,g2=g,tiny=null,stopped=false;
 /* 平板或橫放：內容照直式比例放中間，左右用同一張圖糊成的色塊補滿 */
-const size=q=>{W=Math.round(W0*q);H=Math.round(H0*q);cv.width=W;cv.height=H;w=Math.min(W,Math.round(H*.62));g2=g;c2=null;if(w<W){c2=mkC();c2.width=w;c2.height=H;g2=cx(c2);tiny=mkC();tiny.width=6;tiny.height=10}};
+const size=q=>{W=Math.round(W0*q);H=Math.round(H0*q);work.width=W;work.height=H;if(scr){cv.width=W;cv.height=H}w=Math.min(W,Math.round(H*.62));g2=g;c2=null;if(w<W){c2=mkC();c2.width=w;c2.height=H;g2=cx(c2);tiny=mkC();tiny.width=6;tiny.height=10}};
 let start=0,last=0,lost=0,hard=0,frames=0,q=.36,up=false,quick=0,slow=0,seen=0;size(q);
 const loop=n=>{if(stopped)return;if(!start)start=last=n;const dt=n-last;last=n;
  /* App 忙著算資料時畫面會停住：停住的時間不算，接著播、不跳過中間（最多補 1.2 秒，之後照實際時間走） */
@@ -120,7 +123,7 @@ const loop=n=>{if(stopped)return;if(!start)start=last=n;const dt=n-last;last=n;
  /* 先用低畫質起跑（第一格最重，慢手機會卡在這裡）；連續兩格夠快就升到最高畫質，只升一次。開頭只有星塵，看不出差別 */
  if(!up){quick=frames>1&&dt<45?quick+1:0;if(quick>=2){up=true;q=1;size(q)}}
  else if(frames>2&&hard>1&&q>.36){q*=.6;size(q);seen=slow=0}else if(frames>3&&q>.5){seen++;if(dt>42)slow++;if(seen>=6){if(slow>=4){q*=.72;size(q)}seen=slow=0}}
- try{draw(g2,w,H,t/1000);if(c2){const k=cx(tiny);k.imageSmoothingQuality='high';k.drawImage(c2,0,0,6,10);g.globalAlpha=1;g.drawImage(tiny,0,0,W,H);g.fillStyle='rgba(7,4,15,.45)';g.fillRect(0,0,W,H);g.drawImage(c2,(W-w)/2,0)}}catch(e){stopped=true;return tell({error:String(e),frames})}
+ try{draw(g2,w,H,t/1000);if(c2){const k=cx(tiny);k.imageSmoothingQuality='high';k.drawImage(c2,0,0,6,10);g.globalAlpha=1;g.drawImage(tiny,0,0,W,H);g.fillStyle='rgba(7,4,15,.45)';g.fillRect(0,0,W,H);g.drawImage(c2,(W-w)/2,0)}if(bmp){const b=work.transferToImageBitmap();postMessage({bmp:b},[b])}else if(scr)scr.drawImage(work,0,0)}catch(e){stopped=true;return tell({error:String(e),frames})}
  if(frames===1||frames%10===0)tell({frames,q});
  if(t>=LEN){tell({frames,q,ms:Math.round(n-start),done:true})}requestAnimationFrame(loop)};
 tell({year:YEAR,gpu,soft:SOFT});requestAnimationFrame(loop);
@@ -145,7 +148,7 @@ const begin=n=>{if(over)return;let vw=innerWidth,vh=innerHeight;if(vw<100||vh<10
 try{
  const d=Math.min(1.5,window.devicePixelRatio||1),W=Math.round(vw*d),H=Math.round(vh*d);info.size=vw+'x'+vh;
  if(window.Worker&&window.OffscreenCanvas&&cv.transferControlToOffscreen){
-  info.mode='背景執行緒';const wk=new Worker(SRC);wk.onmessage=e=>tell(e.data);wk.onerror=()=>tell({error:'背景執行緒無法啟動'});
+  info.mode='背景執行緒';const wk=new Worker(SRC);let scr2=null;wk.onmessage=e=>{if(!e.data.bmp)return tell(e.data);if(!scr2){const c=document.createElement('canvas');c.style.cssText='position:absolute;inset:0;width:100%;height:100%';box.append(c);scr2=c.getContext('bitmaprenderer')}scr2.transferFromImageBitmap(e.data.bmp)};wk.onerror=()=>tell({error:'背景執行緒無法啟動'});
   const off=cv.transferControlToOffscreen();wk.postMessage({cv:off,W,H,kind},[off]);stop=()=>wk.terminate();
  }else{info.mode='主畫面';stop=run(cv,W,H,kind,tell)}
 }catch(e){tell({error:String(e)})}};

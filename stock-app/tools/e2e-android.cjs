@@ -147,7 +147,7 @@ function check(ok, name, detail = "") {
     // 模擬器在算資料時畫不動：先等 App 閒下來（2 秒內停頓都不到 0.2 秒，最多等 60 秒）再重播，最多試 3 次
     const year = String(new Date(Date.now() + 8 * 3600e3).getUTCFullYear());
     let again = {}, okReplay = false;
-    for (let n = 1; n <= 3 && !(okReplay && n > 2); n++) { // 至少播兩次；第 2 次強制用處理器畫，記錄兩種畫法的速度
+    for (let n = 1; n <= 3 && !(okReplay && n > 2); n++) { // 至少播兩次；第 2 次強制用處理器畫、換一種貼法，只記錄供比較
       let lag = 0;
       for (let k = 0; k < 20; k++) {
         lag = await page.evaluate(() => new Promise((done) => { let last = performance.now(), worst = 0, c = 0; const id = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (++c >= 40) { clearInterval(id); done(Math.round(worst)); } }, 50); }));
@@ -155,20 +155,19 @@ function check(ok, name, detail = "") {
         await sleep(1000);
       }
       const before = (await introOf(page)).turn;
-      await page.evaluate((k) => { const b = document.createElement("div"); b.id = "boot-intro"; b.append(document.createElement("canvas")); document.body.append(b); const c = document.createElement("script"); c.src = `./intro.js?replay=${k}&slow=1${k === 2 ? "&draw=cpu" : ""}`; document.body.append(c); }, n);
+      await page.evaluate((k) => { const b = document.createElement("div"); b.id = "boot-intro"; b.append(document.createElement("canvas")); document.body.append(b); const c = document.createElement("script"); c.src = `./intro.js?replay=${k}&slow=1${k === 2 ? "&draw=cpu&via=bmp" : ""}`; document.body.append(c); }, n);
       await page.waitForFunction(() => window.__intro?.frames > 0, null, { timeout: 30000 }).catch(() => {}); // 先測速才開始畫，等有畫面再拍（1/1：太早拍會是全黑）
       for (let i = 1; i <= 5; i++) { await shot(`01c-開場動畫重播${n}-${i}`); await sleep(350); }
       await page.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 75000 }).catch(() => {});
       const now = { ...(await introOf(page)), lag };
       log(`開場動畫重播第 ${n} 次`, JSON.stringify(now));
+      const kb = shots.filter(([s]) => s.startsWith(`01c-開場動畫重播${n}-`)).map(([, b]) => Math.round(b.length / 1024));
+      log(`開場動畫重播第 ${n} 次截圖大小 KB`, JSON.stringify(kb));
       if (n === 2) continue; // 強制處理器那次只記錄，不算通過
       again = now;
-      okReplay = introOut(again) && again.turn === (before + 1) % 5 && again.year === year && again.ended === "播完" && again.frames >= 2;
+      okReplay = introOut(again) && again.turn === (before + 1) % 5 && again.year === year && again.ended === "播完" && again.frames >= 2 && kb.slice(1).some((x) => x > 60); // 格數夠不代表看得到；全黑只有約 20 KB
     }
-    // 1/1：格數夠不代表螢幕上看得到；全黑的截圖只有約 20 KB，有畫面的都在 100 KB 以上（參考項目）
-    const introKB = shots.filter(([n]) => /^01c-/.test(n)).map(([n, b]) => `${n.slice(-3)} ${Math.round(b.length / 1024)}KB`);
-    check(shots.some(([n, b]) => /^01c-.*-[2-5]$/.test(n) && b.length > 60000), "開場動畫切換配色後截圖看得到畫面（不是全黑）", introKB.join("、"));
-    check(okReplay, "開場動畫重播：換下一種配色、年份正確、畫得出來", JSON.stringify(again));
+    check(okReplay, "開場動畫重播：換下一種配色、年份正確、截圖真的看得到動畫（不是全黑）", JSON.stringify(again));
   }
   if (PART === "2") log("第二台模擬手機：略過前半，直接測自組ETF 前段（觀察組合）");
   if (PART === "3") log("第三台模擬手機：略過前半與自組ETF 前段，直接測雙引擎實單、週報、總評比");

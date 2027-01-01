@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inSpan, readPnl, shiftSpan, spanKey, spanLabel, sumPnl } from "../src/engine/pnlBook";
+import { inSpan, readPnl, sellsBy, shiftSpan, spanKey, spanLabel, sumPnl } from "../src/engine/pnlBook";
 
 // 假股票、假金額
 const T = (o: object) => ({ id: Math.random().toString(), date: "20261220", broker: "pocket", side: "sell", code: "1101", name: "測試一", shares: 100, price: 110, amount: 11000, fee: 16, tax: 33, est: false, cost: 100, costAmount: 10000, pnl: 951, ret: 9.51, ...o });
@@ -25,5 +25,12 @@ describe("損益表", () => {
     expect([b.trades.length, b.bad]).toEqual([1, 3]);
     expect(readPnl(null).err).toMatch(/格式不對/);
     expect(readPnl({ version: 2, trades: [] }).err).toMatch(/請先更新/);
+  });
+  it("只看賺、只看賠：兩邊相加等於賺賠相抵；0 元與算不出的只列在賺賠相抵；金額大的排前面", () => {
+    const ts = book([T({ pnl: 100 }), T({ pnl: 900 }), T({ pnl: -50 }), T({ pnl: -700 }), T({ pnl: 0 }), T({ cost: null, costAmount: undefined, pnl: undefined }), T({ side: "buy", pnl: undefined })]).trades;
+    const win = sellsBy(ts, "win"), loss = sellsBy(ts, "loss"), net = sellsBy(ts, "net");
+    expect([win.map((t) => t.pnl), loss.map((t) => t.pnl), net.length]).toEqual([[900, 100], [-700, -50], 6]);
+    expect(sumPnl(win).pnl! + sumPnl(loss).pnl!).toBe(sumPnl(net).pnl);
+    expect(sellsBy(book([T({ pnl: 5 })]).trades, "loss")).toEqual([]);
   });
 });

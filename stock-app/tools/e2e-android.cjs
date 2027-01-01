@@ -2891,6 +2891,16 @@ function check(ok, name, detail = "") {
     const got = { label: await tx("pnl-label"), sum: await tx("pnl-sum"), pocket: await tx("pnl-pocket"), yuanta: await tx("pnl-yuanta"), note: await tx("pnl-note"), rows: await page.$$eval('[data-testid="pnl-sell"]', (xs) => xs.map((e) => e.innerText.replace(/\s+/g, " "))), buysOpen: await page.$eval('[data-testid="pnl-buys"]', (e) => e.open).catch(() => null) };
     const over = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-tabs"] button, [data-testid="pnl-view"] *')].filter((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && q.right > innerWidth + 1; }).length);
     await shot("06b2-損益表");
+    // 1/1 使用者：賺賠相抵／只看賺／只看賠
+    const modes = {};
+    for (const m of ["只看賺", "只看賠", "賺賠相抵"]) {
+      await page.$$eval('[data-testid="pnl-mode"] button', (bs, m) => bs.find((b) => b.textContent === m)?.click(), m); await sleep(300);
+      modes[m] = { total: await tx("pnl-total"), both: await tx("pnl-both"), sum: await tx("pnl-sum"), pocket: await tx("pnl-pocket"), yuanta: await tx("pnl-yuanta"), rows: await page.$$eval('[data-testid="pnl-sell"]', (xs) => xs.map((e) => e.innerText.replace(/\s+/g, " ").slice(0, 12))) };
+      if (m === "只看賠") await shot("06b3-損益表只看賠");
+    }
+    log("損益表三種金額", JSON.stringify(modes));
+    check(/^\+9,500/.test(modes["只看賺"].total) && modes["只看賺"].rows.length === 1 && /沒有賺錢的/.test(modes["只看賺"].yuanta) && /^-9,293/.test(modes["只看賠"].total) && modes["只看賠"].rows.length === 1 && /沒有賠錢的/.test(modes["只看賠"].pocket) && /整期手續費與稅/.test(modes["只看賠"].sum) && /^\+207/.test(modes["賺賠相抵"].total) && modes["賺賠相抵"].both === "賺 +9,500 元・賠 -9,293 元" && modes["賺賠相抵"].rows.length === 3,
+      "持股損益表：只看賺、只看賠、賺賠相抵的金額與明細都正確", JSON.stringify(modes).slice(0, 600));
     await page.$$eval('[data-testid="pnl-broker"] button', (bs) => bs.find((b) => /元大/.test(b.textContent))?.click()); await sleep(300);
     const yu = { total: await tx("pnl-total"), rows: await page.$$eval('[data-testid="pnl-sell"]', (xs) => xs.length) };
     await page.evaluate((j) => window.__srPnl(j, "連不上網路"), JSON.stringify(fake)); await sleep(300);

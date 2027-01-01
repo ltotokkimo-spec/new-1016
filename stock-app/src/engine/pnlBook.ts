@@ -53,6 +53,15 @@ export function sumPnl(ts: PnlTrade[]): PnlSum {
 }
 export const inSpan = (b: PnlBook, key: string, s: Span, broker?: Broker) => b.trades.filter((t) => spanKey(t.date, s) === key && (!broker || t.broker === broker));
 
+/** 1/1 使用者：賺賠相抵、只看賺、只看賠。剛好 0 元與算不出損益的賣出只列在賺賠相抵；只看賺、只看賠由金額最大的排到最小 */
+export type PnlMode = "net" | "win" | "loss";
+export const PNL_MODES: { key: PnlMode; label: string }[] = [{ key: "net", label: "賺賠相抵" }, { key: "win", label: "只看賺" }, { key: "loss", label: "只看賠" }];
+export function sellsBy(ts: PnlTrade[], mode: PnlMode): PnlTrade[] {
+  const sells = ts.filter((t) => t.side === "sell");
+  if (mode === "net") return sells;
+  return sells.filter((t) => t.pnl !== undefined && (mode === "win" ? t.pnl > 0 : t.pnl < 0)).sort((a, b) => Math.abs(b.pnl!) - Math.abs(a.pnl!));
+}
+
 /** 讀不到損益檔的原因（白話） */
 export function pnlError(code: string): string {
   switch (code) {

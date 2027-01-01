@@ -1,6 +1,6 @@
 // 持股頁「損益表」分頁（1/1 使用者）：已賣出股票的損益，月／季／半年／年。資料由研究對話記在私人庫，App 只讀。
 import { useEffect, useMemo, useState } from "preact/hooks";
-import { inSpan, readPnl, shiftSpan, spanKey, spanLabel, SPANS, sumPnl, type PnlTrade, type Span } from "../engine/pnlBook";
+import { inSpan, PNL_MODES, readPnl, sellsBy, shiftSpan, spanKey, spanLabel, SPANS, sumPnl, type PnlMode, type PnlTrade, type Span } from "../engine/pnlBook";
 import { BROKERS, type Broker } from "../engine/score";
 import { taipeiToday } from "../lib/dates";
 import { loadPnl, useStore } from "../store";
@@ -28,7 +28,7 @@ export function PnlBookView() {
   const st = useStore((s) => s.pnlBook), on = useStore((s) => s.holdSync?.on);
   const [span, setSpan] = useState<Span>("month"), [busy, setBusy] = useState(false);
   const cur = spanKey(taipeiToday(), span);
-  const [key, setKey] = useState(cur), [br, setBr] = useState<Broker | undefined>();
+  const [key, setKey] = useState(cur), [br, setBr] = useState<Broker | undefined>(), [mode, setMode] = useState<PnlMode>("net");
   const load = async (force: boolean) => { setBusy(true); try { await loadPnl(force); } finally { setBusy(false); } };
   useEffect(() => { void load(false); }, [on]);
   const r = useMemo(() => (st?.json !== undefined ? readPnl(st.json) : {}), [st?.json]);
@@ -44,7 +44,8 @@ export function PnlBookView() {
     {on && <button class="btn secondary" disabled={busy} onClick={() => void load(true)}>重新整理</button>}
   </div>;
   const all = inSpan(b, key, span), rows = br ? all.filter((t) => t.broker === br) : all, s = sumPnl(rows);
-  const sells = rows.filter((t) => t.side === "sell"), buys = rows.filter((t) => t.side === "buy");
+  const sells = sellsBy(rows, mode), g = mode === "net" ? s : sumPnl(sells), win = sumPnl(sellsBy(rows, "win")).pnl, loss = sumPnl(sellsBy(rows, "loss")).pnl, word = mode === "win" ? "賺錢" : "賠錢", when = key === cur ? NOW[span] : "這一期";
+  const buys = rows.filter((t) => t.side === "buy");
   const first = b.since ? spanKey(b.since, span) : cur, prev = shiftSpan(key, span, -1), canPrev = prev >= first, canNext = key < cur;
   return <div data-testid="pnl-view">
     <div class="seg tight pnl-seg" data-testid="pnl-span">{SPANS.map((x) => <button aria-pressed={span === x.key} onClick={() => pick(x.key)}>{x.label}</button>)}</div>
@@ -54,15 +55,18 @@ export function PnlBookView() {
       <button class="btn secondary" aria-label="下一期" disabled={!canNext} onClick={() => setKey(shiftSpan(key, span, 1))} data-testid="pnl-next">›</button>
     </div>
     <div class="chips" style={{ marginBottom: "10px" }} data-testid="pnl-broker">{[undefined, ...BROKERS.map((x) => x.key)].map((k) => <button class="chip" aria-pressed={br === k} onClick={() => setBr(k)}>{k ? label(k) : "全部"}</button>)}</div>
+    <div class="seg tight pnl-seg" style={{ marginBottom: "10px" }} data-testid="pnl-mode">{PNL_MODES.map((x) => <button aria-pressed={mode === x.key} onClick={() => setMode(x.key)}>{x.label}</button>)}</div>
     <div class="card" data-testid="pnl-sum">
-      <div class="muted" style={{ fontSize: "12px" }}>已實現損益{br ? `（${label(br)}）` : ""}</div>
-      {s.sells === 0 ? <div style={{ margin: "6px 0", lineHeight: 1.6 }} data-testid="pnl-none">{key === cur ? NOW[span] : "這一期"}還沒有賣出{canPrev && <> <button class="btn secondary" style={{ marginLeft: "6px" }} onClick={() => setKey(prev)} data-testid="pnl-goprev">看 {spanLabel(prev, span)}</button></>}</div>
-        : <div class={`big num ${cls(s.pnl)}`} style={{ fontSize: "26px" }} data-testid="pnl-total">{s.pnl === undefined ? "—" : fmtSigned(s.pnl)}<span style={{ fontSize: "13px" }}> 元</span></div>}
-      <div class="pnl-facts"><span>賣出 <b>{s.sells}</b> 筆</span><span>賺錢 <b>{s.wins}</b> 筆</span><span>手續費與稅 <b>{Math.round(s.fees).toLocaleString("en-US")}</b> 元</span></div>
-      {(s.est > 0 || s.unknown > 0) && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>{[s.est > 0 && `${s.est} 筆賣價是估計的`, s.unknown > 0 && `${s.unknown} 筆不知道均價，算不出損益、沒有加進來`].filter(Boolean).join("；")}</div>}
-      {!br && <div class="pnl-two">{BROKERS.map((x) => { const y = sumPnl(all.filter((t) => t.broker === x.key)); return <div data-testid={`pnl-${x.key}`}><div class="muted" style={{ fontSize: "12px" }}>{x.label}・賣出 {y.sells} 筆</div><b class={cls(y.pnl)}>{y.pnl === undefined ? (y.sells ? "—" : "沒有賣出") : fmtSigned(y.pnl)}</b></div>; })}</div>}
+      <div class="muted" style={{ fontSize: "12px" }}>{mode === "net" ? "已實現損益・賺賠相抵" : mode === "win" ? "賺錢的賣出加總" : "賠錢的賣出加總"}{br ? `（${label(br)}）` : ""}</div>
+      {s.sells === 0 ? <div style={{ margin: "6px 0", lineHeight: 1.6 }} data-testid="pnl-none">{when}還沒有賣出{canPrev && <> <button class="btn secondary" style={{ marginLeft: "6px" }} onClick={() => setKey(prev)} data-testid="pnl-goprev">看 {spanLabel(prev, span)}</button></>}</div>
+        : mode !== "net" && g.sells === 0 ? <div style={{ margin: "6px 0", lineHeight: 1.6 }} data-testid="pnl-none">{when}沒有{word}的賣出</div>
+        : <div class={`big num ${cls(g.pnl)}`} style={{ fontSize: "26px" }} data-testid="pnl-total">{g.pnl === undefined ? "—" : fmtSigned(g.pnl)}<span style={{ fontSize: "13px" }}> 元</span></div>}
+      {mode === "net" && (win !== undefined || loss !== undefined) && <div class="num" style={{ fontSize: "13px", margin: "2px 0 6px" }} data-testid="pnl-both">{win === undefined ? <span class="muted">沒有賺錢的</span> : <>賺 <b class="up">{fmtSigned(win)}</b> 元</>}・{loss === undefined ? <span class="muted">沒有賠錢的</span> : <>賠 <b class="down">{fmtSigned(loss)}</b> 元</>}</div>}
+      <div class="pnl-facts">{mode === "net" ? <><span>賣出 <b>{s.sells}</b> 筆</span><span>賺錢 <b>{s.wins}</b> 筆</span></> : <span>{word} <b>{g.sells}</b> 筆（共賣出 {s.sells} 筆）</span>}<span>{mode === "net" ? "" : "整期"}手續費與稅 <b>{Math.round(s.fees).toLocaleString("en-US")}</b> 元</span></div>
+      {(g.est > 0 || s.unknown > 0) && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>{[g.est > 0 && `${g.est} 筆賣價是估計的`, s.unknown > 0 && `${s.unknown} 筆不知道均價，算不出損益、沒有加進來`].filter(Boolean).join("；")}</div>}
+      {!br && <div class="pnl-two">{BROKERS.map((x) => { const y = sumPnl(sellsBy(all.filter((t) => t.broker === x.key), mode)); return <div data-testid={`pnl-${x.key}`}><div class="muted" style={{ fontSize: "12px" }}>{x.label}・{mode === "net" ? "賣出" : word} {y.sells} 筆</div><b class={cls(y.pnl)}>{y.pnl === undefined ? (y.sells ? "—" : mode === "net" ? "沒有賣出" : `沒有${word}的`) : fmtSigned(y.pnl)}</b></div>; })}</div>}
     </div>
-    {sells.length > 0 && <><div class="section-title"><span>賣出明細</span><span>{sells.length} 筆</span></div><div class="card pnl-list">{sells.map((t) => <Row key={t.id} t={t} />)}</div></>}
+    {sells.length > 0 && <><div class="section-title"><span>{mode === "net" ? "賣出明細" : `${word}的賣出（金額大到小）`}</span><span>{sells.length} 筆</span></div><div class="card pnl-list">{sells.map((t) => <Row key={t.id} t={t} />)}</div></>}
     {buys.length > 0 && <details class="card pnl-list" style={{ marginTop: "12px" }} data-testid="pnl-buys"><summary>買進明細（{buys.length} 筆）</summary>{buys.map((t) => <Row key={t.id} t={t} />)}</details>}
     <div class="muted" style={{ fontSize: "12px", lineHeight: 1.7, margin: "12px 0" }} data-testid="pnl-note">
       從 {b.since ? `${b.since.slice(0, 4)}/${md(b.since)}` : "開始記帳"} 起的買賣才有紀錄。損益已扣手續費與證交稅；不含股息，也不含還沒賣出的帳面損益。只算口袋與元大的真實買賣，三本實單不算進來。剛賣掉、這裡還沒看到的是「等待記帳」，記好後會自動出現。{b.bad > 0 ? `另有 ${b.bad} 筆資料讀不懂，沒有算進來。` : ""}

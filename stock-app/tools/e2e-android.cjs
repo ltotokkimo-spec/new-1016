@@ -2879,6 +2879,9 @@ function check(ok, name, detail = "") {
     return !c[1] && Math.abs(want - got) <= Math.max(1, got * 0.005); // 均價畫面四捨五入過，容許 0.5%
   });
   check(cvOk, "持股每檔顯示「買進成本」與「目前市值」，買進成本＝股數 × 均價", JSON.stringify(cv.slice(0, 2)));
+  // 1/1 使用者：均價一律在買進成本數字的下面（不在右邊），有框線
+  const avgBox = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-cost"]')].map((c) => { const v = c.querySelector(".hc-v")?.getBoundingClientRect(), s = c.querySelector('[data-testid="hold-avg"]'), r = s?.getBoundingClientRect(); return { below: !!v && !!r && r.top >= v.bottom - 2, border: s ? getComputedStyle(s).borderTopStyle : "", fit: !!r && r.right <= c.getBoundingClientRect().right + 1 }; }));
+  check(avgBox.length > 0 && avgBox.every((x) => x.below && x.border === "solid" && x.fit), "持股每檔的均價都在買進成本下面，有框線", JSON.stringify(avgBox.slice(0, 4)));
   // 12/20 使用者：持股也標題材（含題材熱度）與處置／注意；放名稱下面自己一行，整個看得到
   try {
     const tjH = await new Promise((res) => require("https").get("https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/theme-tags.json", (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));

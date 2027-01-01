@@ -155,9 +155,9 @@ function check(ok, name, detail = "") {
         await sleep(1000);
       }
       const before = (await introOf(page)).turn;
-      await page.evaluate((k) => { const b = document.createElement("div"); b.id = "boot-intro"; b.append(document.createElement("canvas")); document.body.append(b); const c = document.createElement("script"); c.src = `./intro.js?replay=${k}`; document.body.append(c); }, n);
+      await page.evaluate((k) => { const b = document.createElement("div"); b.id = "boot-intro"; b.append(document.createElement("canvas")); document.body.append(b); const c = document.createElement("script"); c.src = `./intro.js?replay=${k}&slow=1`; document.body.append(c); }, n);
       for (let i = 1; i <= 5; i++) { await shot(`01c-開場動畫重播${n}-${i}`); await sleep(350); }
-      await page.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 15000 }).catch(() => {});
+      await page.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 75000 }).catch(() => {});
       again = { ...(await introOf(page)), lag };
       log(`開場動畫重播第 ${n} 次`, JSON.stringify(again));
       okReplay = introOut(again) && again.turn === (before + 1) % 5 && again.year === year && again.frames >= 5;

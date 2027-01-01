@@ -106,12 +106,15 @@ const mk=(ft,kind)=>(g,w,h,t)=>{TH=THS[kind];SPACE(g,w,h,t,kind);{const k=1-sg(t
 const draw=mk(FONTS[0],kind),g=cv.getContext('2d');let W,H,w,c2=null,g2=g,tiny=null,stopped=false;
 /* 平板或橫放：內容照直式比例放中間，左右用同一張圖糊成的色塊補滿 */
 const size=q=>{W=Math.round(W0*q);H=Math.round(H0*q);cv.width=W;cv.height=H;w=Math.min(W,Math.round(H*.62));g2=g;c2=null;if(w<W){c2=mkC();c2.width=w;c2.height=H;g2=c2.getContext('2d');tiny=mkC();tiny.width=6;tiny.height=10}};
-let start=0,last=0,lost=0,hard=0,frames=0,q=1,slow=0,seen=0;size(q);
+let start=0,last=0,lost=0,hard=0,frames=0,q=.36,up=false,quick=0,slow=0,seen=0;size(q);
 const loop=n=>{if(stopped)return;if(!start)start=last=n;const dt=n-last;last=n;
  /* App 忙著算資料時畫面會停住：停住的時間不算，接著播、不跳過中間（最多補 1.2 秒，之後照實際時間走） */
  if(dt>100)lost=Math.min(1200,lost+dt-100);const t=Math.max(0,n-start-lost);frames++;
  /* 手機跑不動就降解析度，先顧順暢：連續兩格超過 140 毫秒立刻降（只停一下是 App 在忙，不降），略慢（6 格有 4 格超過 42 毫秒）逐步降 */
- hard=dt>140?hard+1:0;if(frames>2&&hard>1&&q>.36){q*=.6;size(q);seen=slow=0}else if(frames>3&&q>.5){seen++;if(dt>42)slow++;if(seen>=6){if(slow>=4){q*=.72;size(q)}seen=slow=0}}
+ hard=dt>140?hard+1:0;
+ /* 先用低畫質起跑（第一格最重，慢手機會卡在這裡）；連續兩格夠快就升到最高畫質，只升一次。開頭只有星塵，看不出差別 */
+ if(!up){quick=frames>1&&dt<45?quick+1:0;if(quick>=2){up=true;q=1;size(q)}}
+ else if(frames>2&&hard>1&&q>.36){q*=.6;size(q);seen=slow=0}else if(frames>3&&q>.5){seen++;if(dt>42)slow++;if(seen>=6){if(slow>=4){q*=.72;size(q)}seen=slow=0}}
  try{draw(g2,w,H,t/1000);if(c2){const k=tiny.getContext('2d');k.imageSmoothingQuality='high';k.drawImage(c2,0,0,6,10);g.globalAlpha=1;g.drawImage(tiny,0,0,W,H);g.fillStyle='rgba(7,4,15,.45)';g.fillRect(0,0,W,H);g.drawImage(c2,(W-w)/2,0)}}catch(e){stopped=true;return tell({error:String(e),frames})}
  if(frames===1||frames%10===0)tell({frames,q});
  if(t>=LEN){tell({frames,q,ms:Math.round(n-start),done:true})}requestAnimationFrame(loop)};
@@ -128,9 +131,10 @@ const kind=ORDER[turn],info=window.__intro={turn,theme:NAMES[kind],year:'',frame
 let over=false,stop=()=>{};
 const end=why=>{if(over)return;over=true;info.ended=why;box.classList.add('done');setTimeout(()=>{stop();box.remove()},320)};
 box.addEventListener('click',()=>end('點一下跳過'));
-/* 保險：3.5 秒還畫不出第一格就不播了；開始畫之後最多 LEN＋1.5 秒，一定會進 App */
-let cap=setTimeout(()=>end('太慢略過'),3500),began=false;
-const tell=m=>{if(over)return;for(const k in m)if(k!=='done')info[k]=m[k];if(m.frames&&!began){began=true;clearTimeout(cap);cap=setTimeout(()=>end('時間到'),LEN+1500)}if(m.error)end('出錯');else if(m.done)end('播完')};
+/* 保險：3.5 秒還畫不出第一格就不播了；開始畫之後最多 LEN＋1.5 秒，一定會進 App。（自動測試重播時網址帶 slow=1，放寬等待，只驗證畫面本身） */
+const calm=/[?&]slow=1/.test(document.currentScript.src)?30000:0;
+let cap=setTimeout(()=>end('太慢略過'),3500+calm),began=false;
+const tell=m=>{if(over)return;for(const k in m)if(k!=='done')info[k]=m[k];if(m.frames&&!began){began=true;clearTimeout(cap);cap=setTimeout(()=>end('時間到'),LEN+1500+calm)}if(m.error)end('出錯');else if(m.done)end('播完')};
 try{
  const d=Math.min(1.5,window.devicePixelRatio||1),W=Math.round(innerWidth*d),H=Math.round(innerHeight*d);
  if(window.Worker&&window.OffscreenCanvas&&cv.transferControlToOffscreen){

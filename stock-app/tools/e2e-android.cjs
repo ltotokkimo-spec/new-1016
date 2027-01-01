@@ -2879,9 +2879,11 @@ function check(ok, name, detail = "") {
     return !c[1] && Math.abs(want - got) <= Math.max(1, got * 0.005); // 均價畫面四捨五入過，容許 0.5%
   });
   check(cvOk, "持股每檔顯示「買進成本」與「目前市值」，買進成本＝股數 × 均價", JSON.stringify(cv.slice(0, 2)));
-  // 1/1 使用者：均價一律在買進成本數字的下面（不在右邊），有框線
-  const avgBox = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-cost"]')].map((c) => { const v = c.querySelector(".hc-v")?.getBoundingClientRect(), s = c.querySelector('[data-testid="hold-avg"]'), r = s?.getBoundingClientRect(); return { below: !!v && !!r && r.top >= v.bottom - 2, border: s ? getComputedStyle(s).borderTopStyle : "", fit: !!r && r.right <= c.getBoundingClientRect().right + 1 }; }));
-  check(avgBox.length > 0 && avgBox.every((x) => x.below && x.border === "solid" && x.fit), "持股每檔的均價都在買進成本下面，有框線", JSON.stringify(avgBox.slice(0, 4)));
+  // 1/1 使用者：均價一律在買進成本數字的下面、靠左對齊，字體大小顏色都相同，沒有框線
+  const avgBox = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-cost"]')].map((c) => { const v = c.querySelector(".hc-v"), s = c.querySelector('[data-testid="hold-avg"]'); if (!v || !s) return {}; const a = v.getBoundingClientRect(), r = s.getBoundingClientRect(), x = getComputedStyle(v), y = getComputedStyle(s); return { below: r.top >= a.bottom - 2, left: Math.abs(r.left - a.left) < 1, same: ["fontSize", "fontWeight", "fontFamily", "color"].every((k) => x[k] === y[k]), plain: y.borderTopStyle === "none", fit: r.right <= c.getBoundingClientRect().right + 1 }; }));
+  check(avgBox.length > 0 && avgBox.every((x) => x.below && x.left && x.same && x.plain && x.fit), "持股每檔的均價在買進成本下面、對齊、字體顏色相同", JSON.stringify(avgBox.slice(0, 4)));
+  const subBad = await page.evaluate(() => { const all = [...document.querySelectorAll(".hc-grid .hc-l")].filter((l) => l.querySelector(".hc-s")); return { n: all.length, bad: all.filter((l) => l.querySelector(".hc-s").getBoundingClientRect().top < l.querySelector(".hc-v").getBoundingClientRect().bottom - 2).map((l) => l.innerText.replace(/\s+/g, " ")).slice(0, 3) }; });
+  check(subBad.n > 0 && !subBad.bad.length, "持股卡片的補充小字都在數字下面", JSON.stringify(subBad));
   // 12/20 使用者：持股也標題材（含題材熱度）與處置／注意；放名稱下面自己一行，整個看得到
   try {
     const tjH = await new Promise((res) => require("https").get("https://raw.githubusercontent.com/ltotokkimo-spec/gold-radar-compute/main/app/theme-tags.json", (r) => { let b = ""; r.on("data", (c) => (b += c)); r.on("end", () => { try { res(JSON.parse(b)); } catch { res(null); } }); }).on("error", () => res(null)));

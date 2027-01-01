@@ -735,6 +735,10 @@ function check(ok, name, detail = "") {
     const uf = await getJ("https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/etf-units.json?t=" + Date.now());
     await page.waitForFunction(() => [...document.querySelectorAll('.list .item [data-testid="etf-units"]')].some((e) => /億/.test(e.textContent)), null, { timeout: 30000 }).catch(() => {});
     const ur = await page.$$eval(".list .item", (es) => es.slice(0, 60).map((e) => { const t = e.querySelector('[data-testid="etf-units"]'), sp = [...(t?.querySelectorAll(":scope > div > span") || [])], it = e.getBoundingClientRect(); return { code: /\b(00\d{2,4}[A-Z]?)\b/.exec(e.querySelector(".name")?.textContent || "")?.[1] || "", t: (t?.textContent || "").replace(/\s+/g, " ").trim(), vis: !!sp.length && sp.every((x) => x.getBoundingClientRect().right <= it.right + 1), red: !!t?.querySelector("b.up"), green: !!t?.querySelector("b.down") }; }));
+    // 1/1 run 749：00637L 收盤後投信又更正當天單位數，手機即時抓的比昨晚整理的檔案新 → 和檔案不同時，改拿手機直接問證交所的最新數字比
+    const liveU = await page.evaluate(async () => { try { const r = await window.Capacitor.Plugins.CapacitorHttp.get({ url: "https://mis.twse.com.tw/stock/data/all_etf.txt", headers: { Referer: "https://mis.twse.com.tw/stock/etf_nav.jsp" }, connectTimeout: 20000, readTimeout: 30000 }); const j = typeof r.data === "string" ? JSON.parse(r.data) : r.data, o = {}; for (const g of j?.a1 ?? []) for (const m of g?.msgArray ?? []) o[String(m.a).trim()] = [Number(String(m.c).replace(/,/g, "")), Number(String(m.d).replace(/,/g, "")), String(m.i)]; return o; } catch (e) { return { err: String(e?.message ?? e) }; } });
+    const wantOf = (c, d) => { const u = c / 1e8 < 0.05 ? "<0.1" : (c / 1e8).toFixed(1); return `${u} ${d === 0 ? "0.00%" : `${d > 0 ? "▲" : "▼"}${Math.abs((d / (c - d)) * 100).toFixed(2)}%`}`; };
+    const revised = [];
     const re = /^單位數 (?:—|(<?\d+\.\d)億 (—|0\.00%|[▲▼]\d+\.\d\d%)(?:（(\d+)\/(\d+)）)?5日 (累積中|0\.00%|[▲▼]\d+\.\d\d%))$/;
     const bad = [], cmp = [];
     for (const x of ur) {
@@ -742,11 +746,12 @@ function check(ok, name, detail = "") {
       if (!m || !x.vis || /▲/.test(x.t) !== x.red || /▼/.test(x.t) !== x.green) { bad.push(x); continue; }
       const rows = uf?.mis?.[x.code], dt = rows && Object.keys(rows).sort().pop();
       if (!dt || !m[1] || !m[3] || `${+dt.slice(4, 6)}/${+dt.slice(6)}` !== `${m[3]}/${m[4]}` || (uf.splits || []).some((s) => s.code === x.code)) continue; // 畫面是手機剛抓到的當天資料：日期和檔案不同就不比
-      const [c, d] = rows[dt], pct = (d / (c - d)) * 100, w = d === 0 ? "0.00%" : `${d > 0 ? "▲" : "▼"}${Math.abs(pct).toFixed(2)}%`;
-      const u = c / 1e8 < 0.05 ? "<0.1" : (c / 1e8).toFixed(1);
-      cmp.push(x.code); if (u !== m[1] || w !== m[2]) bad.push({ ...x, want: `${u} ${w}` });
+      const want = wantOf(...rows[dt]), got = `${m[1]} ${m[2]}`, lv = liveU[x.code];
+      cmp.push(x.code); if (want === got) continue;
+      if (Array.isArray(lv) && lv[2] === dt && wantOf(lv[0], lv[1]) === got) revised.push(`${x.code} 檔案 ${want} → 證交所最新 ${got}`);
+      else bad.push({ ...x, want, live: lv ?? liveU.err });
     }
-    log("ETF 單位數", JSON.stringify({ days: uf?.days?.slice(-7), n: ur.length, cmp: cmp.length, d5: ur.filter((x) => /5日 (?!累積中)/.test(x.t)).length, rows: ur.slice(0, 15).map((x) => x.code + " " + x.t) }));
+    log("ETF 單位數", JSON.stringify({ days: uf?.days?.slice(-7), n: ur.length, cmp: cmp.length, revised, d5: ur.filter((x) => /5日 (?!累積中)/.test(x.t)).length, rows: ur.slice(0, 15).map((x) => x.code + " " + x.t) }));
     check(ur.length >= 5 && ur.filter((x) => /億/.test(x.t)).length >= ur.length * 0.7 && !bad.length, "ETF 小卡有單位數（億、單日增減、5日），和來源重算一致、不超出卡片", JSON.stringify(bad.slice(0, 5)));
   } catch (e) { check(false, "ETF 單位數", String(e).slice(0, 200)); }
   await shot("02b-選股-ETF");

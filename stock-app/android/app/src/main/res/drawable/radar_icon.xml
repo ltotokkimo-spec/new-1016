@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 啟動畫面的雷達（靜態）；轉一圈的動畫由 App 畫面接手（index.html 的 #boot-radar） -->
+<!-- 啟動畫面的雷達（靜態）；接著由 App 的開場動畫接手（public/intro.js） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="240dp" android:height="240dp"
             android:viewportWidth="240" android:viewportHeight="240">
             <group android:name="sweep" android:pivotX="120" android:pivotY="120">

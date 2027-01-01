@@ -97,6 +97,12 @@ function check(ok, name, detail = "") {
   page.on("response", (r) => { if (r.status() >= 400) log("HTTP", r.status(), r.url()); });
   await sleep(3000);
   await shot("01-啟動下載中");
+  // 1/1 開場動畫（public/intro.js）：五套配色輪流、年份跟著日期、播完自動移除
+  const INTRO = ["紫金", "冰藍", "玫瑰", "星雲", "黑金"];
+  const introOf = (pg) => pg.evaluate(() => ({ ...(window.__intro || {}), left: !!document.getElementById("boot-intro"), saved: localStorage.getItem("introTurn") }));
+  const introOk = (i) => !!i.theme && i.theme === INTRO[i.turn] && i.year === String(new Date(Date.now() + 8 * 3600e3).getUTCFullYear()) && !i.error && i.ended === "播完" && !i.left && i.frames > 5;
+  const intro1 = await introOf(page);
+  check(introOk(intro1), "開場動畫播完後自動進 App（配色、年份正確）", JSON.stringify(intro1));
   // 免責聲明（11/10）：第一次打開要按「我了解」才能操作；資料照常在背後下載。按掉後重開不會再出現
   const gate = await page.waitForSelector('[data-testid="disclaimer"]', { timeout: 30000 }).then(() => true).catch(() => false);
   const gateTxt = gate ? await page.$eval('[data-testid="disclaimer-text"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "") : "";
@@ -3310,9 +3316,11 @@ function check(ok, name, detail = "") {
 
   // 重開 App：持股仍在（存在手機裡）
   const oldPid = webview.pid();
+  const turnBefore = Number(await page.evaluate(() => localStorage.getItem("introTurn")).catch(() => NaN));
   await device.shell(`am force-stop ${PKG}`);
   await sleep(3000);
   await device.shell(`am start -n ${PKG}/.MainActivity`);
+  for (let i = 1; i <= 7; i++) { await shot(`29-開場動畫-${i}`); await sleep(500); }
   let wv2 = null;
   for (let i = 0; i < 30 && !wv2; i++) {
     const w = await withTimeout(device.webView({ pkg: PKG }), 90_000, "等待重開後的 WebView");
@@ -3335,6 +3343,9 @@ function check(ok, name, detail = "") {
   };
   await sleep(8000);
   await ensurePage2();
+  await page2.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 20000 }).catch(() => {});
+  const intro2 = await introOf(page2);
+  check(introOk(intro2) && intro2.turn !== turnBefore, "重開 App 開場動畫換下一種配色", `上次第 ${turnBefore + 1} 種 → ${JSON.stringify(intro2)}`);
   await page2.click("nav.tabs button:nth-child(3)");
   await page2.waitForSelector(".list .item", { timeout: 30000 });
   check(/台積電/.test(await page2.$eval(".list .item", (e) => e.innerText)), "重開 App 後持股還在");

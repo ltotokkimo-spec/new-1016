@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Android 12 以上：啟動畫面顯示雷達掃描動畫 -->
+    <!-- Android 12 以上：啟動畫面顯示小雷達，底色和開場動畫（public/intro.js）第一格相同 -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="windowSplashScreenBackground">#120D04</item>
+        <item name="windowSplashScreenBackground">#07040F</item>
         <item name="windowSplashScreenAnimatedIcon">@drawable/radar_icon</item>
         <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
-        <item name="android:windowSplashScreenBackground">#120D04</item>
+        <item name="android:windowSplashScreenBackground">#07040F</item>
         <item name="android:windowSplashScreenAnimatedIcon">@drawable/radar_icon</item>
     </style>
 </resources>

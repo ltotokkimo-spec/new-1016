@@ -4,7 +4,7 @@
    同一支檔案也當背景執行緒（Worker）用：在背景畫，App 載入資料再忙也不會卡到動畫；不支援時才在主畫面畫。
    字形取自 Reggae One（SIL Open Font License 1.1），已轉成線條；0～9 都有，年份跟著手機日期走。 */
 (function(){
-const LEN=4700,inWorker=typeof document==='undefined';
+const LEN=4700,inWorker=typeof document==='undefined',SRC=inWorker?self.location.href:document.currentScript?.src||'';
 const mkC=()=>inWorker?new OffscreenCanvas(1,1):document.createElement('canvas');
 /* 顯示晶片太慢（或沒有）時，所有畫布改用處理器直接畫。先用小畫布量三次取最快：正常手機約 5～20 毫秒；1/1 測試機一格要 4 秒以上 */
 let SOFT=false;
@@ -12,7 +12,7 @@ const cx=c=>c.getContext('2d',SOFT?{willReadFrequently:true}:undefined);
 const probe=()=>{let best=1e9;for(let k=0;k<3&&best>50;k++){const c=mkC();c.width=c.height=320;const g=c.getContext('2d'),t=performance.now();g.globalCompositeOperation='lighter';for(let i=0;i<160;i++){g.fillStyle='rgba(200,150,255,.3)';g.beginPath();g.arc(i*2,(i*37)%320,2+i%9,0,7);g.fill()}g.getImageData(0,0,1,1);best=Math.min(best,performance.now()-t);if(best>800)break}return Math.round(best)};
 /* cv：畫布；W、H：滿版大小（像素）；kind：配色；tell：回報畫了幾格、是否播完或出錯 */
 function run(cv,W0,H0,kind,tell){
-const gpu=probe();SOFT=gpu>50||/[?&]draw=cpu/.test(inWorker?self.location.search:document.currentScript?.src||'');
+const gpu=probe();SOFT=gpu>50||/[?&]draw=cpu/.test(SRC);
 const C=Math.cos,S=Math.sin,P=Math.PI*2,cl=x=>x<0?0:x>1?1:x,sg=(t,a,b)=>cl((t-a)/(b-a)),
 out=x=>1-(1-x)**3,io=x=>x<.5?4*x**3:1-(-2*x+2)**3/2,back=x=>1+2.2*(x-1)**3+1.2*(x-1)**2,mix=(a,b,k)=>a+(b-a)*k;
 const rnd=n=>{const x=S(n*127.1+11.7)*43758.5453;return x-Math.floor(x)};
@@ -96,7 +96,7 @@ const MIST=(g,w,h,t,k)=>{const m=TH.mist*sg(t,1.9,2.8);if(m<=0)return;const[a0,a
 const GATE=(g,w,x,y,R,t,f)=>{if(!f)return;g.save();g.globalCompositeOperation='lighter';g.lineCap='round';for(let i=0;i<46;i++){const rr=R*(1.05+.36*rnd(i+4)**1.6),a=rnd(i+8)*P+t*(1.9-rnd(i+4)*.9),l=.35+.9*rnd(i+12),n=7;g.strokeStyle=i%3?TH.ring:TH.run;g.lineWidth=R*(.008+.022*rnd(i+16));for(let j=0;j<n;j++){g.globalAlpha=f*.34*((j+1)/n)**2*(.5+.5*S(t*2+i));g.beginPath();g.arc(x,y,rr+R*.05*S(a*3+i),a+l*j/n,a+l*(j+1)/n);g.stroke()}}g.restore()};
 const HOLO=(g,w,h,t)=>{const f=sg(t,2.6,3.3);if(!f)return;const x=w/2,y=h*.865;g.save();g.globalCompositeOperation='lighter';for(let i=0;i<4;i++){const u=((t*.35+i/4)%1);g.globalAlpha=f*(1-u)*.6;g.strokeStyle=TH.ring;g.lineWidth=w*.004;g.beginPath();g.ellipse(x,y,w*(.1+.36*u),w*(.02+.075*u),0,0,P);g.stroke()}const q=g.createLinearGradient(0,y,0,h*.5);q.addColorStop(0,TH.ring+'44');q.addColorStop(1,TH.ring+'00');g.globalAlpha=f*(.75+.25*S(t*9));g.fillStyle=q;g.beginPath();g.moveTo(x-w*.1,y);g.lineTo(x-w*.42,h*.5);g.lineTo(x+w*.42,h*.5);g.lineTo(x+w*.1,y);g.fill();g.globalAlpha=f*.07;g.fillStyle='#fff';for(let Y=(t*h*.03)%(h*.008);Y<h;Y+=h*.008)g.fillRect(0,Y,w,Math.max(1,h*.0012));g.restore()};
 /* 光芒只算一次存起來，之後每張畫面直接貼上，又平滑又省力 */
-const BM={},beams=(g,id,x,y,draw,al,len)=>{if(al<=0)return;const W=g.canvas.width,H=g.canvas.height,sc=Math.min(1,420/W),key=id+'|'+W+'x'+H;let c=BM[key];if(!c){const cw=Math.round(W*sc),ch=Math.round(H*sc),mkc=()=>{const k=mkC();k.width=cw;k.height=ch;return k};let A=mkc();const q=cx(A);q.scale(sc,sc);draw(q);const X=x*sc,Y=y*sc;let st=len/27;for(let p=0;p<3;p++){const B=mkc(),e=cx(B);e.globalCompositeOperation='lighter';for(let j=0;j<3;j++){const k=1+st*j;e.globalAlpha=[.46,.34,.24][j];e.setTransform(k,0,0,k,X-X*k,Y-Y*k);e.drawImage(A,0,0)}A=B;st*=3}const top=Math.floor(ch*.5),B=mkc();B.height=ch-top;const e=cx(B);e.globalCompositeOperation='lighter';for(const v of[1,1,.5]){e.globalAlpha=v;e.drawImage(A,0,-top)}c=BM[key]=B;c.top=top/ch}g.save();g.imageSmoothingQuality='low';g.globalCompositeOperation='lighter';g.globalAlpha=Math.min(1,al/2.5);g.drawImage(c,0,c.top*H,W,H-c.top*H);g.restore()};
+const BM={},beams=(g,id,x,y,draw,al,len)=>{if(al<=0)return;const W=g.canvas.width,H=g.canvas.height,sc=Math.min(1,420/W),key=id+'|'+W+'x'+H;let c=BM[key];if(!c){const cw=Math.max(2,Math.round(W*sc)),ch=Math.max(2,Math.round(H*sc)),mkc=()=>{const k=mkC();k.width=cw;k.height=ch;return k};let A=mkc();const q=cx(A);q.scale(sc,sc);draw(q);const X=x*sc,Y=y*sc;let st=len/27;for(let p=0;p<3;p++){const B=mkc(),e=cx(B);e.globalCompositeOperation='lighter';for(let j=0;j<3;j++){const k=1+st*j;e.globalAlpha=[.46,.34,.24][j];e.setTransform(k,0,0,k,X-X*k,Y-Y*k);e.drawImage(A,0,0)}A=B;st*=3}const top=Math.floor(ch*.5),B=mkc();B.height=ch-top;const e=cx(B);e.globalCompositeOperation='lighter';for(const v of[1,1,.5]){e.globalAlpha=v;e.drawImage(A,0,-top)}c=BM[key]=B;c.top=top/ch}g.save();g.imageSmoothingQuality='low';g.globalCompositeOperation='lighter';g.globalAlpha=Math.min(1,al/2.5);g.drawImage(c,0,c.top*H,W,H-c.top*H);g.restore()};
 /* 撞合火花（1/1 使用者選「電弧火花」）：藍白閃電在數字間亂竄＋電焊般的碎光 */
 const ARC=(g,w,x,y,z,b)=>{const on=Math.exp(-b*2.6),fr=Math.floor(b*26);halo(g,x,y,z*(1.2+1.6*rnd(fr+3))*on+1,'#bfe0ff',on*(.5+.5*rnd(fr+7)));if(b<.95)for(let i=0;i<7;i++){if(rnd(fr*7+i)<b*.9)continue;const a=rnd(fr*5+i*3)*P,l=z*(1.1+2.4*rnd(fr*3+i*11)),pt=[];for(let j=0;j<=9;j++){const k=j/9,n=(rnd(fr*13+i*29+j*5)-.5)*z*.55*S(k*2.6);pt.push([x+C(a)*l*k*1.25-S(a)*n,y+S(a)*l*k*.62+C(a)*n])}glow(g,()=>pt.forEach((p,j)=>j?g.lineTo(...p):g.moveTo(...p)),i%2?'#d8ecff':TH.st[2],w*.005*(1-b*.6),cl(1.15-b));halo(g,pt[9][0],pt[9][1],z*.4,'#cfe6ff',cl(1-b))}for(let i=0;i<90;i++){const L=.2+.6*rnd(i+31),s=rnd(i+32)*.5,t=b-s;if(t<0||t>L)continue;const a=rnd(i+33)*P,v=z*(1.5+4*rnd(i+34)),h=1-t/L,X=x+C(a)*v*t*1.3,Y=y+S(a)*v*t*.8+t*t*z*3;g.globalAlpha=h;g.strokeStyle=i%4?'#e4f2ff':'#8fc4ff';g.lineWidth=w*.0042*h+.4;g.beginPath();g.moveTo(X-C(a)*v*.03,Y-S(a)*v*.02);g.lineTo(X,Y);g.stroke()}};
 const sparks=(g,w,t,x,y,z)=>{const b=t-HIT;if(b<=0||b>1.6)return;g.save();g.globalCompositeOperation='lighter';g.lineCap='round';ARC(g,w,x,y,z,b);if(b<.06){g.globalAlpha=.5*(1-b/.06);g.fillStyle='#fff';g.fillRect(0,0,g.canvas.width,g.canvas.height)}g.restore()};
@@ -137,14 +137,17 @@ let over=false,stop=()=>{};
 const end=why=>{if(over)return;over=true;info.ended=why;box.classList.add('done');setTimeout(()=>{stop();box.remove()},320)};
 box.addEventListener('click',()=>end('點一下跳過'));
 /* 保險：3.5 秒還畫不出第一格就不播了；開始畫之後最多 LEN＋1.5 秒，一定會進 App。（自動測試重播時網址帶 slow=1，放寬等待，只驗證畫面本身） */
-const calm=/[?&]slow=1/.test(document.currentScript.src)?30000:0;
+const calm=/[?&]slow=1/.test(SRC)?30000:0;
 let cap=setTimeout(()=>end('太慢略過'),3500+calm),began=false;
 const tell=m=>{if(over)return;for(const k in m)if(k!=='done')info[k]=m[k];if(m.frames&&!began){began=true;clearTimeout(cap);cap=setTimeout(()=>end('時間到'),LEN+1500+calm)}if(m.error)end('出錯');else if(m.done)end('播完')};
+/* App 剛啟動的一瞬間，系統回報的畫面大小可能還是 0：等它有值再開始（最多 1 秒，之後改用螢幕大小） */
+const begin=n=>{if(over)return;let vw=innerWidth,vh=innerHeight;if(vw<100||vh<100){if(n<20)return void setTimeout(()=>begin(n+1),50);vw=screen.width||360;vh=screen.height||780}
 try{
- const d=Math.min(1.5,window.devicePixelRatio||1),W=Math.round(innerWidth*d),H=Math.round(innerHeight*d);
+ const d=Math.min(1.5,window.devicePixelRatio||1),W=Math.round(vw*d),H=Math.round(vh*d);info.size=vw+'x'+vh;
  if(window.Worker&&window.OffscreenCanvas&&cv.transferControlToOffscreen){
-  info.mode='背景執行緒';const wk=new Worker(document.currentScript.src);wk.onmessage=e=>tell(e.data);wk.onerror=()=>tell({error:'背景執行緒無法啟動'});
+  info.mode='背景執行緒';const wk=new Worker(SRC);wk.onmessage=e=>tell(e.data);wk.onerror=()=>tell({error:'背景執行緒無法啟動'});
   const off=cv.transferControlToOffscreen();wk.postMessage({cv:off,W,H,kind},[off]);stop=()=>wk.terminate();
  }else{info.mode='主畫面';stop=run(cv,W,H,kind,tell)}
-}catch(e){tell({error:String(e)})}
+}catch(e){tell({error:String(e)})}};
+begin(0);
 })();

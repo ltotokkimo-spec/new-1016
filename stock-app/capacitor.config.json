@@ -2,6 +2,6 @@
   "appId": "tw.ltotokkimo.stockradar",
   "appName": "金雷達",
   "webDir": "dist",
-  "android": { "backgroundColor": "#0e1215" },
+  "android": { "backgroundColor": "#13101c" },
   "plugins": { "CapacitorHttp": { "enabled": false } }
 }

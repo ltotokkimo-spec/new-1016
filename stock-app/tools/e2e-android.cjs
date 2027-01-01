@@ -2891,6 +2891,9 @@ function check(ok, name, detail = "") {
     const got = { label: await tx("pnl-label"), sum: await tx("pnl-sum"), pocket: await tx("pnl-pocket"), yuanta: await tx("pnl-yuanta"), note: await tx("pnl-note"), rows: await page.$$eval('[data-testid="pnl-sell"]', (xs) => xs.map((e) => e.innerText.replace(/\s+/g, " "))), buysOpen: await page.$eval('[data-testid="pnl-buys"]', (e) => e.open).catch(() => null) };
     const over = await page.evaluate(() => [...document.querySelectorAll('[data-testid="hold-tabs"] button, [data-testid="pnl-view"] *')].filter((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && q.right > innerWidth + 1; }).length);
     await shot("06b2-損益表");
+    // 1/1 使用者選定「暮光紫」：底色、選中按鈕的底色與白字都要套用（手機淺色、深色各一組）
+    const look = await page.evaluate(() => { const c = (q, k) => { const e = document.querySelector(q); return e ? getComputedStyle(e)[k] : ""; }, b = '[data-testid="hold-tabs"] button[aria-pressed="true"]'; return { dark: matchMedia("(prefers-color-scheme: dark)").matches, bg: c("body", "backgroundColor"), fill: c(b, "backgroundColor"), text: c(b, "color"), tab: c('.tabs button[aria-current="page"]', "color") }; });
+    check(look.bg === (look.dark ? "rgb(19, 16, 28)" : "rgb(244, 241, 250)") && look.fill === (look.dark ? "rgb(122, 87, 207)" : "rgb(101, 65, 184)") && look.text === "rgb(255, 255, 255)" && look.tab === (look.dark ? "rgb(185, 160, 247)" : "rgb(101, 65, 184)"), "新界面暮光紫：底色、選中的按鈕與底部分頁顏色正確", JSON.stringify(look));
     // 1/1 使用者：賺賠相抵／只看賺／只看賠
     const modes = {};
     for (const m of ["只看賺", "只看賠", "賺賠相抵"]) {

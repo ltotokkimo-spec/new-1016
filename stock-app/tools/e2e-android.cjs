@@ -1928,7 +1928,7 @@ function check(ok, name, detail = "") {
   const pendN = await page.$$eval('[data-testid="virtual-pending"] .up, [data-testid="virtual-pending"] .down', (x) => x.length).catch(() => 0);
   log("雙引擎＋分類標籤", JSON.stringify({ tags: tags.slice(0, 12), pendN }));
   if (tags.length) check(tags.length === pendN && tags.every((t) => /^(成長型|低波動型|成長＋低波動|已不在名單)$/.test(t)) && tags.some((t) => /^(成長型|低波動型|成長＋低波動|已不在名單)$/.test(t)), "雙引擎＋委託清單每一檔標成長型／低波動型（買單可能只有一種類型，賣單標已不在名單）", JSON.stringify(tags.slice(0, 12)));
-  { // 1/1 使用者：三本實單多一條「一直抱著元大台灣50」。暫時換上假帳（只在記憶體），起始日與 12/31 都是真實收盤價，答案固定
+  { // 1/1 使用者：三本實單多一條「一直抱著元大台灣50」。暫時換上假帳（只在記憶體），起始日與 12/31 都是真實收盤價，答案固定；前兩條的最後一天 App 會用當天收盤自動重算，只檢查有數字
     const book = (d0, d1) => ({ budget: 100000, trades: [{ id: "x", date: d0, code: "2330", name: "測試", side: "buy", shares: 10, price: 2000, benchPrice: 95 }], nav: [{ date: d0, nav: 100000, bench: 100000 }, { date: d1, nav: 101000, bench: 99000 }, { date: "20261231", nav: 103000, bench: 97000 }] });
     await page.evaluate((b) => { window.__oldBooks = window.__srBooks(b); }, { aiEtf: book("20261105", "20261202"), dualReal: book("20261117", "20261202"), turnAcct: book("20261202", "20261217") });
     for (const [label, tid, box, want] of [["我的實單", "mode-real", "", -6.43], ["雙引擎實單", "mode-dualreal", "dualreal-nav-box", -3.3], ["剛轉強實單", "mode-turnreal", "turnacct-nav-box", -6.58]]) {
@@ -1936,14 +1936,21 @@ function check(ok, name, detail = "") {
       if (box) { await page.waitForSelector(`[data-testid="${box}"]`, { timeout: 15000 }); await page.evaluate((t) => { document.querySelector(`[data-testid="${t}"]`).open = true; }, box); }
       await page.waitForSelector('[data-testid="nav-hold"]', { timeout: 60000 }).catch(() => {});
       const r = await page.evaluate(() => {
-        const c = document.querySelector('[data-testid="nav-chart"]'); c?.querySelector("svg")?.scrollIntoView({ block: "start" }); window.scrollBy(0, -140);
+        const c = document.querySelector('[data-testid="nav-chart"]'); 
         const ends = [...(c?.querySelectorAll('[data-testid="nav-end"]') || [])].map((e) => Number(e.getAttribute("y"))).sort((a, b) => a - b);
         return { rows: [...(c?.querySelectorAll('[data-testid="nav-three-row"]') || [])].map((e) => e.innerText.replace(/\s+/g, " ")), note: c?.querySelector('[data-testid="nav-three-note"]')?.innerText || "", ends, line: !!c?.querySelector('[data-testid="nav-hold"]'), wide: document.documentElement.scrollWidth - innerWidth };
       });
-      await sleep(400);
+      let top = null;
+      for (let i = 0; i < 4; i++) { // 畫面還在補資料時位置會跳：捲到定位、停住了才拍
+        await page.evaluate(() => document.querySelector('[data-testid="nav-chart"] svg')?.scrollIntoView({ block: "center" }));
+        await sleep(1200);
+        top = await page.evaluate(() => Math.round(document.querySelector('[data-testid="nav-chart"] svg')?.getBoundingClientRect().top ?? -9999));
+        if (top > 60 && top < 600) break;
+      }
+      log(`${label} 走勢圖位置`, top);
       await shot(`05d8-一直抱著-${label}`);
       const got = Number((/一直抱著元大台灣50 ([+-]?[\d.]+)%/.exec(r.rows[2] || "") || [])[1]);
-      check(r.line && r.rows.length === 3 && r.rows[0].startsWith(`━ ${label} +3.00%`) && /同步買賣元大台灣50 -3\.00%/.test(r.rows[1]) && Math.abs(got - want) <= 0.011 && /挑得比較好/.test(r.note) && r.ends.length === 3 && r.ends[1] - r.ends[0] >= 11.9 && r.ends[2] - r.ends[1] >= 11.9 && r.wide <= 1, `${label}有「一直抱著元大台灣50」的線，數字等於收盤價算出來的 ${want}%`, JSON.stringify(r));
+      check(r.line && r.rows.length === 3 && new RegExp(`^━ ${label} [+-]?\\d+\\.\\d\\d%$`).test(r.rows[0]) && /^━ 同步買賣元大台灣50 [+-]?\d+\.\d\d%$/.test(r.rows[1]) && Math.abs(got - want) <= 0.011 && /挑得比較好/.test(r.note) && r.ends.length === 3 && r.ends[1] - r.ends[0] >= 11.9 && r.ends[2] - r.ends[1] >= 11.9 && r.wide <= 1, `${label}有「一直抱著元大台灣50」的線，數字等於收盤價算出來的 ${want}%`, JSON.stringify(r));
     }
     await page.evaluate(() => { window.__srBooks(window.__oldBooks); });
   }

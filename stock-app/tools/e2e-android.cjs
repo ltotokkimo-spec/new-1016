@@ -109,6 +109,9 @@ function check(ok, name, detail = "") {
   const gateTxt = gate ? await page.$eval('[data-testid="disclaimer-text"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "") : "";
   check(gate && /不是投資建議/.test(gateTxt) && /盈虧自負/.test(gateTxt) && /授權/.test(gateTxt), "第一次打開顯示免責聲明（不是投資建議、盈虧自負、授權）", gateTxt.slice(0, 120));
   await shot("01b-免責聲明");
+  // 1/1 狀態列改深紫（使用者）：直接讀截圖最上方的顏色
+  const bar = await page.evaluate(async (b64) => { const i = new Image(); i.src = "data:image/png;base64," + b64; await i.decode(); const c = document.createElement("canvas"); c.width = i.width; c.height = 30; const g = c.getContext("2d"); g.drawImage(i, 0, 0); return [...g.getImageData(i.width >> 1, 12, 1, 1).data].slice(0, 3); }, shots[shots.length - 1][1].toString("base64")).catch((e) => String(e));
+  check(Array.isArray(bar) && [43, 27, 87].every((v, k) => Math.abs(v - bar[k]) <= 6), "手機最上方狀態列是深紫色", JSON.stringify(bar));
   if (gate) {
     // 剛啟動時模擬器 WebView 偶爾回報固定在畫面上的按鈕「在可視範圍外」而點不到（11/11 兩次）：先正常點，5 秒點不到就直接觸發按鈕的點擊
     await page.click('[data-testid="disclaimer-ok"]', { timeout: 5000 }).catch(() => page.evaluate(() => document.querySelector('[data-testid="disclaimer-ok"]')?.click())); // 1/1：逾時但其實已按成功時，按鈕已消失，不能當失敗

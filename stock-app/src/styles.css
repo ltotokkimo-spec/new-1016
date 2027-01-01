@@ -35,6 +35,8 @@
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body, #app { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--font); font-size: 15px; }
 body { overscroll-behavior: none; }
+/* 狀態列底色（深紫）：Android 15 以上 App 畫面會延伸到狀態列底下，系統設定的顏色無效，由這裡畫；舊版高度是 0，不顯示 */
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: #2b1b57; z-index: 900; pointer-events: none; }
 button, input, select, textarea { font: inherit; color: inherit; accent-color: var(--fill); }
 .num { font-variant-numeric: tabular-nums; font-family: var(--mono); letter-spacing: -0.02em; }
 .up { color: var(--up); } .down { color: var(--down); } .muted { color: var(--muted); }

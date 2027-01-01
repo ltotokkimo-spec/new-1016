@@ -13,6 +13,9 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- 1/1 使用者：最上方狀態列改深紫、白色圖示（原本是系統預設灰色）。Android 15 以上會忽略底色，由 styles.css 的 body::before 補上同一色 -->
+        <item name="android:statusBarColor">#2B1B57</item>
+        <item name="android:windowLightStatusBar">false</item>
     </style>
 
 

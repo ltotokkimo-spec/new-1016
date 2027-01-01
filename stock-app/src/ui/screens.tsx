@@ -2261,7 +2261,7 @@ function DataPane() {
           <div class="section-title" data-testid="fut-title"><span>台指期（近月）</span></div>
           <div class="grid2" data-testid="fut-grid">
             {([["日盤", st.fut.day], ["夜盤", st.fut.night]] as const).map(([name, q]) => q && (q.settleOnly ? (
-              <Metric k={`台指期 ${name}`} v={q.last.toLocaleString("zh-TW", { maximumFractionDigits: 0 })} d="昨結算價・08:45 開盤後換成即時" />
+              <Metric k={`台指期 ${name}`} v={q.last.toLocaleString("zh-TW", { maximumFractionDigits: 0 })} d={q.date ? `${pretty(q.date)} 收盤後的結算價・下次日盤開盤後換成即時` : "昨結算價・08:45 開盤後換成即時"} />
             ) : (
               <Metric k={`台指期 ${name}`} v={q.last.toLocaleString("zh-TW", { maximumFractionDigits: 0 })} c={cls(q.change)}
                 d={`${q.change > 0 ? "+" : ""}${q.change.toFixed(0)}（${q.changePct > 0 ? "+" : ""}${q.changePct.toFixed(2)}%）${futWhen(q, taipeiToday()) ? `・${futWhen(q, taipeiToday())}` : ""}${q.high !== undefined && q.low !== undefined ? `・高 ${q.high.toLocaleString("zh-TW")} 低 ${q.low.toLocaleString("zh-TW")}` : ""}`} />
@@ -2273,8 +2273,9 @@ function DataPane() {
             })()}
           </div>
           {([["日盤", st.fut.day, st.fut.dayMiss], ["夜盤", st.fut.night, st.fut.nightMiss]] as const).map(([name, q, m]) => m && (
-            <div style={{ fontSize: "12px", marginTop: "4px", lineHeight: 1.5, color: "#b25e00" }} data-testid="fut-miss">⚠ {name}沒有抓到新的：{futMissText(m)}。{q ? "上面是手機存的最後一筆，時間看卡片。" : "手機也還沒有存過，等下次抓到才會顯示。"}</div>
+            <div style={{ fontSize: "12px", marginTop: "4px", lineHeight: 1.5, color: "var(--warn)" }} data-testid="fut-miss">⚠ {name}沒有抓到新的：{futMissText(m)}。{q ? "上面是手機存的最後一筆，時間看卡片。" : "手機也還沒有存過，等下次抓到才會顯示。"}</div>
           ))}
+          {(st.fut.day?.src || st.fut.night?.src) && <div class="muted" style={{ fontSize: "11px", marginTop: "4px", lineHeight: 1.5 }} data-testid="fut-src">期交所網站不給 App 抓，這裡改用鉅亨網的報價。</div>}
           <div class="muted" style={{ fontSize: "11px", marginTop: "4px", lineHeight: 1.5 }}>夜盤是昨晚 15:00 到今天清晨 05:00 的交易，漲跌是對前一個交易日的結算價；開盤前可以先看夜盤預判今天開盤方向。基差＝日盤近月期貨價減現貨（加權指數）價，正的是正價差（期貨比現貨貴），負的是逆價差；日盤收盤後的基差是收盤時的。</div>
         </>
       )}

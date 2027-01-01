@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { futMissText, futWhen, keepFut, parseTaifex, taifexBody } from "../src/data/taifexLive";
+import { fillFut, parseCnyesFut, futMissText, futWhen, keepFut, parseTaifex, taifexBody } from "../src/data/taifexLive";
 
 // 期交所 MIS 的真實回應（2026/10/22 日盤 10:21、夜盤為 10/21 晚上到 10/22 清晨），只留前幾個契約
 const DAY = { RtCode: "0", RtMsg: "", RtData: { QuoteList: [
@@ -73,5 +73,43 @@ describe("台指期沒抓到新的時沿用最後一筆（1/1）", () => {
   });
   it("原因分得出被擋、連不上、沒有報價", () => {
     expect([futMissText("http403"), futMissText("fail"), futMissText("empty"), futMissText("http500")]).toEqual(["被期交所網站擋下（403）", "連不上期交所", "期交所目前沒有給報價", "期交所回應錯誤（500）"]);
+  });
+});
+
+describe("期交所擋下時改用鉅亨網（1/1）", () => {
+  const T = (iso: string) => Date.parse(iso) / 1000;
+  const J = (o: any, ix?: any) => ({ data: [{ "0": "TWF:TXF:FUTURES", "6": 38366, "11": -509, "12": 39041, "13": 38065, "21": 38875, "200007": T("2027-01-01T05:00:00+08:00"), "200013": 25859, ...o }, { "0": "TWS:TSE01:INDEX", "6": 38835.27, "200007": T("2026-12-31T13:33:15+08:00"), ...ix }] });
+  const night = parseCnyesFut(J({}))!;
+  const day = parseCnyesFut(J({ "6": 38870, "21": 39190, "200007": T("2026-12-31T13:44:59+08:00") }))!;
+  it("清晨的夜盤算前一天 15:00 那一盤，漲跌對結算價", () => {
+    expect(night).toMatchObject({ session: "night", date: "20261231", time: "05:00", last: 38366, change: -509, high: 39041, low: 38065, src: "cnyes" });
+    expect(night.changePct).toBeCloseTo(-1.31, 2); expect(night.spot).toBeUndefined();
+    expect(parseCnyesFut(J({ "200007": T("2026-12-31T15:01:00+08:00") }))).toMatchObject({ session: "night", date: "20261231" });
+    expect(parseCnyesFut(J({ "200007": T("2026-12-31T23:59:00+08:00") }))).toMatchObject({ session: "night", date: "20261231" });
+  });
+  it("日盤帶同一天的加權指數（算基差）；不同天的不帶", () => {
+    expect(day).toMatchObject({ session: "day", date: "20261231", time: "13:44", change: -320, spot: 38835.27 });
+    expect(parseCnyesFut(J({ "200007": T("2027-01-04T08:50:00+08:00") }))!.spot).toBeUndefined();
+  });
+  it("沒有成交價、格式不對就不給", () => {
+    for (const x of [J({ "6": null }), J({ "21": undefined }), {}, null, { data: null }]) expect(parseCnyesFut(x)).toBeUndefined();
+  });
+  it("夜盤時：日盤用手機存的當天收盤，不算舊；沒存到就用當天結算價；都不寫警告", () => {
+    expect(fillFut("night", "http403", night, [])).toEqual({ q: night, save: night });
+    const a = fillFut("day", "http403", night, [{ ...day, stale: true }]);
+    expect(a.q).toMatchObject({ last: 38870 }); expect([a.q!.stale, a.miss, a.save]).toEqual([undefined, undefined, undefined]);
+    for (const old of [undefined, { ...day, date: "20261230" }, { ...day, time: "10:30" }]) {
+      const r = fillFut("day", "http403", night, [old]);
+      expect(r.q).toMatchObject({ last: 38875, settleOnly: true, date: "20261231" }); expect([r.miss, r.save]).toEqual([undefined, undefined]);
+    }
+  });
+  it("日盤時：夜盤用手機存的前一晚收盤；沒存過寫原因；太舊的標成舊的並寫原因", () => {
+    const d2 = { ...day, date: "20270104" };
+    expect(fillFut("night", "http403", d2, [night])).toEqual({ q: { ...night, stale: undefined } });
+    expect(fillFut("night", "http403", d2, [])).toEqual({ q: undefined, miss: "other" });
+    expect(fillFut("night", "http403", { ...day, date: "20270106" }, [night])).toMatchObject({ q: { stale: true }, miss: "other" });
+  });
+  it("鉅亨也抓不到：沿用最後一筆並寫期交所的原因", () => {
+    expect(fillFut("night", "http403", undefined, [night])).toMatchObject({ q: { last: 38366, stale: true }, miss: "http403" });
   });
 });

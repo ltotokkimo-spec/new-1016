@@ -23,7 +23,7 @@ import { cnbcUrl, isUsSymbol, MACRO_SYMBOLS, parseCnbcQuotes, US_UNIVERSE, type 
 import { indexLiveUrl, parseIndexLive, type IndexLive } from "./data/twIndexLive";
 import { twTurnoverUrl, parseTurnover, twTurnoverLiveUrl, parseTurnoverLive } from "./data/twTurnover";
 import { ETF_NAV_URL, parseEtfNav, type EtfNav } from "./data/etfNav";
-import { TAIFEX_URL, keepFut, parseTaifex, taifexBody, type FutMiss, type FutQuote } from "./data/taifexLive";
+import { CNYES_FUT_URL, fillFut, parseCnyesFut, TAIFEX_URL, keepFut, parseTaifex, taifexBody, type FutMiss, type FutQuote } from "./data/taifexLive";
 import { scoreStocks, reviewHolding, unscoredStub, type Holding, type HoldingView, type Scored, type SectorStat } from "./engine/score";
 import { AiError, aiEtfAdvice, explainError, type AiProgress, type EtfAdviceInput, type AiReport, type OnProgress } from "./ai/claude";
 import { addDays, orderDay, prettyW, taipeiHour, taipeiToday, twNeedsRefresh, usNeedsRefresh } from "./lib/dates";
@@ -609,12 +609,11 @@ export async function refreshEtfUnits() {
 /** 大盤成交金額：證交所每日市場成交資訊（本月，月初還沒有資料就看上個月）；5 分鐘內不重複抓 */
 export async function refreshTurnover() {
   if (state.twTurnover && Date.now() - state.twTurnover.at < 5 * 60_000) return;
-  try {
-    const today = taipeiToday();
-    let t = parseTurnover(await fetcher(twTurnoverUrl(today)));
-    if (!t) t = parseTurnover(await fetcher(twTurnoverUrl(addDays(`${today.slice(0, 6)}01`, -1))));
-    if (t) set({ twTurnover: { ...t, at: Date.now() } });
-  } catch { /* 成交金額只是輔助，抓不到就不顯示或沿用舊的 */ }
+  // 1/1：抓失敗時整張卡片不見 → 先顯示手機存的最後一筆（卡片上寫著是哪一天的），抓到新的再換
+  if (!state.twTurnover) { const old = await kv.get<{ date: string; value: number }>("twTurnover").catch(() => undefined); if (old && !state.twTurnover) set({ twTurnover: { ...old, at: 0 } }); }
+  const today = taipeiToday(), get = (d: string) => fetcher(twTurnoverUrl(d)).then(parseTurnover).catch(() => undefined);
+  const t = (await get(today)) ?? (await get(addDays(`${today.slice(0, 6)}01`, -1)));
+  if (t && t.date >= (state.twTurnover?.date ?? "")) { set({ twTurnover: { ...t, at: Date.now() } }); kv.set("twTurnover", t).catch(() => {}); }
 }
 
 /** 盤中即時成交金額：開盤到收盤後 1 小時（官方每日資料出來前）每分鐘最多抓一次 */
@@ -629,18 +628,26 @@ export async function refreshTurnoverLive() {
 }
 
 /** 台指期近月：日盤與夜盤各抓一次，其中一個失敗不影響另一個。沒抓到新的就沿用手機上存的最後一筆（重開 App 也在），畫面寫明日期與原因 */
+let futBlockedAt = 0; // 期交所回 403 後 30 分鐘內不再去敲，直接用備用來源
 export async function refreshFutures() {
   const one = async (k: "day" | "night") => {
     let fresh: FutQuote | undefined, miss: FutMiss | undefined;
-    try { fresh = parseTaifex(await postJson(TAIFEX_URL, taifexBody(k)), k); if (!fresh) miss = "empty"; }
-    catch (e) { const st = (e as { status?: unknown })?.status; miss = typeof st === "number" ? `http${st}` : "fail"; }
-    const key = k === "day" ? "futDay" : "futNight";
-    const r = keepFut(fresh, [state.futures[k], await kv.get<FutQuote>(key).catch(() => undefined)]);
-    if (r.save) kv.set(key, r.save).catch(() => {});
-    return { q: r.q, miss };
+    if (Date.now() - futBlockedAt < 30 * 60_000) miss = "http403";
+    else {
+      try { fresh = parseTaifex(await postJson(TAIFEX_URL, taifexBody(k)), k); if (!fresh) miss = "empty"; }
+      catch (e) { const st = (e as { status?: unknown })?.status; miss = typeof st === "number" ? `http${st}` : "fail"; if (st === 403) futBlockedAt = Date.now(); }
+    }
+    return { fresh, miss, prev: [state.futures[k], await kv.get<FutQuote>(k === "day" ? "futDay" : "futNight").catch(() => undefined)] };
   };
   const [d, n] = await Promise.all([one("day"), one("night")]);
-  set({ futures: { day: d.q, night: n.q, dayMiss: d.miss, nightMiss: n.miss, at: Date.now() } });
+  const backup = d.miss || n.miss ? await fetcher(CNYES_FUT_URL).then(parseCnyesFut).catch(() => undefined) : undefined;
+  const pick = (k: "day" | "night", x: typeof d): { q?: FutQuote; miss?: FutMiss } => {
+    const r: { q?: FutQuote; save?: FutQuote; miss?: FutMiss } = x.miss ? fillFut(k, x.miss, backup, x.prev) : keepFut(x.fresh, x.prev);
+    if (r.save) kv.set(k === "day" ? "futDay" : "futNight", r.save).catch(() => {});
+    return r;
+  };
+  const day = pick("day", d), night = pick("night", n);
+  set({ futures: { day: day.q, night: night.q, dayMiss: day.miss, nightMiss: night.miss, at: Date.now() } });
 }
 
 /** 虛擬幣恐懼貪婪指數：失敗就沿用上次的（不影響其他國際指標） */

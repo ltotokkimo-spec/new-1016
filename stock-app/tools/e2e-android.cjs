@@ -1296,10 +1296,12 @@ function check(ok, name, detail = "") {
       }
       return out;
     });
-    log("台指期：休市日直接問期交所", JSON.stringify(raw));
+    // 1/1 起期交所抓不到時 App 改用鉅亨網：鉅亨網有報價而 App 沒顯示，就是 App 的錯
+    const alt = await page.evaluate(async () => { try { const r = await window.Capacitor.Plugins.CapacitorHttp.get({ url: "https://ws.api.cnyes.com/ws/api/v1/quote/quotes/TWF:TXF:FUTURES", connectTimeout: 20000, readTimeout: 30000 }); const j = typeof r.data === "string" ? JSON.parse(r.data) : r.data; return { status: r.status, last: j?.data?.[0]?.["6"] ?? null }; } catch (e) { return { err: String(e?.message ?? e) }; } });
+    log("台指期：沒有卡片，直接問期交所與鉅亨網", JSON.stringify({ raw, alt }));
     const blocked = raw.length === 2 && raw.every((x) => x.status === 403 && /Cloudflare|blocked/i.test(x.html || ""));
-    futNone = blocked || (dowTw(tpeNow) % 6 === 0 && raw.length === 2 && raw.every((x) => x.err || x.html !== undefined || x.status >= 400 || x.priced === 0));
-    futWhy = blocked ? "期交所封鎖測試機（403），這次沒有測到台指期" : "休市日期交所沒有報價";
+    futNone = !(alt.last > 0) && (blocked || (dowTw(tpeNow) % 6 === 0 && raw.length === 2 && raw.every((x) => x.err || x.html !== undefined || x.status >= 400 || x.priced === 0)));
+    futWhy = blocked ? "期交所封鎖測試機（403）、鉅亨網也沒有，這次沒有測到台指期" : "休市日期交所沒有報價";
   }
   if (!futCards.length) { // 1/1 使用者：夜盤抓不到時整張卡片消失、不知道原因 → 要寫出原因
     const miss = await page.$$eval('[data-testid="fut-miss"]', (es) => es.map((e) => e.textContent)).catch(() => []);
@@ -1313,9 +1315,11 @@ function check(ok, name, detail = "") {
   check(!futOk("日盤") || beforeSpot(tpeMin) || beforeSpot(futMin) || macro.some((m) => /^基差（期貨−現貨） [+-]?\d+ 點 (正價差|逆價差|平價)（[+-]?\d+\.\d\d%）・期貨 [\d,]+／現貨 [\d,]+/.test(m)), "有日盤時數據頁顯示基差（期貨−現貨，正價差／逆價差；08:45～09:05 現貨還沒開盤、沒有基差，略過）", JSON.stringify(macro.filter((m) => /基差/.test(m))));
   // 日盤開盤前（台灣時間 05:00～08:45，夜盤收完到日盤開盤）期交所只有昨結算價：App 會顯示「日盤 N 昨結算價」，這也算正確
   const settleOnly = futCards.some((m) => /^台指期 日盤 [\d,]{5,} 昨結算價/.test(m));
+  const settleDay = (tpeMin < 8 * 60 + 50 || tpeMin >= 15 * 60 || !futOk("日盤") && futOk("夜盤")) && futCards.some((m) => /^台指期 日盤 [\d,]{5,} \d+\/\d+ 收盤後的結算價/.test(m)); // 備用來源在夜盤時只有當天結算價
+  log("台指期來源", (await page.$eval('[data-testid="fut-src"]', (e) => e.textContent).catch(() => "期交所")));
   // 週六、週日、週一開盤前（台灣時間）期交所沒有日盤，只剩週五夜盤的收盤資料：App 只顯示夜盤才是對的（12/20 週日晚上實測發現）
   const tpeDow = dowTw(tpeNow), futClosed = tpeDow === 6 || tpeDow === 0 || (tpeDow === 1 && tpeMin < 8 * 60 + 50);
-  check(preOpen || futOk("日盤") || (futClosed && futOk("夜盤")) || (settleOnly && tpeMin < 8 * 60 + 50) || futNone, "數據頁顯示台指期日盤（價格、漲跌、漲跌幅；開盤前顯示昨結算價；週末只有夜盤收盤資料；休市日期交所沒有報價例外）", futNone ? futWhy : preOpen ? "尚未開盤，略過" : JSON.stringify(futCards));
+  check(preOpen || futOk("日盤") || (futClosed && futOk("夜盤")) || (settleOnly && tpeMin < 8 * 60 + 50) || settleDay || futNone, "數據頁顯示台指期日盤（價格、漲跌、漲跌幅；開盤前顯示昨結算價；週末只有夜盤收盤資料；休市日期交所沒有報價例外）", futNone ? futWhy : preOpen ? "尚未開盤，略過" : JSON.stringify(futCards));
   // 收盤漲跌家數：上市、上櫃都要有「漲 N／跌 N」，且上市家數合理（普通股約 1000 檔以上）
   check(macro.some((m) => /^上市 漲 \d+／跌 \d+ 持平 \d+/.test(m)) && macro.some((m) => /^上櫃 漲 \d+／跌 \d+ 持平 \d+/.test(m)), "顯示收盤漲跌家數（上市、上櫃）", JSON.stringify(macro.filter((m) => /漲 \d+／跌/.test(m))));
   const bsum = macro.find((m) => /^上市 漲 \d+／跌/.test(m))?.match(/漲 (\d+)／跌 (\d+) 持平 (\d+)/);

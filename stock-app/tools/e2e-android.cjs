@@ -2906,6 +2906,23 @@ function check(ok, name, detail = "") {
       if (m === "只看賠") await shot("06b3-損益表只看賠");
     }
     log("損益表三種金額", JSON.stringify(modes));
+    { // 1/1 使用者：自訂日期。從開始記帳前 40 天到今天要看得到全部賣出；只選開始記帳前的日子要寫沒有紀錄；按回「月」恢復
+      const isoD = (t) => new Date(t).toISOString().slice(0, 10), t0 = last.getTime(), setD = async (id, v) => { await page.$eval(`[data-testid="${id}"]`, (e, v) => { e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); }, v); await sleep(300); };
+      await page.click('[data-testid="pnl-custom"]'); await sleep(300);
+      await setD("pnl-from", isoD(t0 - 40 * 86400e3));
+      const wide = { label: await tx("pnl-label"), before: await tx("pnl-before"), total: await tx("pnl-total"), rows: await page.$$eval('[data-testid="pnl-sell"]', (xs) => xs.length) };
+      const wOver = await page.evaluate(() => [...document.querySelectorAll('[data-testid="pnl-view"] *')].filter((x) => { const q = x.getBoundingClientRect(); return q.width > 0 && q.right > innerWidth + 1; }).length);
+      await shot("06b4-損益表自訂日期");
+      await setD("pnl-to", isoD(t0 - 86400e3));
+      const early = { before: await tx("pnl-before"), none: await tx("pnl-none"), total: await tx("pnl-total") };
+      await setD("pnl-from", isoD(t0)); await setD("pnl-to", isoD(t0));
+      const oneDay = { total: await tx("pnl-total"), before: await tx("pnl-before") };
+      await page.$$eval('[data-testid="pnl-span"] button', (bs) => bs.find((b) => b.textContent === "月")?.click()); await sleep(300);
+      await page.click('[data-testid="pnl-prev"]').catch(() => {}); await sleep(300);
+      const back = await tx("pnl-label");
+      check(/～/.test(wide.label) && /以前沒有記帳/.test(wide.before) && /^\+207/.test(wide.total) && wide.rows === 3 && wOver === 0 && /沒有紀錄/.test(early.before) && /這段期間沒有賣出/.test(early.none) && early.total === "" && /^\+207/.test(oneDay.total) && oneDay.before === "" && back === got.label,
+        "持股損益表：自訂起訖日期（含頭尾）、記帳前的日期寫明沒有紀錄、按月可恢復", JSON.stringify({ wide, wOver, early, oneDay, back }));
+    }
     check(/^\+9,500/.test(modes["只看賺"].total) && modes["只看賺"].rows.length === 1 && /沒有賺錢的/.test(modes["只看賺"].yuanta) && /^-9,293/.test(modes["只看賠"].total) && modes["只看賠"].rows.length === 1 && /沒有賠錢的/.test(modes["只看賠"].pocket) && /整期手續費與稅/.test(modes["只看賠"].sum) && /^\+207/.test(modes["賺賠相抵"].total) && modes["賺賠相抵"].both === "賺 +9,500 元・賠 -9,293 元" && modes["賺賠相抵"].rows.length === 3,
       "持股損益表：只看賺、只看賠、賺賠相抵的金額與明細都正確", JSON.stringify(modes).slice(0, 600));
     await page.$$eval('[data-testid="pnl-broker"] button', (bs) => bs.find((b) => /元大/.test(b.textContent))?.click()); await sleep(300);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inSpan, readPnl, sellsBy, shiftSpan, spanKey, spanLabel, sumPnl } from "../src/engine/pnlBook";
+import { inRange, inSpan, rangeOf, readPnl, sellsBy, shiftSpan, spanKey, spanLabel, sumPnl } from "../src/engine/pnlBook";
 
 // 假股票、假金額
 const T = (o: object) => ({ id: Math.random().toString(), date: "20261220", broker: "pocket", side: "sell", code: "1101", name: "測試一", shares: 100, price: 110, amount: 11000, fee: 16, tax: 33, est: false, cost: 100, costAmount: 10000, pnl: 951, ret: 9.51, ...o });
@@ -32,5 +32,14 @@ describe("損益表", () => {
     expect([win.map((t) => t.pnl), loss.map((t) => t.pnl), net.length]).toEqual([[900, 100], [-700, -50], 6]);
     expect(sumPnl(win).pnl! + sumPnl(loss).pnl!).toBe(sumPnl(net).pnl);
     expect(sellsBy(book([T({ pnl: 5 })]).trades, "loss")).toEqual([]);
+  });
+  it("自訂日期：含頭尾兩天、可跨年、填反自動對調、空白用開始記帳日與今天", () => {
+    const b = book([T({ date: "20261130" }), T({ date: "20261201" }), T({ date: "20261231" }), T({ date: "20270105" }), T({ date: "20270106" })]);
+    const ds = (f: string, t: string) => inRange(b, rangeOf(f, t, "20261201", "20270110")).map((x) => x.date).sort();
+    expect(ds("20261201", "20270105")).toEqual(["20261201", "20261231", "20270105"]);
+    expect(ds("20270105", "20261201")).toEqual(ds("20261201", "20270105"));
+    expect(rangeOf("", "", "20261201", "20270110")).toEqual({ from: "20261201", to: "20270110" });
+    expect(ds("20261101", "20261130")).toEqual(["20261130"]);
+    expect(ds("20261231", "20261231")).toEqual(["20261231"]);
   });
 });

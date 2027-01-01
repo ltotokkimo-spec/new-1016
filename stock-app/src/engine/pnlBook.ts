@@ -53,6 +53,13 @@ export function sumPnl(ts: PnlTrade[]): PnlSum {
 }
 export const inSpan = (b: PnlBook, key: string, s: Span, broker?: Broker) => b.trades.filter((t) => spanKey(t.date, s) === key && (!broker || t.broker === broker));
 
+/** 1/1 使用者：自訂日期（含頭尾兩天）。起日空白＝從開始記帳算、迄日空白＝到今天；前後填反了自動對調 */
+export function rangeOf(from: string, to: string, since: string, today: string): { from: string; to: string } {
+  const a = from || since || today, b = to || today;
+  return a <= b ? { from: a, to: b } : { from: b, to: a };
+}
+export const inRange = (b: PnlBook, r: { from: string; to: string }) => b.trades.filter((t) => t.date >= r.from && t.date <= r.to);
+
 /** 1/1 使用者：賺賠相抵、只看賺、只看賠。剛好 0 元與算不出損益的賣出只列在賺賠相抵；只看賺、只看賠由金額最大的排到最小 */
 export type PnlMode = "net" | "win" | "loss";
 export const PNL_MODES: { key: PnlMode; label: string }[] = [{ key: "net", label: "賺賠相抵" }, { key: "win", label: "只看賺" }, { key: "loss", label: "只看賠" }];

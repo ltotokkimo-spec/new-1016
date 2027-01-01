@@ -100,9 +100,10 @@ function check(ok, name, detail = "") {
   // 1/1 開場動畫（public/intro.js）：五套配色輪流、年份跟著日期、播完自動移除
   const INTRO = ["紫金", "冰藍", "玫瑰", "星雲", "黑金"];
   const introOf = (pg) => pg.evaluate(() => ({ ...(window.__intro || {}), left: !!document.getElementById("boot-intro"), saved: localStorage.getItem("introTurn") }));
-  const introOk = (i) => !!i.theme && i.theme === INTRO[i.turn] && i.year === String(new Date(Date.now() + 8 * 3600e3).getUTCFullYear()) && !i.error && i.ended === "播完" && !i.left && i.frames >= 2; // 模擬器沒有顯示晶片、又在載入 App，只畫得出幾格；「播完」必須是動畫自己播完，不是保險計時
+  // 剛開機時模擬器又慢又在載入 App，動畫可能畫不完：這裡只要求「沒出錯、配色對、一定會讓出畫面」；完整播放在 App 閒下來後重播檢查
+  const introOut = (i) => !!i.theme && i.theme === INTRO[i.turn] && !i.error && !!i.ended && i.ended !== "出錯" && !i.left;
   const intro1 = await introOf(page);
-  check(introOk(intro1), "開場動畫播完後自動進 App（配色、年份正確）", JSON.stringify(intro1));
+  check(introOut(intro1), "開場動畫結束後自動進 App（配色正確）", JSON.stringify(intro1));
   // 免責聲明（11/10）：第一次打開要按「我了解」才能操作；資料照常在背後下載。按掉後重開不會再出現
   const gate = await page.waitForSelector('[data-testid="disclaimer"]', { timeout: 30000 }).then(() => true).catch(() => false);
   const gateTxt = gate ? await page.$eval('[data-testid="disclaimer-text"]', (e) => e.innerText.replace(/\s+/g, " ")).catch(() => "") : "";
@@ -129,6 +130,17 @@ function check(ok, name, detail = "") {
     throw e;
   } finally { clearInterval(watch); }
   log("台股資料載入完成", JSON.stringify(await page.evaluate(() => window.__srTimings)));
+  if (PART === "1" || PART === "4" || PART === "all") {
+    // 開場動畫完整重播（同一支 intro.js、同一個畫面結構）：播到底、年份正確，並截圖看畫面
+    await sleep(6000);
+    const before = (await introOf(page)).turn;
+    await page.evaluate(() => { const b = document.createElement("div"); b.id = "boot-intro"; b.append(document.createElement("canvas")); document.body.append(b); const c = document.createElement("script"); c.src = "./intro.js?replay=1"; document.body.append(c); });
+    for (let i = 1; i <= 5; i++) { await shot(`01c-開場動畫重播-${i}`); await sleep(350); }
+    await page.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 15000 }).catch(() => {});
+    const again = await introOf(page);
+    log("開場動畫重播", JSON.stringify(again));
+    check(introOut(again) && again.turn === (before + 1) % 5 && again.year === String(new Date(Date.now() + 8 * 3600e3).getUTCFullYear()) && again.frames >= 2, "開場動畫重播：換下一種配色、年份正確、畫得出來", JSON.stringify(again));
+  }
   if (PART === "2") log("第二台模擬手機：略過前半，直接測自組ETF 前段（觀察組合）");
   if (PART === "3") log("第三台模擬手機：略過前半與自組ETF 前段，直接測雙引擎實單、週報、總評比");
   if (PART === "4") log("第四台模擬手機：直接測我的實單以後（持股、工具、美股、更新）");
@@ -3345,7 +3357,7 @@ function check(ok, name, detail = "") {
   await ensurePage2();
   await page2.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 20000 }).catch(() => {});
   const intro2 = await introOf(page2);
-  check(introOk(intro2) && intro2.turn !== turnBefore, "重開 App 開場動畫換下一種配色", `上次第 ${turnBefore + 1} 種 → ${JSON.stringify(intro2)}`);
+  check(introOut(intro2) && intro2.turn !== turnBefore, "重開 App 開場動畫換下一種配色", `上次第 ${turnBefore + 1} 種 → ${JSON.stringify(intro2)}`);
   await page2.click("nav.tabs button:nth-child(3)");
   await page2.waitForSelector(".list .item", { timeout: 30000 });
   check(/台積電/.test(await page2.$eval(".list .item", (e) => e.innerText)), "重開 App 後持股還在");

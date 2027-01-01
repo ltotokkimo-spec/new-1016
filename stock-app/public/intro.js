@@ -105,8 +105,8 @@ const draw=mk(FONTS[0],kind),g=cv.getContext('2d');let W,H,w,c2=null,g2=g,tiny=n
 const size=q=>{W=Math.round(W0*q);H=Math.round(H0*q);cv.width=W;cv.height=H;w=Math.min(W,Math.round(H*.62));g2=g;c2=null;if(w<W){c2=mkC();c2.width=w;c2.height=H;g2=c2.getContext('2d');tiny=mkC();tiny.width=6;tiny.height=10}};
 let start=0,last=0,frames=0,q=1,slow=0,seen=0;size(q);
 const loop=n=>{if(stopped)return;if(!start)start=last=n;const t=Math.max(0,n-start),dt=n-last;last=n;frames++;
- /* 手機跑不動（連續多格超過 42 毫秒）就降解析度，先顧順暢 */
- if(frames>3&&q>.5){seen++;if(dt>42)slow++;if(seen>=6){if(slow>=4){q*=.72;size(q)}seen=slow=0}}
+ /* 手機跑不動就降解析度，先顧順暢：很慢（一格超過 140 毫秒）立刻降，略慢（6 格有 4 格超過 42 毫秒）逐步降 */
+ if(frames>2&&dt>140&&q>.36){q*=.6;size(q);seen=slow=0}else if(frames>3&&q>.5){seen++;if(dt>42)slow++;if(seen>=6){if(slow>=4){q*=.72;size(q)}seen=slow=0}}
  try{draw(g2,w,H,t/1000);if(c2){const k=tiny.getContext('2d');k.imageSmoothingQuality='high';k.drawImage(c2,0,0,6,10);g.globalAlpha=1;g.drawImage(tiny,0,0,W,H);g.fillStyle='rgba(7,4,15,.45)';g.fillRect(0,0,W,H);g.drawImage(c2,(W-w)/2,0)}}catch(e){stopped=true;return tell({error:String(e),frames})}
  if(frames===1||frames%10===0)tell({frames,q});
  if(t>=LEN){tell({frames,q,ms:Math.round(t),done:true})}requestAnimationFrame(loop)};
@@ -123,8 +123,9 @@ const kind=ORDER[turn],info=window.__intro={turn,theme:NAMES[kind],year:'',frame
 let over=false,stop=()=>{};
 const end=why=>{if(over)return;over=true;info.ended=why;box.classList.add('done');setTimeout(()=>{stop();box.remove()},320)};
 box.addEventListener('click',()=>end('點一下跳過'));
-setTimeout(()=>end('時間到'),LEN+2500); /* 保險：畫面沒在更新也一定會進 App */
-const tell=m=>{if(over)return;for(const k in m)if(k!=='done')info[k]=m[k];if(m.error)end('出錯');else if(m.done)end('播完')};
+/* 保險：3.5 秒還畫不出第一格就不播了；開始畫之後最多 LEN＋1.5 秒，一定會進 App */
+let cap=setTimeout(()=>end('太慢略過'),3500),began=false;
+const tell=m=>{if(over)return;for(const k in m)if(k!=='done')info[k]=m[k];if(m.frames&&!began){began=true;clearTimeout(cap);cap=setTimeout(()=>end('時間到'),LEN+1500)}if(m.error)end('出錯');else if(m.done)end('播完')};
 try{
  const d=Math.min(1.5,window.devicePixelRatio||1),W=Math.round(innerWidth*d),H=Math.round(innerHeight*d);
  if(window.Worker&&window.OffscreenCanvas&&cv.transferControlToOffscreen){

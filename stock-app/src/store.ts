@@ -404,8 +404,15 @@ async function initInner() {
   if (usSnap) applyUs(usSnap);
   if (esbSnap) applyEsb(esbSnap);
   esbFetchedAt = esbSnap?.fetchedAt;
+  await introDone(); // 片頭播放時不開始連網更新，免得動畫卡住（1/1）
   autoRefresh();
   if (upd.isNative()) checkForUpdate();
+}
+
+/** 等片頭動畫（public/intro.js）播完或被點掉；最多等 7 秒，沒有片頭就不等 */
+async function introDone(): Promise<void> {
+  const on = () => typeof document !== "undefined" && !!document.getElementById("boot-intro");
+  for (let i = 0; i < 70 && on(); i++) await new Promise((r) => setTimeout(r, 100));
 }
 
 let esbFetchedAt: number | undefined;

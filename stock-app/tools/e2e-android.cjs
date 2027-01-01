@@ -132,14 +132,25 @@ function check(ok, name, detail = "") {
   log("台股資料載入完成", JSON.stringify(await page.evaluate(() => window.__srTimings)));
   if (PART === "1" || PART === "4" || PART === "all") {
     // 開場動畫完整重播（同一支 intro.js、同一個畫面結構）：播到底、年份正確，並截圖看畫面
-    await sleep(6000);
-    const before = (await introOf(page)).turn;
-    await page.evaluate(() => { const b = document.createElement("div"); b.id = "boot-intro"; b.append(document.createElement("canvas")); document.body.append(b); const c = document.createElement("script"); c.src = "./intro.js?replay=1"; document.body.append(c); });
-    for (let i = 1; i <= 5; i++) { await shot(`01c-開場動畫重播-${i}`); await sleep(350); }
-    await page.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 15000 }).catch(() => {});
-    const again = await introOf(page);
-    log("開場動畫重播", JSON.stringify(again));
-    check(introOut(again) && again.turn === (before + 1) % 5 && again.year === String(new Date(Date.now() + 8 * 3600e3).getUTCFullYear()) && again.frames >= 2, "開場動畫重播：換下一種配色、年份正確、畫得出來", JSON.stringify(again));
+    // 模擬器在算資料時畫不動：先等 App 閒下來（2 秒內停頓都不到 0.2 秒，最多等 60 秒）再重播，最多試 3 次
+    const year = String(new Date(Date.now() + 8 * 3600e3).getUTCFullYear());
+    let again = {}, okReplay = false;
+    for (let n = 1; n <= 3 && !okReplay; n++) {
+      let lag = 0;
+      for (let k = 0; k < 20; k++) {
+        lag = await page.evaluate(() => new Promise((done) => { let last = performance.now(), worst = 0, c = 0; const id = setInterval(() => { const now = performance.now(); worst = Math.max(worst, now - last); last = now; if (++c >= 40) { clearInterval(id); done(Math.round(worst)); } }, 50); }));
+        if (lag < 200) break;
+        await sleep(1000);
+      }
+      const before = (await introOf(page)).turn;
+      await page.evaluate((k) => { const b = document.createElement("div"); b.id = "boot-intro"; b.append(document.createElement("canvas")); document.body.append(b); const c = document.createElement("script"); c.src = `./intro.js?replay=${k}`; document.body.append(c); }, n);
+      for (let i = 1; i <= 5; i++) { await shot(`01c-開場動畫重播${n}-${i}`); await sleep(350); }
+      await page.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 15000 }).catch(() => {});
+      again = { ...(await introOf(page)), lag };
+      log(`開場動畫重播第 ${n} 次`, JSON.stringify(again));
+      okReplay = introOut(again) && again.turn === (before + 1) % 5 && again.year === year && again.frames >= 5;
+    }
+    check(okReplay, "開場動畫重播：換下一種配色、年份正確、畫得出來", JSON.stringify(again));
   }
   if (PART === "2") log("第二台模擬手機：略過前半，直接測自組ETF 前段（觀察組合）");
   if (PART === "3") log("第三台模擬手機：略過前半與自組ETF 前段，直接測雙引擎實單、週報、總評比");

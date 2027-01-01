@@ -106,13 +106,15 @@ const mk=(ft,kind)=>(g,w,h,t)=>{TH=THS[kind];SPACE(g,w,h,t,kind);{const k=1-sg(t
 const draw=mk(FONTS[0],kind),g=cv.getContext('2d');let W,H,w,c2=null,g2=g,tiny=null,stopped=false;
 /* 平板或橫放：內容照直式比例放中間，左右用同一張圖糊成的色塊補滿 */
 const size=q=>{W=Math.round(W0*q);H=Math.round(H0*q);cv.width=W;cv.height=H;w=Math.min(W,Math.round(H*.62));g2=g;c2=null;if(w<W){c2=mkC();c2.width=w;c2.height=H;g2=c2.getContext('2d');tiny=mkC();tiny.width=6;tiny.height=10}};
-let start=0,last=0,frames=0,q=1,slow=0,seen=0;size(q);
-const loop=n=>{if(stopped)return;if(!start)start=last=n;const t=Math.max(0,n-start),dt=n-last;last=n;frames++;
- /* 手機跑不動就降解析度，先顧順暢：很慢（一格超過 140 毫秒）立刻降，略慢（6 格有 4 格超過 42 毫秒）逐步降 */
- if(frames>2&&dt>140&&q>.36){q*=.6;size(q);seen=slow=0}else if(frames>3&&q>.5){seen++;if(dt>42)slow++;if(seen>=6){if(slow>=4){q*=.72;size(q)}seen=slow=0}}
+let start=0,last=0,lost=0,hard=0,frames=0,q=1,slow=0,seen=0;size(q);
+const loop=n=>{if(stopped)return;if(!start)start=last=n;const dt=n-last;last=n;
+ /* App 忙著算資料時畫面會停住：停住的時間不算，接著播、不跳過中間（最多補 1.2 秒，之後照實際時間走） */
+ if(dt>100)lost=Math.min(1200,lost+dt-100);const t=Math.max(0,n-start-lost);frames++;
+ /* 手機跑不動就降解析度，先顧順暢：連續兩格超過 140 毫秒立刻降（只停一下是 App 在忙，不降），略慢（6 格有 4 格超過 42 毫秒）逐步降 */
+ hard=dt>140?hard+1:0;if(frames>2&&hard>1&&q>.36){q*=.6;size(q);seen=slow=0}else if(frames>3&&q>.5){seen++;if(dt>42)slow++;if(seen>=6){if(slow>=4){q*=.72;size(q)}seen=slow=0}}
  try{draw(g2,w,H,t/1000);if(c2){const k=tiny.getContext('2d');k.imageSmoothingQuality='high';k.drawImage(c2,0,0,6,10);g.globalAlpha=1;g.drawImage(tiny,0,0,W,H);g.fillStyle='rgba(7,4,15,.45)';g.fillRect(0,0,W,H);g.drawImage(c2,(W-w)/2,0)}}catch(e){stopped=true;return tell({error:String(e),frames})}
  if(frames===1||frames%10===0)tell({frames,q});
- if(t>=LEN){tell({frames,q,ms:Math.round(t),done:true})}requestAnimationFrame(loop)};
+ if(t>=LEN){tell({frames,q,ms:Math.round(n-start),done:true})}requestAnimationFrame(loop)};
 tell({year:YEAR});requestAnimationFrame(loop);
 return()=>{stopped=true};
 }

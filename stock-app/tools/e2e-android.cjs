@@ -165,6 +165,9 @@ function check(ok, name, detail = "") {
       again = now;
       okReplay = introOut(again) && again.turn === (before + 1) % 5 && again.year === year && again.ended === "播完" && again.frames >= 2;
     }
+    // 1/1：格數夠不代表螢幕上看得到；全黑的截圖只有約 20 KB，有畫面的都在 100 KB 以上（參考項目）
+    const introKB = shots.filter(([n]) => /^01c-/.test(n)).map(([n, b]) => `${n.slice(-3)} ${Math.round(b.length / 1024)}KB`);
+    check(shots.some(([n, b]) => /^01c-.*-[2-5]$/.test(n) && b.length > 60000), "開場動畫切換配色後截圖看得到畫面（不是全黑）", introKB.join("、"));
     check(okReplay, "開場動畫重播：換下一種配色、年份正確、畫得出來", JSON.stringify(again));
   }
   if (PART === "2") log("第二台模擬手機：略過前半，直接測自組ETF 前段（觀察組合）");

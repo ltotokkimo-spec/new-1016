@@ -51,6 +51,7 @@ import { BUY10 } from "../engine/pickLog";
 import { DataStamp } from "./dataStamp";
 import { UsIntradayChart } from "./usIntraday";
 import { FlowsPanel, useRecentFlows } from "./flows";
+import { futMissText, futWhen } from "../data/taifexLive";
 import { isTradingDay } from "../lib/marketDays";
 import { flowCell, noScoreWhy, RET_DAYS, retCell, streakOf, type Cell, type LoadState } from "../engine/unscored";
 import { EtfHoldingsPanel, isActiveEtf } from "./etfHoldings";
@@ -91,7 +92,7 @@ function PreMarket() {
   }, [show]);
   if (!show) return null;
   const q = (sym: string) => macro.quotes.find((x) => x.symbol === sym);
-  const ixic = q(".IXIC"), sox = q(".SOX"), night = fut.night && fut.night.date < taipeiToday() && fut.night.date >= addDays(taipeiToday(), -4) ? fut.night : undefined; // 夜盤的 date 是昨天（或上週五）15:00 開盤那天
+  const ixic = q(".IXIC"), sox = q(".SOX"), night = fut.night && !fut.night.stale && fut.night.date < taipeiToday() && fut.night.date >= addDays(taipeiToday(), -4) ? fut.night : undefined; // 夜盤的 date 是昨天（或上週五）15:00 開盤那天
   if (!ixic && !sox && !night) return null;
   const pc = (x?: number) => (x === undefined || !Number.isFinite(x) ? "—" : `${x > 0 ? "+" : ""}${x.toFixed(2)}%`);
   // 11/25 依回測調整（2018～2021，前一晚美股 vs 隔天照「買入」名單買）：
@@ -2255,7 +2256,7 @@ function DataPane() {
           </div>
         </>
       )}
-      {(st.fut.day || st.fut.night) && (
+      {(st.fut.day || st.fut.night || st.fut.dayMiss || st.fut.nightMiss) && (
         <>
           <div class="section-title" data-testid="fut-title"><span>台指期（近月）</span></div>
           <div class="grid2" data-testid="fut-grid">
@@ -2263,7 +2264,7 @@ function DataPane() {
               <Metric k={`台指期 ${name}`} v={q.last.toLocaleString("zh-TW", { maximumFractionDigits: 0 })} d="昨結算價・08:45 開盤後換成即時" />
             ) : (
               <Metric k={`台指期 ${name}`} v={q.last.toLocaleString("zh-TW", { maximumFractionDigits: 0 })} c={cls(q.change)}
-                d={`${q.change > 0 ? "+" : ""}${q.change.toFixed(0)}（${q.changePct > 0 ? "+" : ""}${q.changePct.toFixed(2)}%）${q.session === "day" && q.date && q.date !== taipeiToday() ? `・${q.date.slice(4, 6).replace(/^0/, "")}/${q.date.slice(6, 8).replace(/^0/, "")} 收盤` : q.time ? `・${q.time}` : ""}${q.high !== undefined && q.low !== undefined ? `・高 ${q.high.toLocaleString("zh-TW")} 低 ${q.low.toLocaleString("zh-TW")}` : ""}`} />
+                d={`${q.change > 0 ? "+" : ""}${q.change.toFixed(0)}（${q.changePct > 0 ? "+" : ""}${q.changePct.toFixed(2)}%）${futWhen(q, taipeiToday()) ? `・${futWhen(q, taipeiToday())}` : ""}${q.high !== undefined && q.low !== undefined ? `・高 ${q.high.toLocaleString("zh-TW")} 低 ${q.low.toLocaleString("zh-TW")}` : ""}`} />
             )))}
             {st.fut.day?.spot && (() => {
               const q = st.fut.day, basis = q.last - q.spot!;
@@ -2271,6 +2272,9 @@ function DataPane() {
                 d={`${basis > 0 ? "正價差" : basis < 0 ? "逆價差" : "平價"}（${basis > 0 ? "+" : ""}${((basis / q.spot!) * 100).toFixed(2)}%）・期貨 ${q.last.toLocaleString("zh-TW", { maximumFractionDigits: 0 })}／現貨 ${q.spot!.toLocaleString("zh-TW", { maximumFractionDigits: 0 })}`} />;
             })()}
           </div>
+          {([["日盤", st.fut.day, st.fut.dayMiss], ["夜盤", st.fut.night, st.fut.nightMiss]] as const).map(([name, q, m]) => m && (
+            <div style={{ fontSize: "12px", marginTop: "4px", lineHeight: 1.5, color: "#b25e00" }} data-testid="fut-miss">⚠ {name}沒有抓到新的：{futMissText(m)}。{q ? "上面是手機存的最後一筆，時間看卡片。" : "手機也還沒有存過，等下次抓到才會顯示。"}</div>
+          ))}
           <div class="muted" style={{ fontSize: "11px", marginTop: "4px", lineHeight: 1.5 }}>夜盤是昨晚 15:00 到今天清晨 05:00 的交易，漲跌是對前一個交易日的結算價；開盤前可以先看夜盤預判今天開盤方向。基差＝日盤近月期貨價減現貨（加權指數）價，正的是正價差（期貨比現貨貴），負的是逆價差；日盤收盤後的基差是收盤時的。</div>
         </>
       )}

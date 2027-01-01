@@ -23,7 +23,7 @@ import { cnbcUrl, isUsSymbol, MACRO_SYMBOLS, parseCnbcQuotes, US_UNIVERSE, type 
 import { indexLiveUrl, parseIndexLive, type IndexLive } from "./data/twIndexLive";
 import { twTurnoverUrl, parseTurnover, twTurnoverLiveUrl, parseTurnoverLive } from "./data/twTurnover";
 import { ETF_NAV_URL, parseEtfNav, type EtfNav } from "./data/etfNav";
-import { TAIFEX_URL, parseTaifex, taifexBody, type FutQuote } from "./data/taifexLive";
+import { TAIFEX_URL, keepFut, parseTaifex, taifexBody, type FutMiss, type FutQuote } from "./data/taifexLive";
 import { scoreStocks, reviewHolding, unscoredStub, type Holding, type HoldingView, type Scored, type SectorStat } from "./engine/score";
 import { AiError, aiEtfAdvice, explainError, type AiProgress, type EtfAdviceInput, type AiReport, type OnProgress } from "./ai/claude";
 import { addDays, orderDay, prettyW, taipeiHour, taipeiToday, twNeedsRefresh, usNeedsRefresh } from "./lib/dates";
@@ -168,7 +168,7 @@ export interface State {
   etfUnits?: { data: EtfUnitsFile; fetchedAt: number }; // 每日單位數（GitHub 每天收盤後整理）
   twTurnover?: { date: string; value: number; at: number }; // 最新交易日大盤成交金額（元，證交所「每日市場成交資訊」官方數字）
   twTurnoverLive?: { date: string; time: string; value: number; at: number }; // 盤中即時累計成交金額（元，證交所每 5 秒委託成交統計，上市）
-  futures: { day?: FutQuote; night?: FutQuote; at?: number }; // 台指期近月日盤與夜盤（期交所 MIS）
+  futures: { day?: FutQuote; night?: FutQuote; dayMiss?: FutMiss; nightMiss?: FutMiss; at?: number }; // 台指期近月日盤與夜盤（期交所 MIS）
   holdings: Holding[];
   settings: Settings;
   reports: Record<string, AiReport>; // key: "stock:2330:20261016" / "brief:20261016"
@@ -628,20 +628,19 @@ export async function refreshTurnoverLive() {
   } catch { /* 只是輔助 */ }
 }
 
-/** 台指期近月：日盤與夜盤各抓一次，其中一個失敗不影響另一個 */
+/** 台指期近月：日盤與夜盤各抓一次，其中一個失敗不影響另一個。沒抓到新的就沿用手機上存的最後一筆（重開 App 也在），畫面寫明日期與原因 */
 export async function refreshFutures() {
-  const [day, night] = await Promise.all((["day", "night"] as const).map(async (k) => {
-    try { return parseTaifex(await postJson(TAIFEX_URL, taifexBody(k)), k); } catch { return undefined; }
-  }));
-  // 日盤要到 08:45 開盤才有成交價，開盤前期交所回空的：沿用上一個日盤（記在手機上，重開 App 也在），畫面標「10/28 收盤」
-  let keepDay = day;
-  if (day && !day.settleOnly) kv.set("futDay", day).catch(() => {});
-  else {
-    // 還沒開盤：優先用上一個真正的日盤（有收盤價與漲跌），沒有才用期交所給的前一交易日結算價
-    const prev = [state.futures.day, await kv.get<FutQuote>("futDay").catch(() => undefined)].find((x) => x && !x.settleOnly);
-    keepDay = prev ?? day;
-  }
-  if (keepDay || night) set({ futures: { day: keepDay, night: night ?? state.futures.night, at: Date.now() } });
+  const one = async (k: "day" | "night") => {
+    let fresh: FutQuote | undefined, miss: FutMiss | undefined;
+    try { fresh = parseTaifex(await postJson(TAIFEX_URL, taifexBody(k)), k); if (!fresh) miss = "empty"; }
+    catch (e) { const st = (e as { status?: unknown })?.status; miss = typeof st === "number" ? `http${st}` : "fail"; }
+    const key = k === "day" ? "futDay" : "futNight";
+    const r = keepFut(fresh, [state.futures[k], await kv.get<FutQuote>(key).catch(() => undefined)]);
+    if (r.save) kv.set(key, r.save).catch(() => {});
+    return { q: r.q, miss };
+  };
+  const [d, n] = await Promise.all([one("day"), one("night")]);
+  set({ futures: { day: d.q, night: n.q, dayMiss: d.miss, nightMiss: n.miss, at: Date.now() } });
 }
 
 /** 虛擬幣恐懼貪婪指數：失敗就沿用上次的（不影響其他國際指標） */

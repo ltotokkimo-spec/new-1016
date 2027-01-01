@@ -1301,6 +1301,10 @@ function check(ok, name, detail = "") {
     futNone = blocked || (dowTw(tpeNow) % 6 === 0 && raw.length === 2 && raw.every((x) => x.err || x.html !== undefined || x.status >= 400 || x.priced === 0));
     futWhy = blocked ? "期交所封鎖測試機（403），這次沒有測到台指期" : "休市日期交所沒有報價";
   }
+  if (!futCards.length) { // 1/1 使用者：夜盤抓不到時整張卡片消失、不知道原因 → 要寫出原因
+    const miss = await page.$$eval('[data-testid="fut-miss"]', (es) => es.map((e) => e.textContent)).catch(() => []);
+    check(miss.length === 2 && miss.every((t) => /沒有抓到新的：(期交所目前沒有給報價|被期交所網站擋下（403）|連不上期交所|期交所回應錯誤)/.test(t)), "台指期沒有報價時寫出日盤與夜盤各自的原因", JSON.stringify(miss));
+  }
   const futOk = (name) => futCards.some((m) => new RegExp(`^台指期 ${name} [\\d,]{5,} [+-]?\\d+（[+-]?\\d+\\.\\d\\d%）`).test(m));
   check(futOk("夜盤") || (nightGap && futOk("日盤")) || futNone, "數據頁顯示台指期夜盤（價格、漲跌、漲跌幅）；日盤收盤到夜盤開盤的空檔、休市日期交所沒有報價例外", `${futNone ? futWhy + "・" : ""}${nightGap ? "空檔・" : ""}${JSON.stringify(futCards)}`);
   // 12/24 run 727：畫面是 08:57 讀的、跑到這裡已經 09:10，用「現在幾點」判斷會誤報 → 也看期貨報價自己的時間（日期不是今天的會寫「收盤」，不會有 08:xx）

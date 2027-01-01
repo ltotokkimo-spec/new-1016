@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseTaifex, taifexBody } from "../src/data/taifexLive";
+import { futMissText, futWhen, keepFut, parseTaifex, taifexBody } from "../src/data/taifexLive";
 
 // 期交所 MIS 的真實回應（2026/10/22 日盤 10:21、夜盤為 10/21 晚上到 10/22 清晨），只留前幾個契約
 const DAY = { RtCode: "0", RtMsg: "", RtData: { QuoteList: [
@@ -47,5 +47,31 @@ describe("台指期（期交所 MIS）", () => {
   it("請求內容：日盤 MarketType 0、夜盤 1，台指期 TXF", () => {
     expect(taifexBody("day")).toMatchObject({ MarketType: "0", CID: "TXF", SymbolType: "F" });
     expect(taifexBody("night").MarketType).toBe("1");
+  });
+});
+
+describe("台指期沒抓到新的時沿用最後一筆（1/1）", () => {
+  const day = parseTaifex(DAY, "day")!, night = parseTaifex(NIGHT, "night")!;
+  const settle = { ...day, settleOnly: true, date: "", time: "" };
+  it("抓到新的就用新的並存起來；沒抓到沿用最後一筆並標 stale、不重存", () => {
+    expect(keepFut(night, [])).toEqual({ q: night, save: night });
+    const r = keepFut(undefined, [undefined, night]);
+    expect(r.q).toMatchObject({ last: 47482, stale: true });
+    expect(r.save).toBeUndefined();
+    expect(keepFut(undefined, [undefined, undefined]).q).toBeUndefined();
+    expect(keepFut(night, [{ ...night, stale: true }]).q!.stale).toBeUndefined();
+  });
+  it("日盤只有昨結算價時：優先沿用上一個真正的日盤，沒有才用結算價，結算價不存", () => {
+    expect(keepFut(settle, [day]).q!.last).toBe(day.last);
+    expect(keepFut(settle, [settle])).toEqual({ q: settle });
+  });
+  it("時間寫明是哪一天：夜盤的日期是 15:00 開盤那天", () => {
+    expect(futWhen(night, "20261022")).toBe("10/21 晚上的夜盤 04:59");
+    expect(futWhen(night, "20261021")).toBe("04:59");
+    expect(futWhen(day, "20261023")).toBe("10/22 收盤");
+    expect(futWhen(day, "20261022")).toBe("10:21");
+  });
+  it("原因分得出被擋、連不上、沒有報價", () => {
+    expect([futMissText("http403"), futMissText("fail"), futMissText("empty"), futMissText("http500")]).toEqual(["被期交所網站擋下（403）", "連不上期交所", "期交所目前沒有給報價", "期交所回應錯誤（500）"]);
   });
 });

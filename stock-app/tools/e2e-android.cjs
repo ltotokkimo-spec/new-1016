@@ -100,7 +100,7 @@ function check(ok, name, detail = "") {
   // 1/1 開場動畫（public/intro.js）：五套配色輪流、年份跟著日期、播完自動移除
   const INTRO = ["紫金", "冰藍", "玫瑰", "星雲", "黑金"];
   const introOf = (pg) => pg.evaluate(() => ({ ...(window.__intro || {}), left: !!document.getElementById("boot-intro"), saved: localStorage.getItem("introTurn") }));
-  const introOk = (i) => !!i.theme && i.theme === INTRO[i.turn] && i.year === String(new Date(Date.now() + 8 * 3600e3).getUTCFullYear()) && !i.error && i.ended === "播完" && !i.left && i.frames > 5;
+  const introOk = (i) => !!i.theme && i.theme === INTRO[i.turn] && i.year === String(new Date(Date.now() + 8 * 3600e3).getUTCFullYear()) && !i.error && i.ended === "播完" && !i.left && i.frames >= 2; // 模擬器沒有顯示晶片、又在載入 App，只畫得出幾格；「播完」必須是動畫自己播完，不是保險計時
   const intro1 = await introOf(page);
   check(introOk(intro1), "開場動畫播完後自動進 App（配色、年份正確）", JSON.stringify(intro1));
   // 免責聲明（11/10）：第一次打開要按「我了解」才能操作；資料照常在背後下載。按掉後重開不會再出現

@@ -2923,7 +2923,7 @@ function RealEtfScreen() {
       <AlertCard alerts={alerts} onAsk={ask} canAsk={!busy && !!st.apiKey && st.twReady} asOf={st.asOf} /></>}
       <div class="card stack" data-testid="etf-summary">
         <div class="row" style={{ justifyContent: "space-between" }}>
-          <b>我的自組 ETF{auto ? "（自動買賣・參考帳）" : ""}</b>
+          <b>我的自組 ETF{auto ? "（自動）" : ""}</b>
           <span class="muted" style={{ fontSize: "12px", textAlign: "right" }}>起始資金 {fmtMoney(etf.budget)}{etf.flows?.length ? <><br /><span data-testid="invested">投入本金 {fmtMoney(v.invested)}</span></> : null}</span>
         </div>
         <div class="grid2">

@@ -3,7 +3,6 @@
 import { isCommonStock, isEtf, type Company } from "../data/tw";
 import type { AutoSig } from "./autoBook";
 import type { BtDay } from "./backtest";
-import { isDefensive } from "./defensive";
 import type { RevTable } from "./revHist";
 import { buildCtx, REAL, realTargets } from "./steady";
 import type { DualVeto } from "./virtualEtf";
@@ -28,6 +27,6 @@ export function buildAutoSig(days: BtDay[], companies: Company[], o: { rev?: Rev
   const wt = runWatch(days, companies, { mode: "turnplusrev", rev: o.rev, vetoes: o.vetoes, tap: (x) => { if (inWin(x.date)) turn[x.date] = { buy: x.adds, fill: x.fill.map((f) => [f.code, f.sector]) }; } });
   const real: AutoSig["real"] = {};
   const ja = c.dates.indexOf(o.anchor ?? REAL_ANCHOR);
-  if (ja >= 0) for (let j = ja; j < c.N; j += REAL.every) if (j >= from) real[c.dates[j]] = obj(realTargets(days, companies, c, j, isDefensive));
+  if (ja >= 0) for (let j = ja; j < c.N; j += REAL.every) if (j >= from) real[c.dates[j]] = obj(realTargets(days, companies, c, j, true));
   return { version: 1, asOf: dates.at(-1) ?? "", generatedAt: o.now ?? Date.now(), dates, codes, names: codes.map((k) => lastName.get(k) ?? k), px, sectors: Object.fromEntries(codes.flatMap((k) => { const s = c.sector.get(k); return s ? [[k, s]] : []; })), dual, turn, real, realEvery: REAL.every, ...(wt.revMissing ? { revMissing: true } : {}) };
 }

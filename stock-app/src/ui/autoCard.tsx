@@ -7,7 +7,7 @@ import { autoWeight, refreshAuto, setAuto, useStore } from "../store";
 import { fmtPrice } from "./common";
 
 const RULE: Record<AutoKind, string> = {
-  real: "每 5 個交易日換成候選股分數前 8 檔、平均買（不含金融、電信等防禦股）；收盤跌破停損價，隔天賣出。",
+  real: "每 5 個交易日換成候選股分數前 8 檔、平均買（金融、電信等防禦股只在候選不夠時補）；收盤跌破停損價，隔天賣出。",
   dual: "照「雙引擎」名單調整比重（每 5 個交易日判斷）；收盤跌破停損價，隔天賣出，下次判斷前不買回。",
   turn: "照剛轉強 TURN+ 名單買進，每檔分 3 天補到目標比例；收盤跌破停損價，隔天賣出。0050 在 40 日線下不買新股票。",
 };

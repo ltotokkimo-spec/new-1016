@@ -75,7 +75,7 @@ export interface InsightsData {
 import type { ModelNote } from "./engine/aiEtf";
 import { insertTrades } from "./engine/tradeCheck";
 import { BENCH50_KEY, emptyBench50, fillBench50, type Bench50 } from "./data/bench50";
-import { isDefensive } from "./engine/defensive";
+import { withDefFill } from "./engine/defensive";
 import { AUTO_START, isAuto, needSig, parseSig, runAutoBook, type AutoKind, type AutoSig } from "./engine/autoBook";
 import { asOfDay, fixBench, type Closes } from "./engine/benchFix";
 import { syncBackoff, syncError, syncKey, syncPayload } from "./engine/syncPayload";
@@ -2088,7 +2088,7 @@ export function etfAdviceInput(): EtfAdviceInput {
   const held = new Set(holdings.map((h) => h.code));
   // 候選：App「買入」的高分股，每個產業最多 3 檔、全部最多 12 檔，已持有的不重複（持股那邊有最新價格）
   const minValue = liquidityCut(state.tw.scored);
-  const candidates = pickCandidates(state.tw.scored.filter((x) => !isDefensive(x)), held, 12, 3, 6, minValue);
+  const candidates = pickCandidates(withDefFill(state.tw.scored.filter((x) => !held.has(x.code)), minValue), held, 12, 3, 6, minValue);
   const today = taipeiToday();
   const asOf = state.tw.asOf;
   return {

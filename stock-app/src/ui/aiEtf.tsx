@@ -664,7 +664,7 @@ function CandidateCard() {
       </div>
       {open && (
         <>
-          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>App 評為「買入」的高分股，依產業分組、每產業最多 3 檔，已持有的不列；不列金融、電信、食品、瓦斯、超商、保全這類不太會動的防禦股；買入不足 6 檔時，用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議；{input.minValue ? `只留當日成交金額 ≥ ${(input.minValue / 1e8).toFixed(1)} 億的大型股（全市場前一半）；` : ""}股名下面的題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）；請 Claude 建議時就是用這份清單。</div>
+          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>App 評為「買入」的高分股，依產業分組、每產業最多 3 檔，已持有的不列；金融、電信、食品、瓦斯、超商、保全這類不太會動的防禦股平常不列，「買入」不足 6 檔時才補最強的、最多 3 檔；還是不足時，用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議；{input.minValue ? `只留當日成交金額 ≥ ${(input.minValue / 1e8).toFixed(1)} 億的大型股（全市場前一半）；` : ""}股名下面的題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）；請 Claude 建議時就是用這份清單。</div>
           <DisposalStale />
           <CandidateTable candidates={input.candidates} />
         </>

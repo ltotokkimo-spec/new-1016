@@ -89,8 +89,15 @@ describe("候選股避開防禦股", () => {
     expect([x("2881", "金融保險"), x("2412", "通信網路"), x("3045", "通信網路"), x("4904", "通信網路"), x("1216", "食品"), x("2912", "貿易百貨")].every(isDefensive)).toBe(true);
     expect([x("2002", "鋼鐵"), x("5388", "通信網路"), x("2603", "航運")].some(isDefensive)).toBe(false);
   });
-  it("LINE 晨報用的 candidates.json 直接不含防禦股", () => {
-    const r = (code: string, sector: string) => ({ code, name: code, sector, close: 10, score: 80, rating: "買入", value: 1e9, reasons: [] }) as any;
-    expect(buildCandFile([r("2881", "金融保險"), r("2412", "通信網路"), r("2002", "鋼鐵")], "20261231").list.map((z) => z.code)).toEqual(["2002"]);
+  it("防禦股只當備用：一般「買入」不到 6 檔才補最強的、最多 3 檔，放最後；觀望的防禦股不補", () => {
+    const r = (code: string, sector: string, score = 80, rating = "買入") => ({ code, name: code, sector, close: 10, score, rating, value: 1e9, reasons: [] }) as any;
+    const def = [r("2881", "金融保險", 99), r("2882", "金融保險", 98), r("2412", "通信網路", 97), r("1216", "食品", 96), r("2891", "金融保險", 95, "觀望")];
+    const main = (n: number) => Array.from({ length: n }, (_, i) => r(String(3001 + i), `業${i}`));
+    const codes = (n: number) => buildCandFile([...def, ...main(n)], "20261231").list.map((z) => z.code);
+    expect(codes(6)).toEqual(["3001", "3002", "3003", "3004", "3005", "3006"]);
+    expect(codes(5)).toEqual(["3001", "3002", "3003", "3004", "3005", "2881"]);
+    expect(codes(1)).toEqual(["3001", "2881", "2882", "2412"]);
+    // 同產業已有 3 檔一般候選股：電信不會擠掉它們
+    expect(buildCandFile([def[2], ...["5388", "3596", "6285"].map((c) => r(c, "通信網路"))], "20261231").list.map((z) => z.code)).toEqual(["5388", "3596", "6285"]);
   });
 });

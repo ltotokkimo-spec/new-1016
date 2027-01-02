@@ -8,6 +8,7 @@ import type { BtDay } from "./backtest";
 import { scoreStocks } from "./score";
 import { adjustedSeries, indicators, type Indicators } from "./turning";
 import { liquidityCut, pickCandidates } from "./aiEtf";
+import { withDefFill } from "./defensive";
 import { revFactors, type RevTable } from "./revHist";
 
 /**
@@ -36,10 +37,10 @@ export function scoredAt(days: BtDay[], companies: Company[], c: Ctx, j: number)
   return scoreStocks(inputs.filter((x) => !isEtf(x.code))).scored;
 }
 /** 第 j 天（Ctx 索引，舊到新）收盤後，照實單規則算出的目標權重 */
-export function realTargets(days: BtDay[], companies: Company[], c: Ctx, j: number, skip?: (x: { code: string; sector: string }) => boolean): Map<string, number> {
+export function realTargets(days: BtDay[], companies: Company[], c: Ctx, j: number, defFill = false): Map<string, number> {
   const scored = scoredAt(days, companies, c, j);
   if (!scored) return new Map();
-  const cands = pickCandidates(skip ? scored.filter((x) => !skip(x)) : scored, new Set(), REAL.candidates, REAL.perSector, 6, liquidityCut(scored))
+  const cands = pickCandidates(defFill ? withDefFill(scored, liquidityCut(scored)) : scored, new Set(), REAL.candidates, REAL.perSector, 6, liquidityCut(scored))
     .sort((a, b) => b.score - a.score).slice(0, REAL.pick);
   if (!cands.length) return new Map();
   const w = Math.min(REAL.maxWeight, (1 - REAL.cashKeep) / cands.length);

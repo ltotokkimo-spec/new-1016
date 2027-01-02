@@ -2576,7 +2576,7 @@ function check(ok, name, detail = "") {
   });
   log("候選股評等與處置", JSON.stringify(candRate));
   const nBuy = candRate.rows.filter((r) => !r.watch).length, nWatch = candRate.rows.length - nBuy;
-  check(candRate.rows.length > 0 && (nWatch === 0 || (nBuy < 6 && candRate.rows.length <= 6)) && candRate.rows.every((r) => !r.watch || r.why) && /買入不足 6 檔時，用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議/.test(candNote), "候選股一覽：補位的標「觀望」並寫原因，說明文字符合規則", JSON.stringify({ nBuy, nWatch, rows: candRate.rows.slice(0, 8) }));
+  check(candRate.rows.length > 0 && (nWatch === 0 || (nBuy < 6 && candRate.rows.length <= 6)) && candRate.rows.every((r) => !r.watch || r.why) && /防禦股平常不列/.test(candNote) && /用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議/.test(candNote), "候選股一覽：補位的標「觀望」並寫原因，說明文字符合規則", JSON.stringify({ nBuy, nWatch, rows: candRate.rows.slice(0, 8) }));
   check(candRate.rows.every((r, i) => r.seen && (!candRate.want[i] || !!r.tag)) && candRate.rows.every((r) => !/最快/.test(r.tag) || /估計/.test(r.tag)), "候選股一覽：處置／注意標籤在最前面、看得到，注意股的天數寫明是估計", JSON.stringify({ asOf: candRate.asOf, want: candRate.want, tags: candRate.rows.map((r) => r.tag), stale: candRate.stale }));
   await shot("05b-自組ETF");
   // 自組 ETF 截圖匯入成交改用手機內建辨識（免費，11/12）：畫一張庫存截圖 → 對帳出要補記的買進 → 取消

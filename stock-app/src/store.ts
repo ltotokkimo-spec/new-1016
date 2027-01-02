@@ -73,6 +73,7 @@ export interface InsightsData {
 }
 import type { ModelNote } from "./engine/aiEtf";
 import { insertTrades } from "./engine/tradeCheck";
+import { BENCH50_KEY, emptyBench50, fillBench50, type Bench50 } from "./data/bench50";
 import { asOfDay, fixBench, type Closes } from "./engine/benchFix";
 import { syncBackoff, syncError, syncKey, syncPayload } from "./engine/syncPayload";
 import { syncClear, syncConfigure, syncInfo, syncPending, syncPnl, syncPush, syncTest } from "./lib/holdSync";
@@ -222,6 +223,7 @@ export interface State {
   /** 大盤強弱（11/24 使用者）：0050 收盤是否跌破 20 日線；weakDays＝近半年 0050 收盤在 20 日線下的日子（標記推薦績效用） */
   mktRegime?: { asOf: string; close: number; ma20: number; weak: boolean; weakDays: string[] };
   holidaysAt?: number; // 休市日雲端表套用的時間（變動時讓畫面重算日期）
+  bench50?: Bench50; // 0050 收盤價長期快取（三本實單「一直抱著元大台灣50」共用）
   exdiv?: { data: ExFile; fetchedAt: number }; // 除權息事件（雲端每天整理）：評分還原除權息、ETF 配息資訊
   activeEtf?: { data: ActiveEtfData; fetchedAt: number; error?: string; liveAt?: number; liveProgress?: { done: number; total: number }; liveFound?: number; liveHoldings?: { code: string; name: string; date: string; shares: Record<string, number> }[] };
   steady?: { data: SteadyLite; fetchedAt: number };
@@ -391,6 +393,8 @@ async function initInner() {
   if (hd0) applyHolidays(hd0);
   const ex0 = await kv.get<State["exdiv"]>("exdiv");
   if (ex0) set({ exdiv: ex0 });
+  const b50 = await kv.get<Bench50>(BENCH50_KEY);
+  if (b50?.c && Array.isArray(b50.full)) set({ bench50: b50 });
   // 舊版快照沒有 ETF，直接當作沒有資料重抓
   const twSnap = twSnap0?.version === TW_SNAPSHOT_VERSION ? twSnap0 : undefined;
   mark("kvRead");
@@ -1588,8 +1592,16 @@ async function benchCloses(first: string): Promise<Closes> {
   if (asOf && px) closes.set(asOf, px);
   return closes;
 }
-/** 「一直抱著元大台灣50」用：從 first 那個月起的 0050 收盤價 */
-export const bench50Closes = (first: string): Promise<Closes> => benchCloses(first);
+/** 「一直抱著元大台灣50」用：在背後補齊從 first 那個月起的 0050 收盤價。畫面直接讀 state.bench50，有多少先畫多少；失敗時已有的都留著 */
+let b50Run: Promise<void> | undefined;
+export async function ensureBench50(first: string): Promise<void> {
+  const px = etfPrice("0050"), asOf = state.tw.asOf, get = () => state.bench50 ?? emptyBench50();
+  const put = async (b: Bench50) => { set({ bench50: b }); await kv.set(BENCH50_KEY, b); };
+  if (asOf && px && get().c[asOf] !== px) void put({ ...get(), c: { ...get().c, [asOf]: px } });
+  while (b50Run) await b50Run.catch(() => {}); // 三本同時打開只抓一次
+  b50Run = fillBench50((u) => withTimeout(fetcher(u), 20_000), kv, get, put, first, isTradingDay(taipeiToday()));
+  try { await b50Run; } finally { b50Run = undefined; }
+}
 // 模擬器測試用：暫時換上假帳看畫面，只在記憶體、不存進手機；回傳原本的內容供換回
 if (typeof window !== "undefined") (window as unknown as Record<string, unknown>).__srBooks = (b: Pick<State, "aiEtf" | "dualReal" | "turnAcct">) => {
   const old = { aiEtf: state.aiEtf, dualReal: state.dualReal, turnAcct: state.turnAcct };

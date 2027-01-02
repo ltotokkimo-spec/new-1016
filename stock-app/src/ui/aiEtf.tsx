@@ -6,7 +6,7 @@ import { compositeLine, compositePick, passesGate, type CompositeCand } from "..
 export { modelAnalysisText, modelViewOf, MODEL_ANALYSIS_URL } from "./modelView";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, refreshSizing, refreshModelViews, saveModelNotes, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, benchCloseOn, editEtfPosition, hideEtfTrade, bench50Closes, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore, refreshDisposalWatch,
+  LIVE_MS, refreshSizing, refreshModelViews, saveModelNotes, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, benchCloseOn, editEtfPosition, hideEtfTrade, ensureBench50, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore, refreshDisposalWatch,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, ocrFailReason, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
@@ -179,12 +179,14 @@ const SYNC50 = "同步買賣元大台灣50", HOLD50 = "一直抱著元大台灣5
 /** hold：三本實單才有，多一條「一直抱著元大台灣50」（1/1 使用者）；只用來顯示，不影響任何計算 */
 function NavChart({ points, budget, mine = "我的自組 ETF", flows, hold }: { points: { date: string; nav: number; bench: number }[]; budget: number; mine?: string; flows?: EtfFlow[]; hold?: boolean }) {
   const [all, setAll] = useState(false);
-  const [closes, setCloses] = useState<Map<string, number>>();
+  const [tried, setTried] = useState(false); // 補資料結束了（成功或失敗）
+  const b50 = useStore((s) => s.bench50?.c);
+  const closes = useMemo(() => (hold ? new Map(Object.entries(b50 ?? {})) : undefined), [hold, b50]);
   const first = points[0]?.date, asOf = useStore((s) => s.tw.asOf), ev = useStore((s) => s.exdiv?.data.ev["0050"]);
   useEffect(() => {
     if (!hold || !first) return;
     let on = true;
-    void bench50Closes(first).catch(() => new Map<string, number>()).then((c) => { if (on) setCloses(c); });
+    void ensureBench50(first).catch(() => {}).then(() => { if (on) setTried(true); });
     return () => { on = false; };
   }, [hold, first, asOf]);
   if (points.length < 2) return null;
@@ -253,7 +255,7 @@ function NavChart({ points, budget, mine = "我的自組 ETF", flows, hold }: { 
       </svg>
       {hold ? <div class="stack" style={{ gap: "4px", fontSize: "13px" }} data-testid="nav-three">
         {([["━", "var(--accent)", mine, st.mine], ["━", "var(--bench)", SYNC50, st.bench], ["┅", "var(--hold50)", HOLD50, hLast]] as [string, string, string, number | undefined][]).map(([m, c, name, v]) =>
-          <div key={name} class="row" style={{ justifyContent: "space-between" }} data-testid="nav-three-row"><span><b style={{ color: c }}>{m}</b> {name}</span>{v !== undefined ? <b class={`num ${cls(v)}`}>{fmtPct(v, 2)}</b> : <span class="muted">{closes ? "收盤價還沒下載到" : "讀取中…"}</span>}</div>)}
+          <div key={name} class="row" style={{ justifyContent: "space-between" }} data-testid="nav-three-row"><span><b style={{ color: c }}>{m}</b> {name}</span>{v !== undefined ? <b class={`num ${cls(v)}`}>{fmtPct(v, 2)}</b> : <span class="muted">{tried ? "收盤價還沒下載到" : "讀取中…"}</span>}</div>)}
         {hi50 >= 0 && hi50 < n - 1 && <div class="muted" style={{ fontSize: "12px" }}>「一直抱著」算到 {pretty(points[hi50].date)}，之後的收盤價還沒出來。</div>}
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="nav-three-note">你贏「同步買賣」＝股票挑得比較好；「同步買賣」輸給「一直抱著」＝進出時間點吃虧。</div>
         <div class="row" style={{ fontSize: "12px", gap: "14px", flexWrap: "wrap" }}><span class="up">▮ 領先同步買賣</span><span class="down">▮ 落後同步買賣</span></div>

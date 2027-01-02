@@ -1951,11 +1951,28 @@ function check(ok, name, detail = "") {
       const got = Number((/一直抱著元大台灣50 ([+-]?[\d.]+)%/.exec(r.rows[2] || "") || [])[1]);
       check(r.line && r.rows.length === 3 && new RegExp(`^━ ${label} [+-]?\\d+\\.\\d\\d%$`).test(r.rows[0]) && /^━ 同步買賣元大台灣50 [+-]?\d+\.\d\d%$/.test(r.rows[1]) && Math.abs(got - want) <= 0.011 && /挑得比較好/.test(r.note) && r.ends.length === 3 && r.ends[1] - r.ends[0] >= 11.9 && r.ends[2] - r.ends[1] >= 11.9 && r.wide <= 1, `${label}有「一直抱著元大台灣50」的線，數字等於收盤價算出來的 ${want}%`, JSON.stringify(r));
     }
+    // 1/2 使用者：載過一次就要直接顯示，切走再回來不能又「讀取中…」
+    await page.evaluate(() => document.querySelector('[data-testid="mode-compare"]').click()); await sleep(500);
+    const back = await page.evaluate(async () => { const t = performance.now(); document.querySelector('[data-testid="mode-real"]').click(); while (performance.now() - t < 8000) { const c = document.querySelector('[data-testid="nav-chart"]'); if (c) return { ms: Math.round(performance.now() - t), line: !!c.querySelector('[data-testid="nav-hold"]'), txt: [...c.querySelectorAll('[data-testid="nav-three-row"]')].at(-1)?.innerText.replace(/\s+/g, " ") }; await new Promise((r) => requestAnimationFrame(r)); } return null; });
+    check(back?.line && /-6\.4\d%/.test(back.txt), "離開再回到我的實單：「一直抱著」的線第一眼就在，不用重等", JSON.stringify(back));
     await page.evaluate(() => { window.__srBooks(window.__oldBooks); });
   }
   if (PART === "2") {
     const jsErr2 = errors.filter((e) => !/Failed to load resource|favicon|code: \w*Exception/.test(e));
     check(jsErr2.length === 0, "沒有 JavaScript 程式錯誤", jsErr2.join(" | "));
+    { // 1/2 使用者：完全關掉 App、而且斷網重開，也要直接看得到之前的線
+      await device.shell("svc wifi disable; svc data disable"); await sleep(1500);
+      await restartApp("斷網重開，看「一直抱著」的線");
+      const book = { budget: 100000, trades: [{ id: "x", date: "20261105", code: "2330", name: "測試", side: "buy", shares: 10, price: 2000, benchPrice: 95 }], nav: [{ date: "20261105", nav: 100000, bench: 100000 }, { date: "20261231", nav: 103000, bench: 97000 }] };
+      await page.waitForFunction(() => !document.getElementById("boot-intro"), null, { timeout: 30000 }).catch(() => {});
+      await page.evaluate((b) => window.__srBooks({ aiEtf: b }), book);
+      await page.evaluate(() => document.querySelector("nav.tabs button:nth-child(4)").click());
+      await page.waitForSelector('[data-testid="mode-real"]', { timeout: 15000 });
+      const cold = await page.evaluate(async () => { const t = performance.now(); document.querySelector('[data-testid="mode-real"]').click(); while (performance.now() - t < 8000) { const c = document.querySelector('[data-testid="nav-chart"]'); if (c) return { ms: Math.round(performance.now() - t), line: !!c.querySelector('[data-testid="nav-hold"]'), txt: [...c.querySelectorAll('[data-testid="nav-three-row"]')].at(-1)?.innerText.replace(/\s+/g, " ") }; await new Promise((r) => requestAnimationFrame(r)); } return null; });
+      const net = await device.shell("ping -c 1 -W 2 8.8.8.8").then((x) => String(x)).catch((e) => String(e));
+      await device.shell("svc wifi enable; svc data enable");
+      check(cold?.line && /-6\.4\d%/.test(cold.txt), "斷網、完全關掉 App 重開：「一直抱著」的線直接出現", JSON.stringify({ cold, 斷網: !/1 received/.test(net) }));
+    }
     log("第二台模擬手機：自組ETF 前段測完");
     return;
   }

@@ -20,21 +20,26 @@ export const REAL = { pick: 8, candidates: 12, perSector: 3, cashKeep: 0.04, max
 /** 實單規則＋續抱（使用者 11/30 看完回測新增）：每週換股時，原本要換掉的持股若「現價高於成本、收盤在 60 日線之上」就留著；之後收盤跌破 60 日線才賣（跌破成本 10% 照樣停損） */
 export const REAL_KEEP = { ma: 60 } as const;
 
-/** 第 j 天（Ctx 索引，舊到新）收盤後，照實單規則算出的目標權重 */
-export function realTargets(days: BtDay[], companies: Company[], c: Ctx, j: number): Map<string, number> {
+/** 第 j 天（Ctx 索引，舊到新）收盤後，選股頁那份個股評分；資料不夠回傳 undefined */
+export function scoredAt(days: BtDay[], companies: Company[], c: Ctx, j: number) {
   const N = c.N, i = N - 1 - j; // days 是新到舊
   const dateIdx = new Map(days.map((d, k) => [d.date, k]));
   const onOrBefore = (ymd: string) => { for (let k = 0; k < 10; k++) { const x = dateIdx.get(addDays(ymd, -k)); if (x !== undefined) return x; } return undefined; };
   const s = days[i]?.date;
-  if (!s) return new Map();
+  if (!s) return undefined;
   const m1 = onOrBefore(addDays(s, -28)), m3 = onOrBefore(addDays(s, -88));
-  if (i + 5 >= N || m1 === undefined || m3 === undefined) return new Map();
+  if (i + 5 >= N || m1 === undefined || m3 === undefined) return undefined;
   const inputs = buildTwInputs({
     latest: days[i].quotes, week: days[i + 5].quotes, month: days[m1].quotes, quarter: days[m3].quotes,
     flows: days.slice(i, i + 10).map((d) => d.flows), companies, tpexCodes: days[i].tpexCodes,
   });
-  const scored = scoreStocks(inputs.filter((x) => !isEtf(x.code))).scored;
-  const cands = pickCandidates(scored, new Set(), REAL.candidates, REAL.perSector, 6, liquidityCut(scored))
+  return scoreStocks(inputs.filter((x) => !isEtf(x.code))).scored;
+}
+/** 第 j 天（Ctx 索引，舊到新）收盤後，照實單規則算出的目標權重 */
+export function realTargets(days: BtDay[], companies: Company[], c: Ctx, j: number, skip?: (x: { code: string; sector: string }) => boolean): Map<string, number> {
+  const scored = scoredAt(days, companies, c, j);
+  if (!scored) return new Map();
+  const cands = pickCandidates(skip ? scored.filter((x) => !skip(x)) : scored, new Set(), REAL.candidates, REAL.perSector, 6, liquidityCut(scored))
     .sort((a, b) => b.score - a.score).slice(0, REAL.pick);
   if (!cands.length) return new Map();
   const w = Math.min(REAL.maxWeight, (1 - REAL.cashKeep) / cands.length);

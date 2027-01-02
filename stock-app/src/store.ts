@@ -26,7 +26,8 @@ import { ETF_NAV_URL, parseEtfNav, type EtfNav } from "./data/etfNav";
 import { CNYES_FUT_URL, fillFut, parseCnyesFut, TAIFEX_URL, keepFut, parseTaifex, taifexBody, type FutMiss, type FutQuote } from "./data/taifexLive";
 import { scoreStocks, reviewHolding, unscoredStub, type Holding, type HoldingView, type Scored, type SectorStat } from "./engine/score";
 import { AiError, aiEtfAdvice, explainError, type AiProgress, type EtfAdviceInput, type AiReport, type OnProgress } from "./ai/claude";
-import { addDays, orderDay, prettyW, taipeiHour, taipeiToday, twNeedsRefresh, usNeedsRefresh } from "./lib/dates";
+import { recommendedWeight } from "./engine/holdWeight";
+import { addDays, nextWeekday, orderDay, prettyW, taipeiHour, taipeiToday, twNeedsRefresh, usNeedsRefresh } from "./lib/dates";
 import { parseUsLive, usLiveUrl } from "./data/usLive";
 import * as upd from "./lib/update";
 import type { BacktestResult } from "./engine/backtest";
@@ -74,6 +75,8 @@ export interface InsightsData {
 import type { ModelNote } from "./engine/aiEtf";
 import { insertTrades } from "./engine/tradeCheck";
 import { BENCH50_KEY, emptyBench50, fillBench50, type Bench50 } from "./data/bench50";
+import { isDefensive } from "./engine/defensive";
+import { AUTO_START, isAuto, needSig, parseSig, runAutoBook, type AutoKind, type AutoSig } from "./engine/autoBook";
 import { asOfDay, fixBench, type Closes } from "./engine/benchFix";
 import { syncBackoff, syncError, syncKey, syncPayload } from "./engine/syncPayload";
 import { syncClear, syncConfigure, syncInfo, syncPending, syncPnl, syncPush, syncTest } from "./lib/holdSync";
@@ -97,6 +100,7 @@ export const picksCsvUrl = (b: PickBook) => RADAR_DATA + BOOK_INFO[b].files.csv;
 export interface ExFile { version: 1; asOf: string; from: string; source: string; ev: ExMap }
 export type PicksPerfEntry = { data: PickPerfFile; fetchedAt: number; error?: string };
 const ppKey = (b: PickBook) => (b === "TW" ? "picksPerf" : `picksPerf:${b}`); // 台股沿用 1.0.283 的鍵
+export const AUTOSIG_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/autosig.json"; // 三本實單自動買賣的名單（1/2）
 export const MA_GAP_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/magap.json"; // 離月線太遠的追高提醒（12/23）
 export const QUAD_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/quad.json"; // 四因子選股名單（11/15）
 export const DUALPLUS_URL = "https://github.com/ltotokkimo-spec/new-1016/releases/download/radar-data-vug13iw701/dualplus.json"; // 雙引擎＋（11/15）
@@ -223,6 +227,8 @@ export interface State {
   /** 大盤強弱（11/24 使用者）：0050 收盤是否跌破 20 日線；weakDays＝近半年 0050 收盤在 20 日線下的日子（標記推薦績效用） */
   mktRegime?: { asOf: string; close: number; ma20: number; weak: boolean; weakDays: string[] };
   holidaysAt?: number; // 休市日雲端表套用的時間（變動時讓畫面重算日期）
+  autoSig?: { data: AutoSig; fetchedAt: number }; // 三本實單自動買賣用的雲端名單與收盤價
+  autoErr?: string;
   bench50?: Bench50; // 0050 收盤價長期快取（三本實單「一直抱著元大台灣50」共用）
   exdiv?: { data: ExFile; fetchedAt: number }; // 除權息事件（雲端每天整理）：評分還原除權息、ETF 配息資訊
   activeEtf?: { data: ActiveEtfData; fetchedAt: number; error?: string; liveAt?: number; liveProgress?: { done: number; total: number }; liveFound?: number; liveHoldings?: { code: string; name: string; date: string; shares: Record<string, number> }[] };
@@ -377,6 +383,9 @@ async function initInner() {
   if (dr0) set({ dualReal: dr0 });
   const ta0 = await kv.get<AiEtf>("turnAcct");
   if (ta0) set({ turnAcct: ta0 });
+  const as0 = await kv.get<State["autoSig"]>("autoSig");
+  if (as0?.data?.version === 1) set({ autoSig: as0 });
+  await migrateAuto();
   const dp0 = await kv.get<State["dualPlus"]>("dualPlus");
   if (dp0) set({ dualPlus: dp0 });
   const dual0 = await kv.get<State["dual"]>("dual");
@@ -462,7 +471,7 @@ function applyTw(snap: TwSnapshot) {
   // ETF 回測顯示規則分辨不出好壞，只給分數當參考，不給買入／觀望／離場
   const etfScored = b.scored.map((x) => ({ ...x, refOnly: true }));
   set({ tw: { ...meta, scored: a.scored, sectors: a.sectors }, etf: { ...meta, scored: etfScored, sectors: b.sectors }, twIndices: snap.indices, twBreadth: snap.breadth });
-  void snapshotEtfNav(snap.asOf).then(fixBenchAll);
+  void snapshotEtfNav(snap.asOf).then(fixBenchAll).then(() => refreshAuto());
   scheduleHistoryPrefetch();
 }
 
@@ -1673,6 +1682,58 @@ export async function setDualSkip(code: string, on: boolean, asOf: string) {
 }
 export async function resetDualReal() { set({ dualReal: undefined }); await kv.del("dualReal"); }
 
+// ---------- 三本實單自動買賣（1/2 使用者：「那三份實單就由你自動操作」）----------
+const AUTO_BOOKS: [AutoKind, () => AiEtf | undefined, (e: AiEtf) => Promise<void>][] = [
+  ["real", () => state.aiEtf, (e) => saveAiEtf(e)], ["dual", () => state.dualReal, (e) => saveDualReal(e)], ["turn", () => state.turnAcct, (e) => saveTurnAcct(e)],
+];
+/** 更新到這版時做一次：原本就有紀錄的三本改成自動，接著現有持股；更新前已經手動記過的日子不重複做 */
+async function migrateAuto() {
+  if (await kv.get("autoBooks1")) return;
+  for (const [, get, save] of AUTO_BOOKS) {
+    const e = get();
+    if (!e?.trades.length || e.auto || !e.trades.some((t) => t.date <= AUTO_START.done)) continue;
+    const last = e.trades.map((t) => t.date).sort().at(-1)!;
+    await save({ ...e, auto: { on: true, since: AUTO_START.since, done: last > AUTO_START.done ? last : AUTO_START.done } });
+  }
+  await kv.set("autoBooks1", true);
+}
+export const autoWeight = (c: string) => recommendedWeight(state.sizing?.data, c, undefined, taipeiToday());
+/** 自動／手動切換：改回自動時從下一個交易日開始，中間手動的日子不補 */
+export async function setAuto(kind: AutoKind, on: boolean) {
+  const [, get, save] = AUTO_BOOKS.find(([k]) => k === kind)!;
+  const e = get() ?? emptyEtf(kind === "dual" ? DUAL_REAL.budget : kind === "turn" ? TURN_ACCT.budget : undefined), today = taipeiToday();
+  const last = [state.tw.asOf ?? today, ...e.trades.map((t) => t.date)].sort().at(-1)!;
+  await save({ ...e, auto: on ? { on, since: e.auto?.since ?? nextWeekday(last), done: last } : e.auto && { ...e.auto, on } });
+  if (on) await refreshAuto(true);
+}
+let autoRun: Promise<void> | undefined, autoTried = 0;
+/** 下載雲端名單（資料日落後、且 10 分鐘內沒試過才抓），把三本補算到最新；重複呼叫不會重複成交 */
+export async function refreshAuto(force = false): Promise<void> {
+  if (autoRun) return autoRun;
+  autoRun = (async () => {
+    if (!AUTO_BOOKS.some(([, get]) => isAuto(get()))) return;
+    if (force || (needSig(state.autoSig?.data, state.tw.asOf ?? taipeiToday()) && Date.now() - autoTried > 10 * 60_000)) {
+      autoTried = Date.now();
+      try {
+        if (!state.sizing) await refreshSizing().catch(() => undefined);
+        const v = { data: parseSig(await fetchData(AUTOSIG_URL)), fetchedAt: Date.now() };
+        if (!state.autoSig || v.data.asOf >= state.autoSig.data.asOf) { await kv.set("autoSig", v); set({ autoSig: v, autoErr: undefined }); }
+      } catch { set({ autoErr: state.autoSig ? "這次沒下載到最新名單，晚點會自動再試" : "自動買賣的名單還沒下載到，晚點會自動再試" }); }
+    }
+    const sig = state.autoSig?.data;
+    if (!sig) return;
+    for (const [kind, get, save] of AUTO_BOOKS) {
+      const e = get();
+      if (!e || !isAuto(e)) continue;
+      const r = runAutoBook(kind, e, sig, autoWeight);
+      if (r !== e && get() === e) await save(r);
+    }
+  })();
+  try { await autoRun; } finally { autoRun = undefined; }
+}
+// 模擬器測試用：直接放入一份名單（假資料），只在記憶體
+if (typeof window !== "undefined") (window as unknown as Record<string, unknown>).__srAutoSig = (d: AutoSig) => set({ autoSig: { data: parseSig(d), fetchedAt: Date.now() } });
+
 // ---------- 剛轉強實單（12/3）：和雙引擎實單同樣的記帳方式，另存一份 ----------
 const turnAcctOf = () => state.turnAcct ?? emptyEtf(TURN_ACCT.budget);
 async function saveTurnAcct(etf: AiEtf) { set({ turnAcct: etf }); await kv.set("turnAcct", etf); }
@@ -1847,7 +1908,7 @@ export async function applyTrailing() {
   try {
     const accts: ["aiEtf" | "dualReal" | "turnAcct", AiEtf | undefined][] = [["aiEtf", state.aiEtf], ["dualReal", state.dualReal], ["turnAcct", state.turnAcct]];
     for (const [key, etf] of accts) {
-      if (!etf?.trades.length) continue;
+      if (!etf?.trades.length || isAuto(etf)) continue; // 自動買賣的帳只用收盤價逐日拉停損（autoBook.ts），提前拉會用到「還沒補算那天」之後的價格
       const peaks: Record<string, number | undefined> = {};
       for (const p of etfPositions(etf.trades)) {
         if (p.shares <= 0 || !/^\d{4,6}[A-Z]?$/.test(p.code)) continue;
@@ -1872,12 +1933,13 @@ export async function applyTrailing() {
 
 export async function syncAlertWatch() {
   await applyTrailing().catch(() => undefined); // 先把移動停損拉到最新，背景通知才用新的停損價
+  // 1/2：自動買賣的參考帳不用使用者動手，不再跳停損通知（持股頁的真實持股照常提醒）
   const accts: [AlertWatchItem["acct"], AiEtf | undefined][] = [["real", state.aiEtf], ["dual", state.dualReal], ["turn", state.turnAcct]];
   const items: AlertWatchItem[] = [];
   const today = taipeiToday();
   const on = state.settings.holdingAlerts !== false; // 設定頁的開關：關閉時交空名單，背景檢查會停掉
   for (const [acct, etf] of on ? accts : []) {
-    if (!etf) continue;
+    if (!etf || isAuto(etf)) continue;
     for (const p of etfPositions(etf.trades)) {
       if (p.shares <= 0 || !/^\d{4,6}[A-Z]?$/.test(p.code)) continue;
       const s = state.tw.scored.find((x) => x.code === p.code) ?? state.etf.scored.find((x) => x.code === p.code);
@@ -1904,7 +1966,7 @@ export async function syncAlertWatch() {
 }
 const HOLD_ALERT_SINCE = "20261221";
 function scheduleAlertSync() {
-  const key = [state.settings.holdingAlerts !== false, state.aiEtf.trades.length, JSON.stringify(state.aiEtf.stops ?? {}), state.dualReal?.trades.length ?? 0, JSON.stringify(state.dualReal?.stops ?? {}), state.turnAcct?.trades.length ?? 0, JSON.stringify(state.turnAcct?.stops ?? {}), state.tw.asOf ?? "", state.tw.scored.length > 0, state.holdings.filter((h) => h.since && h.since >= HOLD_ALERT_SINCE).map((h) => `${h.code}:${h.since}:${h.shares}:${h.cost}`).join(",")].join("|");
+  const key = [isAuto(state.aiEtf), isAuto(state.dualReal), isAuto(state.turnAcct), state.settings.holdingAlerts !== false, state.aiEtf.trades.length, JSON.stringify(state.aiEtf.stops ?? {}), state.dualReal?.trades.length ?? 0, JSON.stringify(state.dualReal?.stops ?? {}), state.turnAcct?.trades.length ?? 0, JSON.stringify(state.turnAcct?.stops ?? {}), state.tw.asOf ?? "", state.tw.scored.length > 0, state.holdings.filter((h) => h.since && h.since >= HOLD_ALERT_SINCE).map((h) => `${h.code}:${h.since}:${h.shares}:${h.cost}`).join(",")].join("|");
   if (key === alertSyncKey) return;
   alertSyncKey = key;
   clearTimeout(alertTimer);
@@ -1976,7 +2038,7 @@ export function etfRating(code: string) {
 const alertPx = (c: string) => { const q = state.live[c]; return usableQuote(q, state.tw.asOf) ? q!.price : etfPrice(c); };
 /** 目前價格：有比收盤資料新的即時價就用即時價，沒有就用收盤價（給「帶入現價」按鈕用） */
 export const livePriceNow = alertPx;
-export const etfAlertsNow = () => etfAlerts(state.aiEtf, alertPx, etfRating);
+export const etfAlertsNow = () => isAuto(state.aiEtf) ? [] : etfAlerts(state.aiEtf, alertPx, etfRating);
 
 /** 改起始資金：已記錄的淨值走勢一起平移，報酬率才會連貫 */
 export async function setEtfBudget(budget: number) {
@@ -2026,7 +2088,7 @@ export function etfAdviceInput(): EtfAdviceInput {
   const held = new Set(holdings.map((h) => h.code));
   // 候選：App「買入」的高分股，每個產業最多 3 檔、全部最多 12 檔，已持有的不重複（持股那邊有最新價格）
   const minValue = liquidityCut(state.tw.scored);
-  const candidates = pickCandidates(state.tw.scored, held, 12, 3, 6, minValue);
+  const candidates = pickCandidates(state.tw.scored.filter((x) => !isDefensive(x)), held, 12, 3, 6, minValue);
   const today = taipeiToday();
   const asOf = state.tw.asOf;
   return {

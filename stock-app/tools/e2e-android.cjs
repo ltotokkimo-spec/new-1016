@@ -1951,6 +1951,23 @@ function check(ok, name, detail = "") {
       const got = Number((/一直抱著元大台灣50 ([+-]?[\d.]+)%/.exec(r.rows[2] || "") || [])[1]);
       check(r.line && r.rows.length === 3 && new RegExp(`^━ ${label} [+-]?\\d+\\.\\d\\d%$`).test(r.rows[0]) && /^━ 同步買賣元大台灣50 [+-]?\d+\.\d\d%$/.test(r.rows[1]) && Math.abs(got - want) <= 0.011 && /挑得比較好/.test(r.note) && r.ends.length === 3 && r.ends[1] - r.ends[0] >= 11.9 && r.ends[2] - r.ends[1] >= 11.9 && r.wide <= 1, `${label}有「一直抱著元大台灣50」的線，數字等於收盤價算出來的 ${want}%`, JSON.stringify(r));
     }
+    { // 1/2 使用者：三本實單改成自動買賣。假帳＋假名單（只在記憶體；done 設很後面，不會真的補算存檔）：要看到預計買賣、看不到手動記帳的按鈕
+      const ab = (c) => ({ budget: 100000, trades: [{ id: "x", date: "20261230", code: c, name: "測試股", side: "buy", shares: 100, price: 200, benchPrice: 95 }], nav: [], auto: { on: true, since: "20270104", done: "20991231" } });
+      const sig = { version: 1, asOf: "20261231", generatedAt: 0, dates: ["20261230", "20261231"], codes: ["0050", "1111", "2002"], names: ["元大台灣50", "測試股", "中鋼"], px: [[90, 200, 20], [90.9, 170, 21]], sectors: {}, dual: { 20261228: { t: { 2002: 1 } } }, turn: { 20261231: { buy: ["2002"], fill: [] } }, real: { 20261231: { 2002: 0.5 } }, realEvery: 5 };
+      for (const [label, tid, k] of [["我的實單", "mode-real", "real"], ["雙引擎實單", "mode-dualreal", "dual"], ["剛轉強實單", "mode-turnreal", "turn"]]) {
+        await page.evaluate(([b, s]) => { window.__srBooks({ aiEtf: b, dualReal: b, turnAcct: b }); window.__srAutoSig(s); }, [ab("1111"), sig]);
+        await page.evaluate((t) => document.querySelector(`[data-testid="${t}"]`).click(), tid);
+        await page.waitForSelector(`[data-testid="auto-${k}"]`, { timeout: 15000 }).catch(() => {});
+        await page.evaluate(([b, s]) => { window.__srBooks({ aiEtf: b, dualReal: b, turnAcct: b }); window.__srAutoSig(s); }, [ab("1111"), sig]);
+        await sleep(600);
+        const r = await page.evaluate((key) => ({ plan: document.querySelector(`[data-testid="auto-plan-${key}"]`)?.innerText.replace(/\s+/g, " ") || "", state: document.querySelector(`[data-testid="auto-state-${key}"]`)?.innerText || "", manual: !!document.querySelector('[data-testid="etf-ask"], [data-testid="dualreal-refresh"], [data-testid="turnacct-refresh"]') }), k);
+        await page.evaluate((key) => document.querySelector(`[data-testid="auto-${key}"]`)?.scrollIntoView({ block: "start" }), k);
+        await shot(`05d9-自動買賣-${label}`);
+        check(/賣 1 檔、買 1 檔/.test(r.plan) && /收盤跌破停損/.test(r.plan) && /買 中鋼/.test(r.plan) && /不會向券商下單/.test(r.state) && !r.manual, `${label}：自動記帳卡列出預計買賣，不再要求手動記成交`, JSON.stringify(r).slice(0, 300));
+      }
+      await page.evaluate(() => document.querySelector('[data-testid="mode-compare"]').click()); await sleep(300);
+      await page.evaluate((b) => window.__srBooks(b), { aiEtf: book("20261105", "20261202"), dualReal: book("20261117", "20261202"), turnAcct: book("20261202", "20261217") });
+    }
     // 1/2 使用者：載過一次就要直接顯示，切走再回來不能又「讀取中…」
     await page.evaluate(() => document.querySelector('[data-testid="mode-compare"]').click()); await sleep(500);
     const back = await page.evaluate(async () => { const t = performance.now(); document.querySelector('[data-testid="mode-real"]').click(); while (performance.now() - t < 8000) { const c = document.querySelector('[data-testid="nav-chart"]'); if (c) return { ms: Math.round(performance.now() - t), line: !!c.querySelector('[data-testid="nav-hold"]'), txt: [...c.querySelectorAll('[data-testid="nav-three-row"]')].at(-1)?.innerText.replace(/\s+/g, " ") }; await new Promise((r) => requestAnimationFrame(r)); } return null; });

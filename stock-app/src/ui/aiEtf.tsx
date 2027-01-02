@@ -26,6 +26,8 @@ import { addWeekdays, nextWeekday, openedOn, orderDay, pretty, prettyW, taipeiCl
 import { isTradingDay, noQuotesToday } from "../lib/marketDays";
 import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan } from "../engine/virtualEtf";
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
+import { isAuto } from "../engine/autoBook";
+import { AutoCard } from "./autoCard";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdown } from "./common";
 import { navStats } from "../engine/navStats";
 import { holdBench, spreadLabels } from "../engine/holdBench";
@@ -71,8 +73,9 @@ function OffTag() {
 function TradeLine({ t, pnl, over }: { t: EtfTrade; pnl?: number; over?: number }) {
   return (
     <span class="num" style={{ minWidth: 0 }}>
-      {pretty(t.date)} {t.adj ? <span class="muted" style={{ fontWeight: 700 }} data-testid="trade-adj">✎ 修改持股・{t.side === "buy" ? "新的" : "清掉舊的"}</span> : <span class={t.side === "buy" ? "up" : "down"}>{t.side === "buy" ? "買" : "賣"}</span>} {t.name}{t.offList && <OffTag />} {t.shares.toLocaleString()} 股・成交價 {fmtPrice(t.price)}
+      {pretty(t.date)} {t.adj ? <span class="muted" style={{ fontWeight: 700 }} data-testid="trade-adj">✎ 修改持股・{t.side === "buy" ? "新的" : "清掉舊的"}</span> : <span class={t.side === "buy" ? "up" : "down"}>{t.side === "buy" ? "買" : "賣"}</span>} {t.name}{t.offList && !t.auto && <OffTag />} {t.shares.toLocaleString()} 股・成交價 {fmtPrice(t.price)}
       {pnl !== undefined && Number.isFinite(pnl) && <>・<span class={cls(pnl)} style={{ whiteSpace: "nowrap" }}>損益 {signedMoney(pnl)}</span></>}
+      {t.auto && <div class="muted" style={{ fontSize: "11.5px" }} data-testid="trade-auto">自動・{t.auto}</div>}
       {over ? <div style={{ fontSize: "11.5px", color: "#b25e00", fontWeight: 700 }} data-testid="trade-over">⚠ 超賣 {over.toLocaleString()} 股：當時沒有這麼多持股，這部分不計入現金與損益（可能同一筆記了兩次，可按 ✕ 隱藏）</div> : null}
     </span>
   );
@@ -661,7 +664,7 @@ function CandidateCard() {
       </div>
       {open && (
         <>
-          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>App 評為「買入」的高分股，依產業分組、每產業最多 3 檔，已持有的不列；買入不足 6 檔時，用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議；{input.minValue ? `只留當日成交金額 ≥ ${(input.minValue / 1e8).toFixed(1)} 億的大型股（全市場前一半）；` : ""}股名下面的題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）；請 Claude 建議時就是用這份清單。</div>
+          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>App 評為「買入」的高分股，依產業分組、每產業最多 3 檔，已持有的不列；不列金融、電信、食品、瓦斯、超商、保全這類不太會動的防禦股；買入不足 6 檔時，用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議；{input.minValue ? `只留當日成交金額 ≥ ${(input.minValue / 1e8).toFixed(1)} 億的大型股（全市場前一半）；` : ""}股名下面的題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）；請 Claude 建議時就是用這份清單。</div>
           <DisposalStale />
           <CandidateTable candidates={input.candidates} />
         </>
@@ -1132,8 +1135,9 @@ function TurnAcctScreen() {
   const asOf = getState().tw.asOf;
   return (
     <div data-testid="turnacct">
+      <AutoCard kind="turn" etf={etf} />
       <div class="card stack" data-testid="turnacct-summary">
-        <b>剛轉強實單（照「剛轉強＋」用真的錢下單）</b>
+        <b>剛轉強實單（{isAuto(etf) ? "自動買賣・參考帳" : "照「剛轉強＋」用真的錢下單"}）</b>
         <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>
           買：剛轉強＋明天要買的新訊號（站上 20 日線 0～5%、MACD 5 天內翻正、RSI&lt;70、外資＋投信 5 日買超；Claude 查過新聞、被否決的不買），每檔約淨值 9%、最多 10 檔，零股。
           賣：收盤跌破停損價就賣。停損價＝max（買進價 −8%〔均價 × 0.92〕，買進後最高收盤 ×（1 − 12%）），只升不降：價格創高、停損價自動往上拉（移動停損 12%，12/3 起和各組一樣）。
@@ -1147,7 +1151,7 @@ function TurnAcctScreen() {
             ? "：剛轉強 v2（0050 收盤在 40 日線之下就不買新的、移動停損 12%、買進價 −8% 停損）＋進場多加「近 3 個月累計營收年增 > 0」（沒營收資料的不買）＋每天最多新增 2 檔；Claude 否決的一樣不買。風險：TURN+ 目前只有歷史回測（2017～2026，7 個起始點高度重疊，組合是看過歷史後挑的），前瞻驗證 12/7 才開始、約 3 月初才有 60 個交易日可檢討，實際績效可能低於回測；建議小部位開始，並記下實際成交和「自組ETF → 剛轉強 營收版」紙上成績的差異。"
             : "：照「剛轉強＋」下單（0050 在 40 日線之下每檔減半，不含營收條件）。想用 TURN+ 可以按下面改回。"}
           {src.halt && <div style={{ color: "#b25e00", fontWeight: 700, marginTop: "4px" }} data-testid="turn-rule-halt">⚠ {src.halt}</div>}
-          <div style={{ marginTop: "6px" }}><button class="btn secondary" onClick={() => void setTurnRule(rule === "turnrev" ? "plus" : "turnrev")} data-testid="turn-rule-switch">{rule === "turnrev" ? "↩ 退回舊規則（剛轉強＋）" : "改用 TURN+（營收版）"}</button></div>
+          <div style={{ marginTop: "6px" }} hidden={isAuto(etf)}><button class="btn secondary" onClick={() => void setTurnRule(rule === "turnrev" ? "plus" : "turnrev")} data-testid="turn-rule-switch">{rule === "turnrev" ? "↩ 退回舊規則（剛轉強＋）" : "改用 TURN+（營收版）"}</button></div>
         </div>
         {b40 ? <div class={b40.above ? "muted" : "notice"} style={{ fontSize: "12.5px", lineHeight: 1.6 }} data-testid="turnacct-regime">{b40.above ? `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之上，每檔買足 9%。` : `大盤：0050 ${prettyW(b40.date)} 收盤 ${b40.close} 在 40 日線（${b40.ma}）之下，${rule === "turnrev" ? "TURN+ 不買新股票；已持有的仍可補到目標比例。" : "新股票每檔只買一半（約 4.5%）；已持有的補到目標比例不減半。"}`}</div> : null}
       </div>
@@ -1158,6 +1162,7 @@ function TurnAcctScreen() {
         {navOpen && <NavChart points={etf.nav} budget={etf.budget} flows={etf.flows} mine="剛轉強實單" hold />}
       </details>}
 
+      {!isAuto(etf) && <>
       <div class="section-title"><span>要下的單</span><span>{d?.asOf ? `依 ${prettyW(d.asOf)} 判斷` : ""}</span></div>
       {d && twReady && <div class="stack" style={{ gap: "4px", marginBottom: "8px" }}>
         <button class="btn secondary block" disabled={refreshing} onClick={() => void refresh()} data-testid="turnacct-refresh">{refreshing ? "重新整理中…" : "🔄 重新整理清單（用即時價）"}</button>
@@ -1175,9 +1180,10 @@ function TurnAcctScreen() {
         : !twReady ? <div class="card muted" style={{ fontSize: "13px" }}>等台股收盤價下載完才能估算股數…</div>
         : <div class="card" style={{ fontSize: "13.5px" }} data-testid="turnacct-noorder">今天不用下單：剛轉強＋沒有新的買進訊號（或持股已滿 {TURN_REAL.maxN} 檔、現金不夠），持股也沒有跌破停損價{top && top.count > 0 ? "；今天要補買的已經記完" : pos.length ? "，都已在目標比例附近" : ""}。</div>}
       {plan.skipped.length > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.7, marginTop: "6px" }} data-testid="turnacct-skipped">沒列進清單：{plan.skipped.map((x) => `${x.name} ${x.code}（${x.why}）`).join("、")}</div>}
+      </>}
 
       {pos.length > 0 && <>
-        <StaleNote codes={pos} manual tid="acct-stale" />
+        {!isAuto(etf) && <StaleNote codes={pos} manual tid="acct-stale" />}
         <div class="section-title"><span>目前持股</span><span>{pos.length} 檔・{(() => { const q = pos.map((p) => nowQ(p.code)).find(Boolean); return q ? `即時價 ${q.time.slice(0, 5)}` : asOfDay ? `${pretty(asOfDay)} 收盤價` : "收盤價"; })()}</span></div>
         <ModelCaveat codes={pos.map((p) => p.code)} />
         <ModelAnalysisButton codes={pos.map((p) => p.code)} name={(c) => pos.find((p) => p.code === c)?.name ?? c} kind="剛轉強實單・持股" label="現有持股分析" tid="model-analysis-turn-hold" paste />
@@ -1195,7 +1201,7 @@ function TurnAcctScreen() {
                   <span class="num" style={{ fontSize: "12px" }} data-testid="turnacct-stop">停損 <b>{fmtPrice(stop)}</b>{px ? `（現價距停損 ${fmtPct(px / stop - 1)}）` : ""}{px && px <= stop ? <b style={{ color: "#d32f2f", marginLeft: "6px" }} data-testid="turnacct-broke">{(etfPrice(p.code) ?? Infinity) <= stop ? "收盤已跌破停損" : "盤中跌破停損・收盤仍在下面才賣"}</b> : null}<span class="muted">{trailing ? `・移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%` : "・買進價 −8%"}{day ? `・${day}` : ""}</span></span>
                   {(() => { // 1/1 使用者：漲 30% 先賣一半的提示（只用收盤價，賣過一部分就不再提示）
                     const h = halfSellSignal(etf.trades, p, etfPrice(p.code));
-                    if (!h.hit) return null;
+                    if (!h.hit || isAuto(etf)) return null;
                     const why = `${p.name} 收盤 ${fmtPrice(etfPrice(p.code) ?? NaN)}，比均價 ${fmtPrice(p.avgCost)} 高 ${fmtPct(h.gain, 1)}，已漲過 30%。\n\n可以考慮先賣一半（${h.shares.toLocaleString()} 股），剩下的照移動停損續抱。\n\n回測（剛轉強買法）：先賣一半年化 +72%、最大跌幅 −6.2%；不先賣 +86%、−8.4%。也就是少賺一些，換比較小的跌幅。\n\n只是提醒，不會自動賣；賣出後記一筆成交，提示就會消失。`;
                     return <div style={{ marginTop: "4px" }}><button class="tp-light" onClick={() => window.alert(why)} data-testid="turnacct-half"><span class="light" />漲 30%，可先賣一半（{h.shares.toLocaleString()} 股）</button></div>;
                   })()}</span>
@@ -1206,7 +1212,7 @@ function TurnAcctScreen() {
         </div>
       </>}
 
-      <DualManual acct="turn" />
+      {!isAuto(etf) && <DualManual acct="turn" />}
 
       {etf.trades.length > 0 && <>
         <details open={tradesOpen} onToggle={(e) => setTradesOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="turnacct-trades-box">
@@ -1321,8 +1327,9 @@ function DualRealScreen() {
   const asOf = getState().tw.asOf;
   return (
     <div data-testid="dualreal">
+      <AutoCard kind="dual" etf={etf} />
       <div class="card stack" data-testid="dualreal-summary">
-        <b>雙引擎實單（照「雙引擎」用真的錢下單）</b>
+        <b>雙引擎實單（{isAuto(etf) ? "自動買賣・參考帳" : "照「雙引擎」用真的錢下單"}）</b>
         <div class="notice" style={{ fontSize: "12.5px" }} data-testid="dualreal-switch">使用者 12/19 指示：雙引擎＋（候選限定選股頁「買入」）12/15 起兩組都選不到股票、實單多日全現金，實單改跟原版「雙引擎」的目標配置（不限「買入」名單、沒有新聞否決）。雙引擎＋觀察組合與回測照舊。</div>
         {checkpoint && <div class="notice" style={{ fontSize: "13px" }} data-testid="dualreal-checkpoint">🧪 實驗檢查點：<b>{prettyW(checkpoint.day)}</b>（從 {prettyW(checkpoint.from)} 第一筆成交起 {DUAL_REAL.checkpointDays} 個交易日，{checkpoint.left > 0 ? `還有 ${checkpoint.left} 個交易日` : "已到，請比較和 0050 的差距，決定要不要繼續"}）。到時比較雙引擎實單和同樣的錢買 0050，再決定是否繼續。</div>}
         {(etf.cashReserve ?? 0) > 0 && <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }} data-testid="dualreal-buffer">保留現金 {Math.round(etf.cashReserve!).toLocaleString()} 元是緩衝：{mustBuy ? "這次判斷的必買可以動用它、買超過一般水位（目前清單已算進去）" : "判斷日的必買才會動用；現在的清單不動用它"}，之後有賣出，收回的錢先補回保留現金、降回一般水位。</div>}
@@ -1342,6 +1349,7 @@ function DualRealScreen() {
         {navOpen && <NavChart points={etf.nav} budget={etf.budget} mine="雙引擎實單" hold />}
       </details>}
 
+      {!isAuto(etf) && <>
       <div class="section-title"><span>要下的單</span><span>{d?.targetsDate ? `依 ${prettyW(d.targetsDate)} 判斷` : ""}{nextJudge ? <>・<b data-testid="dualreal-nextjudge">下次 {prettyW(nextJudge.day)} {nextJudge.big ? "20 日" : "5 日"}</b></> : null}</span></div>
       {nextJudge && <div class="muted" style={{ fontSize: "11.5px", marginTop: "-4px", marginBottom: "6px" }} data-testid="dualreal-nextjudge-note">{nextJudge.big ? `下次 ${prettyW(nextJudge.day)} 是 20 日判斷：成長組（每 20 個交易日）和低波動組（每 5 個交易日）都重新選股，換股通常較多。` : `下次 ${prettyW(nextJudge.day)} 是 5 日例行判斷：只重選低波動組，成長組沿用${nextJudge.growth ? `（成長組下次重選約 ${prettyW(nextJudge.growth)}）` : "（每 20 個交易日重選）"}。`}</div>}
       {d?.targets && twReady && <div class="stack" style={{ gap: "4px", marginBottom: "8px" }}>
@@ -1355,9 +1363,10 @@ function DualRealScreen() {
         : !d.targets ? <div class="card muted" style={{ fontSize: "13px" }}>雙引擎還沒有目標配置（雲端每天傍晚更新），晚一點再來看。</div>
         : !twReady ? <div class="card muted" style={{ fontSize: "13px" }}>等台股收盤價下載完才能估算股數…</div>
         : <div class="card" style={{ fontSize: "13.5px" }} data-testid="dualreal-noorder">今天不用下單：持股和雙引擎的目標配置差距都小於淨值 {(DUAL_REAL.band * 100).toFixed(1)}%，也沒有持股跌破停損價。下次判斷約在 {d.plan?.lastDecision ? prettyW(addWeekdays(d.plan.lastDecision, d.plan.every)) : "幾天後"} 收盤後。</div>}
+      </>}
 
       {pos.length > 0 && <>
-        <StaleNote codes={pos} manual tid="acct-stale" />
+        {!isAuto(etf) && <StaleNote codes={pos} manual tid="acct-stale" />}
         <div class="section-title"><span>目前持股</span><span>{pos.length} 檔・{(() => { const q = pos.map((p) => nowQ(p.code)).find(Boolean); return q ? `即時價 ${q.time.slice(0, 5)}` : asOfDay ? `${pretty(asOfDay)} 收盤價` : "收盤價"; })()}</span></div>
         <ModelCaveat codes={pos.map((p) => p.code)} />
         <ModelAnalysisButton codes={pos.map((p) => p.code)} name={(c) => pos.find((p) => p.code === c)?.name ?? c} kind="雙引擎實單・持股" label="現有持股分析" tid="model-analysis-dual-hold" paste />
@@ -1376,7 +1385,7 @@ function DualRealScreen() {
         </div>
       </>}
 
-      <DualManual />
+      {!isAuto(etf) && <DualManual />}
 
       {etf.trades.length > 0 && <>
         <details open={tradesOpen} onToggle={(e) => setTradesOpen((e.currentTarget as HTMLDetailsElement).open)} data-testid="dualreal-trades-box">
@@ -2877,6 +2886,7 @@ function RealEtfScreen() {
     startEtfAdvice();
   };
 
+  const auto = isAuto(etf); // 1/2：自動買賣的參考帳，不顯示要使用者動手的清單與按鈕
   const alerts = etfAlertsNow();
   // 今日下單清單：買進＝最近一份還沒填成交的 Claude 建議（依現金調整股數）；賣出＝Claude 建議的賣出＋規則檢查的出場／減碼；
   // 每檔附「為什麼」與「如果…就…」條件（Claude 寫的優先，不足的用規則自動補，最多 3 句）；其他持股列在「不動」
@@ -2906,13 +2916,14 @@ function RealEtfScreen() {
 
   return (
     <div>
-      <ProResume />
+      <AutoCard kind="real" etf={etf} />
+      {!auto && <><ProResume />
       {fillSrc === "pro" && agreed && sameReplies.length > 0 && <ConsensusCard replies={sameReplies} agreed={agreed} held={new Set(pos.map((p) => p.code))} heldVal={Object.fromEntries(pos.map((p) => [p.code, p.shares * (etfPrice(p.code) ?? 0)]))} nav={v.nav} blocked={swapBlocked} />}
       <OrderList rows={orderRows} holds={holdRows} cash={v.cash} asOf={st.asOf} planAsOf={fillSrc === "pro" ? etf.proAsOf : etf.planAsOf} hasPlan={showFill} wait={pendingPlan && agreed ? { n: agreed.n, once: agreed.once.map((x) => ({ name: nameOf(x.code), code: x.code, side: x.side, count: x.count })), low: agreed.low.map((x) => ({ name: nameOf(x.code), code: x.code, side: x.side })) } : undefined} canAsk={!busy && !!st.apiKey && st.twReady} busy={busy} onAsk={ask} />
-      <AlertCard alerts={alerts} onAsk={ask} canAsk={!busy && !!st.apiKey && st.twReady} asOf={st.asOf} />
+      <AlertCard alerts={alerts} onAsk={ask} canAsk={!busy && !!st.apiKey && st.twReady} asOf={st.asOf} /></>}
       <div class="card stack" data-testid="etf-summary">
         <div class="row" style={{ justifyContent: "space-between" }}>
-          <b>我的自組 ETF</b>
+          <b>我的自組 ETF{auto ? "（自動買賣・參考帳）" : ""}</b>
           <span class="muted" style={{ fontSize: "12px", textAlign: "right" }}>起始資金 {fmtMoney(etf.budget)}{etf.flows?.length ? <><br /><span data-testid="invested">投入本金 {fmtMoney(v.invested)}</span></> : null}</span>
         </div>
         <div class="grid2">
@@ -2980,7 +2991,7 @@ function RealEtfScreen() {
                       // 停損價高於均價（跌到那裡還是賺）＝停利價：跌破時也算「達標離場」，和 5 日線條件併成一顆紅燈（11/16 使用者選）
                       const { stop } = stopOf(p, etf.stops);
                       const lockHit = stop > p.avgCost && cp !== undefined && Number.isFinite(cp) && cp <= stop;
-                      if (!tp.hit && !lockHit) return null;
+                      if (auto || (!tp.hit && !lockHit)) return null;
                       const dl = `${Number(cday.slice(4, 6))}/${Number(cday.slice(6, 8))} 收盤`;
                       const reasons = [
                         tp.hit ? `累計報酬 ${fmtPct(tp.gain)}（已過停利 +${Math.round(TAKE_PROFIT * 100)}%），${dl} ${fmtPrice(cp!)} 跌破 5 日線 ${fmtPrice(tp.ma5!)}，開始回落` : "",
@@ -2991,7 +3002,7 @@ function RealEtfScreen() {
                     })()}{(() => {
                       // 跌破停損（11/13 使用者：也要亮燈）：現價 ≤ 停損價亮紅燈
                       const { stop, isDefault } = stopOf(p, etf.stops);
-                      if (px === undefined || !Number.isFinite(px) || px > stop || stop > p.avgCost) return null; // 停損價高於均價的已併入「達標離場」
+                      if (auto || px === undefined || !Number.isFinite(px) || px > stop || stop > p.avgCost) return null; // 停損價高於均價的已併入「達標離場」
                       const why = `跌破停損：現價 ${fmtPrice(px)} 已低於${isDefault ? "預設（均價 −10%）" : "你設的"}停損價 ${fmtPrice(stop)}，累計 ${fmtPct(px / p.avgCost - 1)}。照紀律應該賣出、控制虧損；若要續抱，請重新設停損價。這只是提醒，不是投資建議。`;
                       return <button class="tp-light sl" title={why} onClick={(e) => { e.stopPropagation(); window.alert(why); }} data-testid={`sl-${p.code}`}><span class="light" />跌破停損</button>;
                     })()}</div>
@@ -3012,7 +3023,7 @@ function RealEtfScreen() {
       )}
 
       <div style={{ marginTop: "12px" }}><CandidateCard /></div>
-      <StaleNote codes={pos.filter((p) => p.shares > 0)} tid="real-stale" />
+      {!auto && <><StaleNote codes={pos.filter((p) => p.shares > 0)} tid="real-stale" />
       {checks.length > 0 && <HoldCheckCard checks={checks} asOf={st.asOf} priceNote={priceNote} />}
       <div class="section-title"><span>Claude 建議</span>{(plan || pro) && <span>{fmtAt(Math.max(plan?.at ?? 0, pro?.at ?? 0))}</span>}</div>
       {job?.status === "error" && <div class="error">{job.error}</div>}
@@ -3051,6 +3062,7 @@ function RealEtfScreen() {
         <EditPosition draft={editDraft} cash={v.cash} />
         <ManualTrade draft={sellDraft} />
       </div>
+      </>}
 
       {etf.trades.length > 0 && (
         <>

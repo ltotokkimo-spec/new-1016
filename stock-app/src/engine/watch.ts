@@ -32,7 +32,8 @@ const pc = (x: number, d = 1) => `${x >= 0 ? "+" : ""}${(x * 100).toFixed(d)}%`;
  * mode "dual"：雙引擎（使用者 11/14 同意上線）：成長組五成（每 20 個交易日重選，需要 opts.rev 歷史月營收）＋方案 A 五成（每 5 個交易日重選）。
  *   雙引擎＋（11/18 使用者要求乾淨重新開始）起始日是 DUALPLUS.rankFrom（11/17）：新規則從 11/17 收盤的判斷起算，歷史不含舊規則；原版雙引擎起始日是 DUAL.start（規則定案前最後一個資料日 11/13），不是其他組的 10/23：規則是看過 11/13 以前的資料才訂的，從定案日起算才是真正的事後觀察。
  */
-export function runWatch(days: BtDay[], companies: Company[], opts: { start?: string; budget?: number; now?: number; mode?: "n5" | "wide" | "regime" | "lead" | "ai" | "real" | "turn" | "dual" | "dualplus" | "consensus" | "mom" | "fii" | "big" | "realkeep" | "turnplus" | "turnv2" | "turnrev" | "turnplusrev"; rev?: RevTable; vetoes?: DualVeto[]; rankFrom?: string; buyAt?: (j: number) => ReadonlySet<string>; yoyFrom?: string; minYoy?: number; votes?: (date: string) => ReadonlyMap<string, string[]>; activeAt?: (date: string) => ReadonlyMap<string, number> } = {}): VirtualEtf {
+export interface WatchTap { date: string; adds: string[]; fill: { code: string; sector: string }[]; targets?: Map<string, number>; targetsDate: string; groups?: Record<string, "growth" | "steady" | "both"> }
+export function runWatch(days: BtDay[], companies: Company[], opts: { start?: string; budget?: number; now?: number; tap?: (x: WatchTap) => void; mode?: "n5" | "wide" | "regime" | "lead" | "ai" | "real" | "turn" | "dual" | "dualplus" | "consensus" | "mom" | "fii" | "big" | "realkeep" | "turnplus" | "turnv2" | "turnrev" | "turnplusrev"; rev?: RevTable; vetoes?: DualVeto[]; rankFrom?: string; buyAt?: (j: number) => ReadonlySet<string>; yoyFrom?: string; minYoy?: number; votes?: (date: string) => ReadonlyMap<string, string[]>; activeAt?: (date: string) => ReadonlyMap<string, number> } = {}): VirtualEtf {
   const wide = opts.mode === "wide", regime = opts.mode === "regime", lead = opts.mode === "lead", ai = opts.mode === "ai", keep = opts.mode === "realkeep", real = opts.mode === "real" || keep, turnPlus = opts.mode === "turnplus", turnV2 = opts.mode === "turnv2", turnRev = opts.mode === "turnrev", turnPlusRev = opts.mode === "turnplusrev", turn = opts.mode === "turn" || turnPlus || turnV2 || turnRev || turnPlusRev, cons = opts.mode === "consensus", mom = opts.mode === "mom", fii = opts.mode === "fii", big = opts.mode === "big", plus = opts.mode === "dualplus", dual = opts.mode === "dual" || plus;
   // 雙引擎＋：當天有效的新聞否決（代號 → 否決）
   const vetoAt = (d: string) => new Map((plus || turnPlus || turnPlusRev ? opts.vetoes ?? [] : []).filter((x) => x.from <= d && (!x.until || d <= x.until)).map((x) => [x.code, x]));
@@ -58,6 +59,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
     let t = 0; for (let k = j - n + 1; k <= j; k++) { const x = at(k); if (!(x > 0)) return false; t += x; }
     return at(j) > t / n;
   };
+  let lastTurn: Map<string, number> | undefined;
   const keepers = new Set<string>(); // 續抱中的持股（不在最近一次規則名單、因為賺錢且在 60 日線上而留著）
 
   let lastDecision: string | undefined; // 最近一次判斷日
@@ -155,6 +157,7 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
       text += `\n本日判斷：各規則組今天收盤的持股，被 ${CONS.minVotes} 組以上同時持有的個股（不含 ETF），票數多的優先、最多 ${CONS.maxN} 檔，每檔 ${(w * 100).toFixed(0)}%${pickd.length < CONS.minDiv ? "，其餘放現金" : ""}；共 ${pickd.length} 檔：\n${list || "目前沒有共識股，先放現金"}\n下一個交易日收盤價調整。`;
     } else if (turn && turnPick) {
       const t = turnPick(j);
+      lastTurn = t;
       setTarget(t);
       // 12/3 使用者：剛轉強各組都是移動停損 12%：每檔停損價＝max（買進價 −8%，買進後最高收盤 −12%），換算回收盤價刻度給 App 顯示
       for (const k of Object.keys(stops)) delete stops[k];
@@ -280,6 +283,10 @@ export function runWatch(days: BtDay[], companies: Company[], opts: { start?: st
       setTarget(t); // 最後一天的決定還沒成交，下次有新資料時會重算並執行
       const list = [...a].map(([code, w]) => `${name(code, j)}${code} ${(w * (1 - WATCH.core) * 100).toFixed(1)}%`).join("、");
       text += `\n本日重新選股：0050 目標 ${Math.round(WATCH.core * 100)}%；方案 A ${a.size} 檔（各佔淨值）${list || "：目前沒有符合的，這部分先放現金"}。下一個交易日收盤價調整。`;
+    }
+    if (opts.tap) { // 自動買賣名單（autoSig.ts）：每天收盤後的判斷，和最後一天 pending／fill 同一套算法
+      const vt = vetoAt(c.dates[Math.min(j + 1, c.N - 1)]);
+      opts.tap({ date, adds: turn && lastTurn ? [...lastTurn.keys()].filter((k) => !hold.has(k)) : [], fill: turn && turnPick ? turnPick.fill(j).filter((x) => !vt.has(x.code)).slice(0, 8).map((x) => ({ code: x.code, sector: x.sector })) : [], targets: curTarget, targetsDate: curTargetDate, groups: curGroups });
     }
     if (decide || stopped.length || j === c.N - 1) v = addNote(v, date, text);
   }

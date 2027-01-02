@@ -12,6 +12,7 @@ export interface EtfTrade {
   benchPrice: number; // 當天 0050 價格（用來模擬「同樣的錢買 0050」）
   hidden?: boolean; // 只從成交紀錄列表隱藏；持股、現金、損益仍照這筆計算
   offList?: boolean; // 買進當下不在 App 選股「買入」清單裡（只警告，不阻擋）
+  auto?: string; // 1/2 自動買賣記的成交：原因（手動記的沒有這欄）
   adj?: boolean; // 12/2「修改持股」產生的對帳用成交（成交紀錄上標「修改持股」；計算上和一般成交完全一樣）
 }
 export interface NavPoint { date: string; nav: number; bench: number }
@@ -24,6 +25,7 @@ export interface EtfFlow {
 }
 export interface AiEtf {
   budget: number; // 起始資金
+  auto?: { on: boolean; since: string; done: string }; // 1/2 自動買賣：since＝第一個成交日、done＝已經補算到哪一天
   skipBuy?: { asOf: string; codes: string[] }; // 雙引擎實單「先不買」：這次判斷（asOf＝目標配置日）不買的代號，下次判斷自動失效
   cashReserve?: number; // 雙引擎實單「保留現金」：要下的單買進時不動用這筆現金（元）
   flows?: EtfFlow[]; // 中途存入／提領資金（選用：沒有就和以前完全一樣）

@@ -8,6 +8,8 @@ import { runBacktest, type BtDay } from "../src/engine/backtest";
 import { formatFactors, runFactors } from "../src/engine/factors";
 import { formatCompare, runScoreCompare } from "../src/engine/scoreCompare";
 import { AI_CODES, aiTargets, buildCtx, formatSteady, runSteady } from "../src/engine/steady";
+import { defensiveReport } from "../src/engine/defReport";
+import { buildAutoSig } from "../src/engine/autoSig";
 import { runWatch, WATCH } from "../src/engine/watch";
 import { runActiveTrack } from "../src/engine/activeTrack";
 import { tiltDays, type TiltCount } from "../src/lib/activeEtf";
@@ -316,6 +318,17 @@ try {
   fs.writeFileSync(turnPlusRevFile, JSON.stringify(wr));
   log(`剛轉強實單 TURN+：${wr.start} 起，資料日 ${wr.asOf || "（尚未開始）"}，成交 ${wr.trades.length} 筆，待買 ${wr.pending.length} 筆，補位 ${wr.fill?.length ?? 0} 檔，營收缺漏 ${wr.revMissing ? "是" : "否"}`);
 } catch (e) { log("剛轉強＋觀察組合失敗（不影響回測）：", e); }
+// 三本實單自動買賣的名單（使用者 1/2）：每天的判斷＋近 30 個交易日收盤價；只有公開資料，手機自己依持股補算
+try {
+  let vetoes: any[] = [];
+  try { const j = JSON.parse(fs.readFileSync("virtual/turn-veto.json", "utf8")); vetoes = Array.isArray(j?.vetoes) ? j.vetoes.filter((x: any) => /^\d{4,6}[A-Z]?$/.test(String(x?.code ?? "")) && /^\d{8}$/.test(String(x?.from ?? "")) && x?.reason) : []; } catch { /* 當作沒有否決 */ }
+  const a = buildAutoSig(days, companies, { vetoes, ...(rev ? { rev } : {}) }), s = JSON.stringify(a);
+  fs.writeFileSync("autosig.json", s);
+  const rk = Object.keys(a.real).sort().at(-1), nm = (k: string) => a.names[a.codes.indexOf(k)] ?? k;
+  log(`自動買賣名單：資料日 ${a.asOf}，${a.dates.length} 天 × ${a.codes.length} 檔，${(s.length / 1024).toFixed(0)} KB；雙引擎判斷 ${Object.keys(a.dual).join("、")}；我的實單 ${rk ?? "無"}：${rk ? Object.keys(a.real[rk]).map(nm).join("、") : "—"}；剛轉強新訊號 ${a.turn[a.asOf]?.buy.length ?? 0} 檔、營收缺漏 ${a.revMissing ? "是" : "否"}`);
+} catch (e) { log("自動買賣名單失敗（不影響回測）：", e); }
+// 候選股裡的防禦股（金融、電信等）近一個月漲跌（使用者 1/2：排除之前先看回測）。只印在紀錄
+try { for (const l of defensiveReport(days, companies)) log("防禦股回測：", l); } catch (e) { log("防禦股回測失敗（不影響其他）：", e); }
 // 離月線太遠的追高提醒（使用者 12/23）：只做顯示
 try {
   const g = buildMaGap(buildCtx(days, companies));

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BtDay } from "../src/engine/backtest";
+import { defensiveReport } from "../src/engine/defReport";
+import { buildAutoSig } from "../src/engine/autoSig";
 import { runWatch, WATCH } from "../src/engine/watch";
 import { aPicks, buildCtx, DUAL, DUALPLUS, GROWTH, growthPicks } from "../src/engine/steady";
 import { aPicksLB, growthPicksLB } from "../src/engine/longbtGrowth";
@@ -529,5 +531,29 @@ describe("共識股觀察組合（11/27）", () => {
     const first = [...new Set(v.trades.map((t) => t.date))].sort()[0];
     expect(at(first).size).toBe(2);
     expect(at("19990101").size).toBe(0);
+  });
+});
+
+describe("自動買賣名單 autosig", () => {
+  it("最後一天的判斷和各組的 targets／pending 一致，收盤價對得上，不含其他資料", () => {
+    const rev = undefined;
+    const a = buildAutoSig(days, companies, { now: 0, anchor: days[3].date, keep: 30, rev });
+    const d = runWatch(days, companies, { mode: "dual", now: 0 });
+    expect(a.asOf).toBe(days[0].date);
+    expect(a.dates).toHaveLength(30);
+    const i = a.codes.indexOf("2001");
+    expect(a.px.at(-1)![i]).toBeCloseTo(days[0].quotes.find((q) => q[0] === "2001")![2], 1);
+    if (d.targetsDate) expect(Object.keys(a.dual[d.targetsDate]?.t ?? {}).sort()).toEqual(Object.keys(d.targets!).sort());
+    expect(Object.keys(a.real)).toEqual([days[3].date]);
+    expect(Object.keys(a.turn)).toEqual([days[0].date]); // 觀察組 10/23 起算，合成資料只有最後一天
+    expect(Object.keys(a).sort()).toEqual(["asOf", "codes", "dates", "dual", "generatedAt", "names", "px", "real", "realEvery", "revMissing", "sectors", "turn", "version"]);
+  });
+});
+describe("防禦股回測", () => {
+  it("分開統計，報酬和收盤價算的一致", () => {
+    const cs = companies.map((c) => ({ ...c, industry: +c.code <= 2005 ? "金融保險" : c.industry }));
+    const r = defensiveReport(days, cs, 22);
+    expect(r[0]).toContain(`算到 ${days[0].date}`);
+    expect(r.find((x) => x.startsWith("全部大型股・防禦股"))).toMatch(/1日 105筆 平均\+0\.2\d% .*上漲100%/);
   });
 });

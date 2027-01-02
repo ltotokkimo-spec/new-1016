@@ -1960,7 +1960,9 @@ function check(ok, name, detail = "") {
         await page.waitForSelector(`[data-testid="auto-${k}"]`, { timeout: 15000 }).catch(() => {});
         await page.evaluate(([b, s]) => { window.__srBooks({ aiEtf: b, dualReal: b, turnAcct: b }); window.__srAutoSig(s); }, [ab("1111"), sig]);
         await sleep(600);
-        const r = await page.evaluate((key) => ({ plan: document.querySelector(`[data-testid="auto-plan-${key}"]`)?.innerText.replace(/\s+/g, " ") || "", state: document.querySelector(`[data-testid="auto-state-${key}"]`)?.innerText || "", manual: !!document.querySelector('[data-testid="etf-ask"], [data-testid="dualreal-refresh"], [data-testid="turnacct-refresh"]') }), k);
+        const r = await page.evaluate((key) => ({ plan: document.querySelector(`[data-testid="auto-plan-${key}"]`)?.innerText.replace(/\s+/g, " ") || "", state: document.querySelector(`[data-testid="auto-state-${key}"]`)?.innerText || "", manual: !!document.querySelector('[data-testid="etf-ask"], [data-testid="dualreal-refresh"], [data-testid="turnacct-refresh"], [data-testid="stop-edit"]') || [...document.querySelectorAll('[data-testid^="pos-actions-"]')].some((e) => e.offsetParent !== null) }), k);
+        await page.evaluate((key) => document.querySelector(`[data-testid="auto-${key}"]`)?.scrollIntoView({ block: "start" }), k);
+        await sleep(900);
         await page.evaluate((key) => document.querySelector(`[data-testid="auto-${key}"]`)?.scrollIntoView({ block: "start" }), k);
         await shot(`05d9-自動買賣-${label}`);
         check(/賣 1 檔、買 1 檔/.test(r.plan) && /收盤跌破停損/.test(r.plan) && /買 中鋼/.test(r.plan) && /不會向券商下單/.test(r.state) && !r.manual, `${label}：自動記帳卡列出預計買賣，不再要求手動記成交`, JSON.stringify(r).slice(0, 300));

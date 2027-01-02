@@ -409,11 +409,12 @@ function TrailSync() {
 }
 
 /** 持股列上的停損價：點一下可以修改 */
-function StopEdit({ p, stops, peak }: { p: Position; stops?: Record<string, number>; peak?: number }) {
+function StopEdit({ p, stops, peak, locked }: { locked?: boolean; p: Position; stops?: Record<string, number>; peak?: number }) {
   const { stop, isDefault } = stopOf(p, stops);
   const trailing = peak !== undefined && Math.abs(trailStopPx(peak) - stop) < 0.006; // 這個停損價是移動停損拉上來的
   const [edit, setEdit] = useState(false);
   const [text, setText] = useState("");
+  if (locked) return <span class="muted num">停損 {fmtPrice(stop)}</span>; // 自動買賣：停損由規則決定
   if (!edit) return <button class="linkbtn num" onClick={() => { setText(isDefault ? "" : String(stop)); setEdit(true); }} data-testid="stop-edit">停損 {fmtPrice(stop)}{trailing ? `（移動：最高 ${fmtPrice(peak!)} −${TRAIL * 100}%）` : isDefault ? "（預設）" : ""} ✎</button>;
   const save = async () => { await setEtfStop(p.code, Number(text) > 0 ? Number(text) : undefined); setEdit(false); };
   return (
@@ -2985,7 +2986,7 @@ function RealEtfScreen() {
                     <div class="name" style={{ whiteSpace: "normal" }}>{p.name} <span class="muted num" style={{ fontWeight: 400, fontSize: "13px" }}>{p.code}</span> <span class="muted" style={{ fontWeight: 400 }}>›</span><PxPill code={p.code} q={live[p.code]?.date && live[p.code].date >= (st.asOf ?? "") ? live[p.code] : undefined} close={etfPrice(p.code)} tid="real-pxpill" /><ModelTag code={p.code} note /><ModelNoteText code={p.code} /></div>
                     <div class="sub num" style={{ whiteSpace: "normal" }}>{p.shares.toLocaleString()} 股・均價 {fmtPrice(p.avgCost)}・<TwdPnl shares={p.shares} avgCost={p.avgCost} price={px} /><span style={{ whiteSpace: "nowrap" }}>佔 {Number.isFinite(mv) ? `${((mv / v.nav) * 100).toFixed(1)}%` : "—"}</span></div>
                     <CostValue shares={p.shares} avgCost={p.avgCost} price={px} />
-                    <div class="sub row" style={{ gap: "8px" }}><StopEdit p={p} stops={etf.stops} peak={etf.trailed?.[p.code]} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap" }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setEditDraft({ code: p.code, n: Date.now() }); }} data-testid={`edit-btn-${p.code}`}>修改</button></span>{(() => {
+                    <div class="sub row" style={{ gap: "8px" }}><StopEdit locked={auto} p={p} stops={etf.stops} peak={etf.trailed?.[p.code]} /><span class="row" style={{ gap: "6px", flexWrap: "nowrap", ...(auto ? { display: "none" } : {}) }} data-testid={`pos-actions-${p.code}`}><button class="btn secondary mini" onClick={() => setSellDraft({ code: p.code, shares: p.shares, price: px, n: Date.now() })} data-testid={`sell-btn-${p.code}`}>賣出</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setSellDraft({ code: p.code, shares: 0, price: px, n: Date.now(), side: "buy" }); }} data-testid={`buy-btn-${p.code}`}>加買</button><button class="btn secondary mini" onClick={(e) => { e.stopPropagation(); setEditDraft({ code: p.code, n: Date.now() }); }} data-testid={`edit-btn-${p.code}`}>修改</button></span>{(() => {
                       const { px: cp, day: cday } = tpAt(p.code); // 12/14：只用收盤價判斷（盤中不亮新的燈）
                       const tp = takeProfitSignal(p.avgCost, cp, closesBy[p.code] ?? [], cday);
                       // 停損價高於均價（跌到那裡還是賺）＝停利價：跌破時也算「達標離場」，和 5 日線條件併成一顆紅燈（11/16 使用者選）

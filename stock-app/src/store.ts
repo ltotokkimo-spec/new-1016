@@ -1612,8 +1612,8 @@ export async function ensureBench50(first: string): Promise<void> {
   try { await b50Run; } finally { b50Run = undefined; }
 }
 // 模擬器測試用：暫時換上假帳看畫面，只在記憶體、不存進手機；回傳原本的內容供換回
-if (typeof window !== "undefined") (window as unknown as Record<string, unknown>).__srBooks = (b: Pick<State, "aiEtf" | "dualReal" | "turnAcct">) => {
-  const old = { aiEtf: state.aiEtf, dualReal: state.dualReal, turnAcct: state.turnAcct };
+if (typeof window !== "undefined") (window as unknown as Record<string, unknown>).__srBooks = (b: Partial<Pick<State, "aiEtf" | "dualReal" | "turnAcct" | "holdings">>) => {
+  const old = { aiEtf: state.aiEtf, dualReal: state.dualReal, turnAcct: state.turnAcct, holdings: state.holdings };
   set(b); return old;
 };
 // 模擬器測試用：用真實的 0050 收盤價校正一本假帳，只回傳結果、不存
@@ -2076,6 +2076,12 @@ export async function setEtfReserve(amount: number) { if (Number.isFinite(amount
 
 export async function resetAiEtf() {
   await saveAiEtf(emptyEtf(state.aiEtf.budget));
+}
+
+/** 候選股一覽（1/2 使用者）：不扣任何持股，和 LINE 晨報的名單一致；自動買賣另由雲端名單決定，不看這裡 */
+export function candidateList(): { candidates: Scored[]; minValue: number } {
+  const minValue = liquidityCut(state.tw.scored);
+  return { candidates: pickCandidates(withDefFill(state.tw.scored, minValue), new Set(), 12, 3, 6, minValue), minValue };
 }
 
 /** 請 Claude 建議建倉或調整（背景執行，完成後在「自組」分頁看） */

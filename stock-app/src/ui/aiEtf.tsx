@@ -6,7 +6,7 @@ import { compositeLine, compositePick, passesGate, type CompositeCand } from "..
 export { modelAnalysisText, modelViewOf, MODEL_ANALYSIS_URL } from "./modelView";
 import {
   addDualTrades, addDualFlow, addTurnAcctTrades, addTurnAcctFlow, applyTrailing, setTurnAcctReserve, hideTurnAcctTrade, removeTurnAcctTrade, snapshotTurnAcctNav, resetTurnAcct, setDualReserve, setDualSkip, hideDualTrade, removeDualTrade, resetDualReal, snapshotDualNav,
-  LIVE_MS, refreshSizing, refreshModelViews, saveModelNotes, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, benchCloseOn, editEtfPosition, hideEtfTrade, ensureBench50, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore, refreshDisposalWatch,
+  LIVE_MS, refreshSizing, refreshModelViews, saveModelNotes, findScored, getFetcher, getKv, addEtfFlow, setEtfReserve, removeEtfFlow, addEtfTrades, benchCloseOn, editEtfPosition, hideEtfTrade, ensureBench50, removeEtfTrade, offListNow, refreshLive, refreshVirtual, refreshWatch, refreshWide, refreshRegime, refreshLead, refreshAi, refreshRule, refreshRealKeep, refreshTurn, refreshTurnPlus, refreshTurnPlusRev, setTurnRule, refreshBacktest, refreshTurnV2, refreshTurnRev, refreshCons, refreshMom, refreshFii, refreshBig, refreshWeekly, refreshDual, refreshDualPlus, refreshSteady, etfAdviceInput, candidateList, etfRating, recordSpend, saveProReply, setEtfFillFrom, etfAlertsNow, livePriceNow, etfPrice, getState, resetAiEtf, setEtfBudget, setEtfStop, snapshotEtfNav, startEtfAdvice, useStore, refreshDisposalWatch,
 } from "../store";
 import { aiEtfPrompt, claudeAppUrl, explainError } from "../ai/claude";
 import { nameLookup, ocrFailReason, parseOcrShots, type OcrLine } from "../engine/ocrHoldings";
@@ -27,6 +27,7 @@ import { isTradingDay, noQuotesToday } from "../lib/marketDays";
 import { beforeTopUp, CASH_BASE, CASH_MAX, CASH_STEPS, cashLevel, type CashPlan } from "../engine/virtualEtf";
 import { livePolling, trialLabel, type LiveQuote } from "../data/twLive";
 import { isAuto } from "../engine/autoBook";
+import { heldBrokers } from "../engine/score";
 import { AutoCard } from "./autoCard";
 import { CostValue, cls, fmtMoney, fmtPct, fmtPrice, fmtSigned, LimitPx, Markdown } from "./common";
 import { navStats } from "../engine/navStats";
@@ -617,7 +618,7 @@ function ProReview({ disabled, review }: { disabled: boolean; review: boolean })
 
 /** 候選股表：依產業分組，5 個窄欄位（股票、收盤、分數、月、外資張） */
 export function CandidateTable({ candidates }: { candidates: Scored[] }) {
-  const groups = groupBySector(candidates);
+  const groups = groupBySector(candidates), held = heldBrokers(useStore((s) => s.holdings));
   const lots = (x: number | undefined) => (x === undefined ? "—" : `${x >= 0 ? "+" : ""}${Math.round(x / 1000).toLocaleString("en-US")}`);
   return (
     <table class="cand">
@@ -634,7 +635,7 @@ export function CandidateTable({ candidates }: { candidates: Scored[] }) {
                 <td class={`num ${cls(s.ret1m)}`}>{fmtPct(s.ret1m, 1)}</td>
                 <td class={`num ${cls(s.foreign5)}`}>{lots(s.foreign5)}</td>
               </tr>
-              <tr class="cand-sub"><td colSpan={5}><div class="cand-flags" data-testid="cand-flags"><DisposalTag code={s.code} est />{s.rating === "觀望" && !!s.blocked?.length && <span class="cand-why" data-testid="cand-why">{s.blocked.join("、")}</span>}</div><div class="cand-theme" data-testid="cand-theme"><ThemeTags code={s.code} /><StockHeat code={s.code} /></div></td></tr>
+              <tr class="cand-sub"><td colSpan={5}><div class="cand-flags" data-testid="cand-flags"><DisposalTag code={s.code} est />{held.has(s.code) && <span class="cand-held" data-testid="cand-held">已持有（{held.get(s.code)}）</span>}{s.rating === "觀望" && !!s.blocked?.length && <span class="cand-why" data-testid="cand-why">{s.blocked.join("、")}</span>}</div><div class="cand-theme" data-testid="cand-theme"><ThemeTags code={s.code} /><StockHeat code={s.code} /></div></td></tr>
             </>))}
           </>
         ))}
@@ -652,9 +653,9 @@ export function DisposalStale() {
   return text ? <div class="muted" style={{ fontSize: "12px", color: "var(--warn, #b45309)" }} data-testid="cand-dw-stale">{text}</div> : null;
 }
 
-/** 候選股一覽：App 篩出、準備交給 Claude 的清單；純給你看，不用複製貼上 */
+/** 候選股一覽：純給你看，不扣任何持股 */
 function CandidateCard() {
-  const input = etfAdviceInput();
+  const input = candidateList();
   const [open, setOpen] = useState(true);
   if (!input.candidates.length) return null;
   return (
@@ -665,7 +666,7 @@ function CandidateCard() {
       </div>
       {open && (
         <>
-          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>App 評為「買入」的高分股，依產業分組、每產業最多 3 檔，已持有的不列；金融、電信、食品、瓦斯、超商、保全這類不太會動的防禦股平常不列；「買入」不足 6 檔時，用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議；連觀望都不夠時才補最強的防禦股，最多 3 檔；{input.minValue ? `只留當日成交金額 ≥ ${(input.minValue / 1e8).toFixed(1)} 億的大型股（全市場前一半）；` : ""}股名下面的題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）；請 Claude 建議時就是用這份清單。</div>
+          <div class="muted" style={{ fontSize: "12px", lineHeight: 1.6 }}>App 評為「買入」的高分股，依產業分組、每產業最多 3 檔，和 LINE 晨報同一份名單；「持股」頁真的有的會標「已持有」；金融、電信、食品、瓦斯、超商、保全這類不太會動的防禦股平常不列；「買入」不足 6 檔時，用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議；連觀望都不夠時才補最強的防禦股，最多 3 檔；{input.minValue ? `只留當日成交金額 ≥ ${(input.minValue / 1e8).toFixed(1)} 億的大型股（全市場前一半）；` : ""}股名下面的題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）；請 Claude 建議時會再扣掉這本帳已經有的股票。</div>
           <DisposalStale />
           <CandidateTable candidates={input.candidates} />
         </>

@@ -2562,6 +2562,22 @@ function check(ok, name, detail = "") {
   check(candTheme.length >= 3 && candTheme.filter((r) => /^個股\d{1,3}$/.test(r.heat)).length >= Math.ceil(candTheme.length * 0.8) && candTheme.every((r) => r.tags <= 2 && r.oneLine && r.pxSameRow) && /題材與熱度只做顯示，不影響篩選與分數（試驗 64、65 前瞻驗證中）/.test(candNote), "候選股一覽：股名下面一行顯示個股熱度與題材標籤（最多 2 個、排成一行，右邊數字和股名同一行），註明只做顯示、不影響篩選與分數", JSON.stringify(candTheme.slice(0, 6)));
   const candOver = await page.$eval('[data-testid="candidates"] table', (t) => t.scrollWidth > t.parentElement.clientWidth + 1).catch(() => true);
   check(!candOver, "候選股一覽加了題材與熱度後仍不用左右滑", String(candOver));
+  { // 1/2 使用者：候選股不扣「我的實單」的持股；「持股」頁真的有的標「已持有（口袋、元大）」。假持股只在記憶體
+    const held = await page.evaluate(async () => {
+      const read = () => [...document.querySelectorAll('[data-testid="candidates"] tbody tr:not(.grp):not(.cand-sub)')].map((r) => ({ c: (r.innerText.match(/^\s*(\d{4,6})/) || [])[1], h: r.nextElementSibling?.querySelector('[data-testid="cand-held"]')?.textContent || "" }));
+      const a = read(), [x, y, z] = a.map((r) => r.c), H = (code, broker, shares) => ({ id: code + broker, code, name: "測試", market: "TWSE", shares, cost: 10, broker });
+      const old = window.__srBooks({});
+      window.__srBooks({ aiEtf: { budget: 100000, nav: [], trades: [{ id: "t", date: "20261230", code: x, name: "測試", side: "buy", shares: 10, price: 10, benchPrice: 90 }] }, holdings: [H(x, "pocket", 5), H(x, "yuanta", 5), H(y, "yuanta", 5), H(z, "pocket", 0)] });
+      await new Promise((r) => setTimeout(r, 800));
+      const b = read(), over = (() => { const t = document.querySelector('[data-testid="candidates"] table'); return t.scrollWidth > t.parentElement.clientWidth + 1; })();
+      document.querySelector('[data-testid="candidates"]').scrollIntoView({ block: "start" });
+      window.__oldHeld = old; return { a, b, x, y, z, over };
+    });
+    await sleep(600); await shot("05d1-候選股已持有標籤");
+    await page.evaluate(() => { window.__srBooks(window.__oldHeld); }); await sleep(400);
+    const lab = (c) => held.b.find((r) => r.c === c)?.h;
+    check(held.a.length >= 3 && held.a.map((r) => r.c).join() === held.b.map((r) => r.c).join() && lab(held.x) === "已持有（口袋、元大）" && lab(held.y) === "已持有（元大）" && lab(held.z) === "" && !held.over, "候選股不扣實單持股，真的有的標「已持有」與券商", JSON.stringify(held));
+  }
   // 12/23 使用者：候選股標「觀望」（買入不足 6 檔時補進來的）、處置／注意標籤放最前面；資料比行情舊要寫明
   const candRate = await page.evaluate(async () => {
     const rows = [...document.querySelectorAll('[data-testid="candidates"] tbody tr:not(.grp):not(.cand-sub)')].map((r) => {
@@ -2576,7 +2592,7 @@ function check(ok, name, detail = "") {
   });
   log("候選股評等與處置", JSON.stringify(candRate));
   const nBuy = candRate.rows.filter((r) => !r.watch).length, nWatch = candRate.rows.length - nBuy;
-  check(candRate.rows.length > 0 && (nWatch === 0 || (nBuy < 6 && candRate.rows.length <= 6)) && candRate.rows.every((r) => !r.watch || r.why) && /防禦股平常不列/.test(candNote) && /用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議/.test(candNote), "候選股一覽：補位的標「觀望」並寫原因，說明文字符合規則", JSON.stringify({ nBuy, nWatch, rows: candRate.rows.slice(0, 8) }));
+  check(candRate.rows.length > 0 && (nWatch === 0 || (nBuy < 6 && candRate.rows.length <= 6)) && candRate.rows.every((r) => !r.watch || r.why) && /防禦股平常不列/.test(candNote) && !/已持有的不列/.test(candNote) && /用分數高的「觀望」股補到 6 檔，會標出來，觀望不是買入建議/.test(candNote), "候選股一覽：補位的標「觀望」並寫原因，說明文字符合規則", JSON.stringify({ nBuy, nWatch, rows: candRate.rows.slice(0, 8) }));
   check(candRate.rows.every((r, i) => r.seen && (!candRate.want[i] || !!r.tag)) && candRate.rows.every((r) => !/最快/.test(r.tag) || /估計/.test(r.tag)), "候選股一覽：處置／注意標籤在最前面、看得到，注意股的天數寫明是估計", JSON.stringify({ asOf: candRate.asOf, want: candRate.want, tags: candRate.rows.map((r) => r.tag), stale: candRate.stale }));
   await shot("05b-自組ETF");
   // 自組 ETF 截圖匯入成交改用手機內建辨識（免費，11/12）：畫一張庫存截圖 → 對帳出要補記的買進 → 取消

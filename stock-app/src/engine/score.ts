@@ -250,6 +250,12 @@ export type Broker = "pocket" | "yuanta";
 export const BROKERS: { key: Broker; label: string }[] = [{ key: "pocket", label: "口袋" }, { key: "yuanta", label: "元大" }];
 export const brokerOf = (h: { broker?: Broker }): Broker => h.broker ?? "pocket";
 
+/** 候選股標「已持有（口袋、元大）」用（1/2 使用者）：只看「持股」頁的真實持股、股數大於 0 */
+export function heldBrokers(hs: Holding[]): Map<string, string> {
+  const by = new Map<string, Set<Broker>>();
+  for (const h of hs) if (h.shares > 0) by.set(h.code, (by.get(h.code) ?? new Set<Broker>()).add(brokerOf(h)));
+  return new Map([...by].map(([c, s]) => [c, BROKERS.filter((b) => s.has(b.key)).map((b) => b.label).join("、")]));
+}
 /** 統計用：同一檔在不同券商的持股合併成一筆（股數相加、成本加權平均），記下來自哪幾家 */
 export function mergeHoldings<T extends Holding>(hs: T[]): (T & { brokers: Broker[] })[] {
   const by = new Map<string, T & { brokers: Broker[] }>();

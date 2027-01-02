@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pickCandidates, positions, valuate, type AiEtf, type EtfTrade } from "../src/engine/aiEtf";
 import { autoPreview, needSig, parseSig, realNext, runAutoBook, type AutoSig } from "../src/engine/autoBook";
 import { buildCandFile } from "../src/engine/candFile";
+import { heldBrokers } from "../src/engine/score";
 import { isDefensive } from "../src/engine/defensive";
 
 const D = ["20261231", "20270104", "20270105", "20270106", "20270107", "20270108"];
@@ -104,5 +105,11 @@ describe("候選股避開防禦股", () => {
     expect(pick(3, 1).sort()).toEqual(["2881", "2882", "3001", "3002", "3003", "4001"]);
     // 同產業已有 3 檔一般候選股：電信不會擠掉它們
     expect(buildCandFile([def[2], ...["5388", "3596", "6285"].map((c) => r(c, "通信網路"))], "20261231").list.map((z) => z.code)).toEqual(["5388", "3596", "6285"]);
+  });
+});
+describe("候選股「已持有」標籤", () => {
+  it("兩家都有一起寫、沒寫券商算口袋、股數 0 不標", () => {
+    const h = (code: string, shares: number, broker?: "pocket" | "yuanta") => ({ id: code, code, name: code, market: "TWSE" as const, shares, cost: 1, broker });
+    expect([...heldBrokers([h("1", 5, "yuanta"), h("1", 5), h("2", 5, "yuanta"), h("3", 0, "pocket")])]).toEqual([["1", "口袋、元大"], ["2", "元大"]]);
   });
 });

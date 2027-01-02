@@ -10,17 +10,17 @@ const CODES = new Set([
 ]);
 export const isDefensive = (x: { code: string; sector?: string }): boolean => CODES.has(x.code) || (!!x.sector && SECTORS.has(x.sector));
 
-/** 防禦股當備用（1/2 使用者）：一般的「買入」不到 DEF_FILL.min 檔時，才從評為「買入」的防禦股挑分數最高的補，最多 DEF_FILL.max 檔；
- * 其他防禦股一律拿掉。補的放在最後面：不會因為同產業最多 3 檔，把一般候選股擠掉。再不夠才由 pickCandidates 用「觀望」補。 */
+/** 防禦股當最後的備用（1/2 使用者看過回測後決定：先補觀望，最後才補防禦股）：一般的「買入」＋「觀望」加起來還不到 DEF_FILL.min 檔時，
+ * 才從評為「買入」的防禦股挑分數最高的補，最多 DEF_FILL.max 檔；其他防禦股一律拿掉。補的放最後面，不會因為同產業最多 3 檔擠掉一般股票。 */
 export const DEF_FILL = { min: 6, max: 3 } as const;
 export function withDefFill<T extends { code: string; sector: string; rating: string; score: number; value?: number }>(scored: T[], cut = 0, perSector = 3): T[] {
-  const main = scored.filter((x) => !isDefensive(x)), ok = (x: T) => x.rating === "買入" && !(Number.isFinite(x.value) && (x.value as number) < cut);
+  const main = scored.filter((x) => !isDefensive(x)), liquid = (x: T) => !(Number.isFinite(x.value) && (x.value as number) < cut);
   const per = new Map<string, number>();
   const take = (x: T) => { const n = per.get(x.sector) ?? 0; if (n >= perSector) return false; per.set(x.sector, n + 1); return true; };
-  const have = main.filter((x) => ok(x) && take(x)).length;
+  const have = main.filter((x) => (x.rating === "買入" || x.rating === "觀望") && liquid(x) && take(x)).length;
   const need = Math.min(DEF_FILL.max, DEF_FILL.min - have);
   if (need <= 0) return main;
   const add: T[] = [];
-  for (const x of scored.filter((q) => isDefensive(q) && ok(q)).sort((a, b) => b.score - a.score)) if (add.length < need && take(x)) add.push(x);
+  for (const x of scored.filter((q) => isDefensive(q) && q.rating === "買入" && liquid(q)).sort((a, b) => b.score - a.score)) if (add.length < need && take(x)) add.push(x);
   return [...main, ...add];
 }

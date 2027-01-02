@@ -10,7 +10,7 @@ export interface CandFile { version: 1; asOf: string; generatedAt: number; cut: 
 
 const n = (x: number | undefined, d = 4) => (x !== undefined && Number.isFinite(x) ? Math.round(x * 10 ** d) / 10 ** d : null);
 
-/** scored＝選股頁同一份個股評分（不含 ETF）；維持原順序，放全部「買入」＋前 60 檔「觀望」，都要達成交金額門檻；1/2 起金融、電信等防禦股只在「買入」不到 6 檔時補最多 3 檔，放在最後面（defensive.ts） */
+/** scored＝選股頁同一份個股評分（不含 ETF）；維持原順序，放全部「買入」＋前 60 檔「觀望」，都要達成交金額門檻；1/2 起金融、電信等防禦股只在「買入」加「觀望」還不到 6 檔時補最多 3 檔，放在最後面（defensive.ts） */
 export function buildCandFile(scored: Scored[], asOf: string, now = Date.now()): CandFile {
   const cut = liquidityCut(scored);
   let w = 0;

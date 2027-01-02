@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { positions, valuate, type AiEtf, type EtfTrade } from "../src/engine/aiEtf";
+import { pickCandidates, positions, valuate, type AiEtf, type EtfTrade } from "../src/engine/aiEtf";
 import { autoPreview, needSig, parseSig, realNext, runAutoBook, type AutoSig } from "../src/engine/autoBook";
 import { buildCandFile } from "../src/engine/candFile";
 import { isDefensive } from "../src/engine/defensive";
@@ -89,7 +89,7 @@ describe("候選股避開防禦股", () => {
     expect([x("2881", "金融保險"), x("2412", "通信網路"), x("3045", "通信網路"), x("4904", "通信網路"), x("1216", "食品"), x("2912", "貿易百貨")].every(isDefensive)).toBe(true);
     expect([x("2002", "鋼鐵"), x("5388", "通信網路"), x("2603", "航運")].some(isDefensive)).toBe(false);
   });
-  it("防禦股只當備用：一般「買入」不到 6 檔才補最強的、最多 3 檔，放最後；觀望的防禦股不補", () => {
+  it("防禦股是最後備用：「買入」加「觀望」還不到 6 檔才補最強的、最多 3 檔，放最後；觀望的防禦股不補", () => {
     const r = (code: string, sector: string, score = 80, rating = "買入") => ({ code, name: code, sector, close: 10, score, rating, value: 1e9, reasons: [] }) as any;
     const def = [r("2881", "金融保險", 99), r("2882", "金融保險", 98), r("2412", "通信網路", 97), r("1216", "食品", 96), r("2891", "金融保險", 95, "觀望")];
     const main = (n: number) => Array.from({ length: n }, (_, i) => r(String(3001 + i), `業${i}`));
@@ -97,6 +97,11 @@ describe("候選股避開防禦股", () => {
     expect(codes(6)).toEqual(["3001", "3002", "3003", "3004", "3005", "3006"]);
     expect(codes(5)).toEqual(["3001", "3002", "3003", "3004", "3005", "2881"]);
     expect(codes(1)).toEqual(["3001", "2881", "2882", "2412"]);
+    // 觀望夠補到 6 檔，就不用防禦股；觀望也不夠才補差額
+    const watch = (n: number) => Array.from({ length: n }, (_, i) => r(String(4001 + i), `觀${i}`, 60, "觀望"));
+    const pick = (b: number, w: number) => pickCandidates(buildCandFile([...def, ...main(b), ...watch(w)], "20261231").list as any[], new Set(), 12).map((z: any) => z.code);
+    expect(pick(4, 3)).toEqual(["3001", "3002", "3003", "3004", "4001", "4002"]);
+    expect(pick(3, 1).sort()).toEqual(["2881", "2882", "3001", "3002", "3003", "4001"]);
     // 同產業已有 3 檔一般候選股：電信不會擠掉它們
     expect(buildCandFile([def[2], ...["5388", "3596", "6285"].map((c) => r(c, "通信網路"))], "20261231").list.map((z) => z.code)).toEqual(["5388", "3596", "6285"]);
   });

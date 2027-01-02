@@ -8,7 +8,7 @@
 > - 雲端：`src/engine/autoSig.ts` → `autosig.json`（上傳 `radar-data-vug13iw701`）：近 30 個交易日每天的判斷（雙引擎目標、TURN+ 新訊號與補位、候選前 8）＋全市場收盤價。**只有公開資料，不含持股。**
 > - 手機：`src/engine/autoBook.ts` `runAutoBook`（純計算）：D 收盤判斷、D+1 收盤價成交，逐日補算，幾天沒開也補得回來，重跑不會重複。`AiEtf.auto = { on, since, done }`；成交帶 `auto`＝原因。store `refreshAuto`／`setAuto`／`migrateAuto`（只做一次，kv `autoBooks1`）。畫面 `src/ui/autoCard.tsx`。
 > - 自動的帳：不跑 `applyTrailing`（由 autoBook 逐日拉停損，否則補算時會偷看到未來價格）、不送停損通知、隱藏手動下單區。剛轉強固定用 TURN+。
-> - **候選股避開防禦股**：`src/engine/defensive.ts`（金融、油電燃氣、食品產業＋電信三雄、租賃、超商藥妝、保全；鋼鐵與網通設備保留）。1.0.774 起當備用：一般「買入」不到 6 檔時，`withDefFill` 補評為「買入」、分數最高的最多 3 檔，放在清單最後；套用在 App 候選股、`candidates.json`（LINE 晨報來源）與我的實單自動規則；評等、觀察組與歷史回測不變。`defReport.ts` 每天在回測紀錄印「防禦股回測」（近一個月）。
+> - **候選股避開防禦股**：`src/engine/defensive.ts`（金融、油電燃氣、食品產業＋電信三雄、租賃、超商藥妝、保全；鋼鐵與網通設備保留）。1.0.775 起當最後備用：一般「買入」＋「觀望」還不到 6 檔時，`withDefFill` 才補評為「買入」、分數最高的最多 3 檔（回測：觀望 10 天後平均 +14.1%、防禦股 +0.7%，樣本只有一個月）；套用在 App 候選股、`candidates.json`（LINE 晨報來源）與我的實單自動規則；評等、觀察組與歷史回測不變。`defReport.ts` 每天在回測紀錄印「防禦股回測」（近一個月）。
 > **2026-12-30：剛轉強實單「補到目標比例」（使用者同意，選「分 3 天補完」）**。`src/engine/turnRealAcct.ts` 的 `turnAcctOrders({ topUp })`、`topUpProgress`、`pinStops`。已持有且低於目標占比（`sizing.json` 推薦佔比，上限 13%、沒有的 9%；合計超過 100% 等比例縮，不足 100% 不放大）的列補買；差距在目標 5% 以內不列；現金不夠等比例縮小；只補不賣；不受 40 日線限制、不減半（買新股票照舊受限）。第幾天＝持有後又買進的不同日期數（手動新增也算，「修改持股」不算）；又存入資金、賣出其他持股或 14 天沒補就重新分 3 天。停損只升不降：均價變低時 `pinStops` 記住加碼前的停損，賣光清掉。沒有回測過，畫面有註明。
 
 > **2026-12-29：持股盤中價格沒更新（使用者回報、同意修）**。雲端實測證交所 `getStockInfo.jsp`：約三分之二回 HTTP 502「安全性考量」頁，請求越多越容易被擋；成功的內容常是快取（`cachedAlive`＝放了幾毫秒，常 1～1.5 分鐘）；`z` 常空白，最後成交在 `trade.z`。改法：`parseLive` 讀 `trade.z`（背景停損通知 `AlertWorker` 也是）；報價的 `at` 扣掉快取時間；`mergeQuotes` 不讓較舊的快照蓋掉較新的；連續失敗兩輪後間隔拉長到 1～2 分鐘；`rescueQuotes` 對超過 90 秒的持股改抓走勢圖分鐘價；`QuoteBar`（staleNote.tsx）顯示時間、原因、「更新報價」。手機上的被擋比例沒有量到。

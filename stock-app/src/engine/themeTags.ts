@@ -11,7 +11,7 @@ export interface IndustryInfo { n?: number; heat?: number | null; vr?: number | 
 export interface ThemeTagsData { asOf: string; note?: string; themes: Record<string, ThemeInfo>; stocks: Record<string, { theme: string; role: ThemeRole }[]>; members?: Record<string, ThemeMember[]>; stockHeat?: Record<string, StockHeat>; industries?: Record<string, IndustryInfo> }
 
 export const THEME_CAVEAT = "題材雷達只做顯示，不是買賣規則（試驗 62 驗證中）。歷史上🌱起步常是假突破，🔥主升較有延續性，⚠️過熱不宜追高。";
-export const EDGE_NOTE = "沾邊＝走勢跟這個題材很像，但不在題材名單，是程式依股價算出來的，不代表公司真的做這個題材。";
+export const EDGE_NOTE = "沾邊＝不在題材正式名單的股票，由程式依走勢挑出，少數是手動加入，不代表公司真的做這個題材。";
 
 /** 階段 → 顏色類別與熱度排序（過熱 > 主升 > 起步 > 平淡 > 退燒） */
 export function stageKind(stage: string): { kind: "hot" | "up" | "start" | "flat" | "cool"; rank: number } {
